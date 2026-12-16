@@ -1,0 +1,264 @@
+# CoRig Windows x64
+
+安装版运行 Setup，选择新目录，可选添加当前用户 PATH 和安装或更新 corig-app。已打开的终端需重启。使用 `corig.exe --version` 核对实际调用版本。卸载使用 Windows 已安装的应用中的 CoRig Desktop 或安装目录中的 CoRigMaintenance.exe。升级前退出程序、备份工程和修改过的示例，卸载后用新安装包安装。用户目录中的设置和 Skill 独立保留。当前没有在线升级服务。
+
+## 便携版
+
+解压整个目录，保留目录结构。无需安装 Python。使用界面需系统已有 Microsoft Edge WebView2 Runtime。双击 corig.exe 打开启动器，从最近使用、收藏、示例中启动，或打开可信的 Python 文件和工程目录，也可在项目目录中用 PowerShell 7 调用同一个程序。脚本和资源拥有当前用户权限。
+
+## 配套上位机 Skill
+
+开发工具包的 skills/corig-app 含 SKILL.md、组合与交付参考。启动器右上方的 AI 技能按钮安装或更新，命令行可以先检查再安装。默认目录是用户主目录下的 .agents/skills/corig-app，和旧版 corig 分开。可用 --dest 指定技能目录的父级，即存放多个 Skill 的目录。已有本地改动时保留原件。新会话中指定 corig-app，并告诉 AI 本次使用的工具包路径。交付应用无需安装它。
+
+```powershell
+$c = (Resolve-Path .\corig.exe).Path
+& $c skill path
+& $c skill status
+& $c skill install
+& $c skill update
+```
+
+## 从工程到应用
+
+在工具包目录打开 PowerShell。工具包中有两个可直接运行的示例，controls 展示七种控件，signal_desk 展示六通道采集、回放和导出，已附本地回放资源。建议先导出工作副本再编辑，更新工具包时不用迁移改动。已拿到 SignalDesk-project 的用户可以跳过 bundle。
+
+```powershell
+$c = (Resolve-Path .\corig.exe).Path
+& $c bundle .\examples\signal_desk --editable --output ..\SignalDesk-project | Out-Host
+& $c run ..\SignalDesk-project
+& $c shortcut ..\SignalDesk-project
+& $c build ..\SignalDesk-project --portable --zip --output ..\SignalDesk
+```
+
+- 仅显式执行 shortcut 或点击启动器的快捷方式按钮时才创建桌面链接。可用 `--output "D:\Work\SignalDesk.lnk"` 指定其他目录。链接指向本机工具与可编辑工程，修改工程后重新打开即可。启动器关闭后，已经打开的工程仍可独立运行。
+- PowerShell 中需要等待图形程序执行完成再继续脚本时，把命令结果通过管道交给 `Out-Host` 或 `ConvertFrom-Json`。连续执行安装、打包和构建时逐条检查返回结果。
+- 最简工程只需 main.py。多文件工程参考 examples/signal_desk/corig.toml，在 [app] 指定 name、version、entry、description、icon。入口放在工程根，未指定图标时生成默认应用图标，工程图标优先。应用图标支持 SVG、ICO 和方形 PNG。默认收集 src、assets、icons、locales、图标及静态依赖资源，其他模块和数据在 [build].include 用正斜杠相对路径列出。本地 resources 优先。未声明的动态导入、设备驱动和额外 Python 包须另行核对。
+- bundle --editable 生成工程副本，corig.source.lock 记录交接基线，允许改动。普通 bundle 生成校验型快照，改动文件后校验失败。应从可编辑工程重新构建。将便携 ZIP 完整解压再双击 SignalDesk.exe。接收方无需 AI、开发工具或另装 Python。应用中仍有源码，哈希不能证明发行者身份。
+- SignalDesk 默认不连接串口。可直接按回放图标看内置示例。采集从六个小端 float32 的帧边界开始，默认 921600 波特。连接后点击圆点记录、方块停止，断开后播放最新记录，或点击顶部下载图标另存为 CSV。省略号菜单可填写未占用的绝对路径和导出行范围。命令行可用 `call start.click`、`call finish.click`、`call replay.click`、`call target.set_value "value=D:\Data\test.csv"`、`call export.click`。多个运行实例请附加 `--app 实例ID`。不要用示例配置直接控制未知硬件。
+
+### 实时和历史数据
+
+- 打开文件夹选择六通道 CoRig CSV。回放条可拖动定位、输入已读行号、选 0.25 到 8 倍速。定位后暂停，点击播放继续。叉号退出回放并清空显示历史。回放期间连接按钮禁用。曲线栏暂停只冻结观察，回放和写盘独立运行。大文件会整份读入内存。
+- 顶部下载针对当前文件，区间从 1 开始、包含两端，结束行 0 表示直到末尾。命令行可以依次调用 `tape.load path=...`、`tape.seek cursor=1024`、`tape.set_speed speed=2`、`first.set_value value=8`、`last.set_value value=11`、`target.set_value value=...` 和 `export.click`。隐藏运行时显式提供路径。
+- 曲线栏下载针对当前曲线，CSV 是当前采样窗口的原始值，包含隐藏通道。原生插件数据由插件导出。PNG 和 SVG 保存绘图区，SVG 使用矢量路径。采样流通过 `call wave.export "path=D:\Data\plot.svg"` 请求导出，轮询 `status wave.exported` 或检查 `status wave.action_error`。需有已布局的完整视图，多视图时由最先响应的可绘制视图提供。
+- 右上角齿轮切换当前界面的主题和语言。串口选择、波特率、通道颜色和显隐、视口、通道栏宽度、文件夹与正常窗口位置保存在本机 %LOCALAPPDATA%/CoRig/views，按工程入口路径隔离。不会据此自动连接。
+
+## 语言和图标
+
+`language list` 查看语言，`language get` 查看选择和解析值，`language set en-US`、`language set zh-CN`、`language set system` 改用户偏好。附加 `--app 实例ID` 可只切换当前实例。外观设置也可选择语言。工程 [appearance].language 优先于用户偏好，显式 system 按 Windows 界面语言解析。默认深色，主题独立设置。
+
+工程和资源使用 locales/en-US.toml 与 locales/zh-CN.toml，支持 TOML 表和点分键。用 `tr("title", owner="app")` 引用工程消息，`tr("rows", owner="app", count=6)` 可替换译文中的 `{count}`，owner 也可填资源 ID。缺译回到同一来源的英文，缺键显示方括号标记。设备数据、操作名和选项值不参与翻译。工程 icons/trace.svg 用 app:trace 引用，资源图标用 资源ID:图标名。公共图标来自本地 Lucide，许可见 web/lucide-LICENSE.txt。详情见 examples/controls 和 examples/signal_desk。
+
+```python
+from corig import App, tr, ui
+
+app = App(tr("demo"))
+play = ui.button(name="play", icon="play", tooltip=tr("play"))
+reset = ui.button(tr("reset"), name="reset", icon="rotate-ccw")
+app.show(ui.toolbar(play, ui.menu(reset)), ui.readout(play, "value", tr("play")))
+app.run()
+```
+
+## 实时仪表
+
+工具包已包含 Web 组件、Three.js 和 CBOR 解码器。运行时无需 npm、开发服务器或联网。动态图需要支持共享缓冲区的 WebView2，三维图需要 WebGL 2。
+
+用下面的命令从未显示过的窗口读取示例回放图像。CLI 输出使用 JSON，需要等待图形程序时通过管道读取结果。
+
+```powershell
+$c = (Resolve-Path .\corig.exe).Path
+$a = & $c run .\examples\signal_desk --hidden | ConvertFrom-Json
+try {
+    & $c call replay.click --app $a.app | Out-Host
+    & $c status tape.cursor --app $a.app | Out-Host
+    & $c capture --output "$($a.app).png" --app $a.app | Out-Host
+} finally {
+    & $c stop --app $a.app | Out-Host
+}
+```
+
+为设备接入实时趋势图时，可直接用下列组合。只有已知每通道采样率时才传 sample_rate_hz。默认横轴是样本序号，频谱单位为周期/采样点。指定采样率后分别是秒和 Hz。
+
+```python
+from corig.resources.curves import Curves
+
+wave = Curves(decoder.values)
+app.show(ui.instrument(toolbar=[port.view()], workspace=wave.view(),
+                       status=[ui.readout(wave, "received", tr("received"))]))
+```
+
+波形右侧勾选显示、点击色块改色，拖动分隔线调宽，层叠图标收起面板。移动查看十字线，拖移平移，滚轮缩放，Ctrl 仅调横轴，Shift 仅调纵轴。双击恢复跟随。曲线设置中可改采样率、窗口、线宽和坐标范围，清除只影响绘图历史。compact 和 statistics 需主动指定。旧 Waveform 入口使用相同绘图实现。
+
+每批 Samples 携带起始行号、perf_counter_ns 时间戳和等长行。Recorder 直接订阅同一个流，显示可以跳过中间版本，记录不经过显示线程。
+
+自定义页面可在视图实例上声明 `streams = {"dashboard": {0: (容量字节数, 读取函数)}}`，子窗口使用相应窗口名。读取函数接受上次成功发送的修订标识，首次为 None。无变化返回 None，有变化返回 `(revision, channels, bytes, sample_time_ms)`。sample_time_ms 使用 Unix 毫秒，无采样时间则填 0。页面调用 `rigStream(0, (buffer, channels) => draw(new Float32Array(buffer), channels))`。每次回调得到一个稳定副本。每路上限 64 MiB 含 32 字节头。使用有界快照，禁止在读取函数内控制设备或等待新数据。
+
+`inspect --app ID` 中的 render 按窗口和编号给出最近活动区间的新版本数、每秒更新数 fps、更新间隔 interval95、样本到绘制回调返回的 age95 和发布到回调返回的 publish95，后三者均为毫秒。没有新版本时统计不更新。它们不能测量显示器扫描输出或硬件产生数据前的延迟。display_errors 提供显示源错误。
+
+Web 面板与原生面板有差异。Web 曲线、XY、三维、控件、连接、控制台和终端使用数据视图。部分设备提供依据插件声明生成的设置和操作表单。需要完整原版专用面板、原生文件对话框或插件专用导出操作时使用 Station.show。Web 整窗图像通过 capture 获取。两个入口都保留同一套插件业务操作。
+
+## 外观、组合和按需扩展
+
+以下命令从工具包根目录运行。界面默认深色。打开资源库或外观设置可切换深色、亮色和跟随系统，也可以使用命令行。
+
+```powershell
+$c = (Resolve-Path .\corig.exe).Path
+& $c appearance | Out-Host
+& $c theme list | Out-Host
+& $c theme get | Out-Host
+& $c theme set system | Out-Host
+& $c inspect serial --views | Out-Host
+& $c inspect waveform --view plot | Out-Host
+& $c run .\examples\controls | Out-Host
+```
+
+### 外观覆盖
+
+用户全局设置写入当前用户目录下的 CoRig/prototype/appearance.toml。资源库与外观设置修改全局偏好，普通表单右上角的选择只修改当前实例。优先级从低到高为内置深色、用户偏好、App 或 Station 的 theme、运行时 --app 覆盖。应用 accent、容器样式和控件局部样式可继续覆盖配色。system 读取 Windows 应用颜色偏好，半秒左右复查一次。程序不修改系统设定。
+
+自定义主题例子可另存为 ocean.toml。执行 `corig.exe theme install ocean.toml`，再执行 `corig.exe theme set ocean`。用户主题保存在 CoRig/prototype/themes。将依赖自定义主题的工程迁移到其他电脑时须随同安装该主题，内置的 dark、light 随包提供。
+
+```toml
+id = "ocean"
+extends = "dark"
+
+[colors]
+accent = "#69A8FF"
+
+[metrics]
+radius = 8
+spacing = 16
+```
+
+可覆盖的名字见 themes/dark.toml 和 themes/light.toml。使用 #RRGGBB。Web 页面可使用 CSS 变量 --surface、--text、--accent、--trace1 等，或监听 palettechange 并从 window.rigTheme 重绘 Canvas。自绘或第三方组件中固定写入的颜色不会自动转换。
+
+### Python 布局
+
+```python
+from corig import App, ui
+
+app = App("Power supply", theme="system")
+limit = ui.slider("Limit", min=0, max=24, unit="V")
+reset = ui.button("Reset", variant="outline", color="danger", width=120)
+reset.on_click(lambda: limit.set_value(0))
+app.show(
+    ui.row(ui.group("Edit", limit, reset), ui.group("Detail", limit.view(color="trace3")),
+           widths=[320, "1fr"], gap=16),
+    ui.window("remote", limit, title="Limit", width=440, height=300),
+)
+app.run()
+```
+
+- `ui.row(*items, widths=[...])` 和 `ui.column(*items, heights=[...])` 使用逻辑像素、百分比、auto 或 fr。另有 `grid(*items, columns=2)`、`tabs({"A": first, "B": second})`、`split(a, b, ratio=.4, vertical=False)`、`scroll(*items, height=240)`、`stack(*items)`。window 置于 show 顶层，主窗口关闭时一起退出。独立窗口关闭后在本次会话内隐藏。
+- `ui.canvas(width=940, height=490, items=[ui.place(item, x="90%", y=20, width=260, anchor="top-right", z=1)])` 按设计尺寸等比例缩放，坐标可以是像素或百分比，锚点可用 top-left、center、bottom-right 等。
+- 控件可设置 width、height、min_width、max_width、padding、radius、font_size、font_weight、align、color、background、visible、enabled。size 可用 small 或 large，按钮 variant 可用 outline 或 filled。优先使用 accent、success、warning、danger、trace1 等语义颜色。控件样式只影响视图，不限制 CLI 访问。布局和外观保存在工程 Python 中。
+- 同一实例可多次调用 view。串口支持 connection、compact、full、statistics、indicator，波形支持 plot、compact、statistics。用 `ui.readout(device, "field", "Status")` 绑定任意资源的状态字段，用 `ui.command(device, "reset", "Reset")` 绑定已公开的无参操作。用 app.add 提前指定稳定的实例名。
+- `station.view("plot", width=640, height=430)` 把数据视图放入 Web 布局，不会创建 Qt 窗口。滚轮缩放，拖动平移，双击恢复跟随。使用图例改色或切换通道，Hold 暂停显示，FFT 读取频域，CSV 导出插件保留的数据。三维视图支持拖动旋转、按住 Shift 拖动平移和滚轮缩放。复杂原生视图仍可在单独的 Station.show 应用中使用。同一 Station 选择一种显示方式。
+
+### 新资源和分类
+
+新建一个目录，至少包含 resource.toml 与 __init__.py。无需修改平台。以下是资源元信息的示例。
+
+```toml
+id = "pid_tuner"
+version = "1.0.0"
+name = "PID 调参器"
+description = "调节参数并观察响应"
+tags = ["PID", "响应"]
+category = { id = "control_system", name = "控制系统", icon = "∿", order = 8 }
+
+[views.compact]
+show_units = true
+```
+
+分类也可用字符串 ID，或把 category 换成 `categories = ["diagnostics", { id = "control_system", name = "控制系统" }]`。约定相同 ID 使用相同的名称和图标。共享定义可放在资源内或上一级目录的 category.toml，直接写 id、name、icon、order。资源清单优先，安装时携带继承的分类。分类是单层多归属，末个资源移除后分类消失。资源目录通过 install 逐个安装，资源库自动刷新。
+
+视图清单用于发现和检查。实际交互由资源自己的 view 方法组合通用控件或提供完整页面。静态 inspect 不执行资源代码。普通资源的公开动作使用 @action，状态由 state() 返回，清理由 close() 完成。原生资源声明列在 INSTRUMENTS.md。
+
+## 先看资源库与控件
+
+```powershell
+$c = (Resolve-Path .\corig.exe).Path
+& $c library | Out-Host
+& $c categories | Out-Host
+& $c search --category controls | Out-Host
+& $c examples slider | ConvertFrom-Json | Select-Object -ExpandProperty code
+& $c run .\examples\controls\main.py | Out-Host
+```
+
+资源库默认打开通用控件，可按分类浏览或输入关键词全库查找。另有通信连接、协议编解码、终端与调试、数据可视化、记录与回放、专用设备。仅展示已安装分类。search 默认最多 12 项，--limit 0 返回全部。第三方 resource.toml 可用 category 声明分类 ID，未归类项进入 other。
+
+```python
+from corig import App, ui
+
+app = App("Motor Debug")
+speed = ui.slider("Speed", min=0, max=3000, unit="rpm")
+enable = ui.switch("Enable")
+current = ui.value("Current", unit="A", value="—")
+reset = ui.button("Reset")
+
+@reset.on_click
+def clear():
+    enable.set_value(False)
+    speed.set_value(0)
+
+app.show(speed, enable, current, reset)
+app.run()
+```
+
+保存为 main.py。点击 Reset 将开关关闭并将速度复位。此例不接设备，收到真实数据后用 current.update 更新。另有 ui.number、ui.select、ui.text。可注册 @speed.on_change 回调，参数为新值。使用 ui.group("Motion", speed, enable) 组合分区。中文或重名标签请显式设置控件 name。默认用英文标签转小写并以下划线分词。用 inspect --app 查看实际操作名。
+
+## 原生仪表与后台操作
+
+```powershell
+$curve = & $c examples curves | ConvertFrom-Json | Select-Object -First 1
+$a = & $c run $curve.entry --hidden | ConvertFrom-Json
+try {
+    & $c batch "port.connect" "console.send text=1,2,3" "console.send text=4,5,6" --app $a.app | Out-Host
+    & $c status port.rx_bytes --app $a.app | Out-Host
+    & $c read console --since 0 --limit 20 --app $a.app | Out-Host
+    & $c read plot --limit 2 --app $a.app | Out-Host
+    & $c capture --view plot --output "$($a.app)-plot.png" --app $a.app | Out-Host
+} finally {
+    & $c stop --app $a.app | Out-Host
+}
+```
+
+示例采用 loop:// 软件回环。用 inspect serial_io 或 inspect curves 读配置、端口、操作与视图定义。原生仪表由 corig.instruments.Station 通过 connect 接线，show 绑定视图。layout 支持 row、column、grid、tabs，panel 可选视图、标签与样式。可多次 show 并分别指定 window 名，截图可选窗口名或 window/node.view。未选中的标签页无法直接截图。编程控制可使用 with station 上下文和 station.call、state、capture。独立原生窗口和 Web 混排方式均见上文。
+
+run、call、capture、status 默认不返回全部设备历史。用 status 设备名.字段名读一个值，--full 取完整状态。batch 按顺序执行，失败即停，之前的操作已生效。read 按设备使用字节游标或曲线保留区偏移，可用 --output 写入新文件，字节内容直接保存，其他结构写 CBOR。inspect --app 可查看完整接口。多个实例并存时传 --app。
+
+专用包须从独立压缩包解压后按需安装，例如 `& $c install ..\CoRig-resources\dmcan | Out-Host`。仅加载可信资源。设备、驱动及外部运行时仍由使用方提供。核对设备配置再连接。
+
+## 用现有资源组建应用
+
+```powershell
+$c = (Resolve-Path .\corig.exe).Path
+& $c search 串口 | Out-Host
+& $c inspect serial | Out-Host
+& $c examples serial | ConvertFrom-Json | Select-Object -ExpandProperty entry
+```
+
+命令输出 JSON，失败时返回非零退出码和标准错误。PowerShell 中请用管道等待 GUI 程序。search 无参数时列出全部资源。inspect 加资源名读取类、构造参数和操作。examples 返回入口路径 entry 及可复用的 Python 源码 code。使用 examples terminal 读取单串口和双串口片段，运行时将 entry 直接交给 run。多文件示例保留入口所在目录。串口默认关闭。仅在明确端口和设备用途后连接。
+
+```powershell
+& $c bundle .\examples\signal_desk --editable --output ..\Monitor | Out-Host
+$run = & $c run ..\Monitor --hidden | ConvertFrom-Json
+if (!$run.app) { throw "启动失败" }
+try {
+    & $c inspect --app $run.app | Out-Host
+    & $c call wave.zoom window=1024 --app $run.app | Out-Host
+    & $c capture --app $run.app --output "$($run.app).png" | Out-Host
+} finally {
+    & $c stop --app $run.app | Out-Host
+}
+& $c build ..\Monitor --output ..\Monitor-release --zip | Out-Host
+```
+
+去掉 --hidden 即可显示界面。list 列出实例，status 查看状态，inspect --app 查看运行时方法。call 后跟操作名和若干 key=value。初次组建通常只需选择或复制示例，需要改动时编辑复制的脚本。后续可在任意目录用绝对路径调用工具。
+
+- 单串口使用 a.open port=COM20 baudrate=115200、a.send data=PING、a.close。双串口另有 b。状态中 rx_hex 和 tx_hex 为接收和发送记录。端口名仅为示例。
+- SignalDesk 的公开命令见本页开头。记录文件默认位于用户本地应用数据目录下的 CoRig/recordings。
+- 用 install 加资源目录安装本地资源，uninstall 加标识移除。资源包含 resource.toml、__init__.py 和清单列出的文件。通过 from corig.resources.<标识> import <类名> 导入。app.add 绑定实例，@action 公开操作，app.show 挂载视图，app.run 开始服务。
+- bundle 加脚本和 --output 可先保存源码和资源快照。build 接受工程目录、corig.toml、单个脚本或快照内的 main.py，输出到新目录。自动包含静态导入和 requires 声明的资源、其 assets 文件以及 environment.toml 中锁定的 Python 和包。额外脚本、动态依赖、驱动和任意第三方包不会自动收集。不要修改随包文件。
+- 交付时发送整个输出目录。双击其中以应用命名的 EXE（无名称时为 corig.exe）直接启动应用，也可用 --hidden 后台启动和相同的运行控制命令。WebView2 缺失时可从 [Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/) 获取运行时。

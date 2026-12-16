@@ -1,0 +1,85 @@
+# 工程、启动与交付
+
+[设计共识](../../DESIGN.md) · [当前工具包与示例](../../README.md) · [资源设计](RESOURCES.md)
+
+## 现在可以做什么
+
+| 对象 | 已有方式 | 边界 |
+|---|---|---|
+| 本地开发 | `corig.exe run .`、单个 Python 文件或 `corig.toml` | 双击开发版打开轻量启动器 |
+| 交给团队继续开发 | `corig.exe bundle . --editable --output Work` | `corig.source.lock` 保留导出时的版本和哈希，允许继续修改。去掉 `--editable` 生成用 `corig.lock` 校验的快照 |
+| 交给别人运行 | `corig.exe build . --portable --zip --output MotorDebug` | 使用新目录。完整解压 ZIP 后双击 `MotorDebug.exe`，程序名取自 `app.name`，未指定时为 `corig.exe` |
+
+开发工具包与便携应用都有图形和 CLI 入口。便携应用包含指定的 Python 运行材料、应用源码、资源和 Web 资产，依赖原生仪表时附带相应运行库。接收方不需要安装 Python、AI 或 CoRig 开发工具。系统仍需满足 WebView2、图形能力和设备驱动要求。打包不提供源码保密，内容校验也不能证明发布者身份。
+
+当前实现依据见[宿主入口](../../host/main.cpp)、[命令行](../../sdk/cli.py)、[资源收集与锁定](../../sdk/catalog.py)和[发布器](../../sdk/release.py)。可运行示例见 [SignalDesk](../../examples/signal_desk/corig.toml) 和[工具包指南](../USAGE.md)。
+
+开发工具包携带[上位机 Skill](../USAGE.md#配套上位机-skill)。独立应用不安装或分发此目录。安装只写入独立的 corig-app 目录，更新前核对安装时内容摘要。
+
+## 同一工程从单文件成长
+
+只写 `main.py` 即可起步。多文件项目使用普通目录，允许按需要补充下列内容。Python 是实例、连接、视图组合及业务行为的唯一来源，配置只保存元信息、依赖、持久化参数和构建选择。
+
+```text
+MotorDebug/
+├── main.py
+├── corig.toml
+├── src/
+│   ├── protocol.py
+│   └── controller.py
+├── assets/
+│   ├── icon.svg
+│   └── motor.glb
+├── locales/
+│   ├── en-US.toml
+│   └── zh-CN.toml
+├── resources/
+└── tests/
+```
+
+```toml
+[app]
+name = "MotorDebug"
+version = "1.0.0"
+entry = "main.py"
+icon = "assets/icon.svg"
+
+[appearance]
+theme = "dark"
+language = "system"
+
+[build]
+include = ["src", "assets", "locales"]
+```
+
+工具解析工程目录时读取入口，简单目录使用 `main.py`。直接运行 Python 文件的路径保留。模块、模型、图标、译文及资源依赖进入同一套收集、锁定和验证流程。带清单的工程自动收集 src、assets、locales、icons 和应用图标。其他文件列入 `build.include`。入口置于根目录，静态资源导入及 `requires` 会传递收集，动态导入需另行核对。普通 bundle 和 build 会生成带 `corig.lock` 的快照，改动后须从可编辑工程重新生成。校验涵盖入口、模块、清单、资产和随包资源。运行数据写入用户目录，避免改变快照。
+
+## 一键打开
+
+| 入口 | 行为 |
+|---|---|
+| `corig run MotorDebug` | 指定目录直接启动，允许 AI 沿用实例查询、控制和后台截图 |
+| `corig shortcut MotorDebug` | 仅在明确请求时创建带应用名和图标的桌面快捷方式。引用工程目录及开发版宿主，源码改变后再次双击运行最新工程 |
+| 双击开发版 `corig.exe` | 打开轻量启动器，可打开工程、收藏、查看最近使用和运行实例、创建快捷方式、进入资源库和设置、构建交付应用 |
+| 双击已交付的 `MotorDebug.exe` | 进入指定上位机，显示自己的名称和图标，无需先打开启动器或选择脚本 |
+
+启动器不承担代码编辑、节点连线、界面绘制和 AI 对话。已有 CLI 和直接打开入口均可绕过启动器。普通启动不创建快捷方式。开发快捷方式依赖本机工程和工具包，不能作为独立应用交给别人。
+
+## 按接收方准备交付件
+
+1. **继续开发**。工程源码包携带可编辑源文件、配置、资源声明、锁定信息、资产和必要说明。验证从新位置恢复并可继续修改。
+2. **直接使用**。默认准备独立便携目录，按需使用命令 `corig build . --portable --zip` 生成 ZIP。使用应用自己的可执行文件名、版本、图标和说明，包含运行材料及许可。先解压完整目录，再双击应用。独立应用保留公开的运行控制和截图能力。
+3. **正式部署**。安装、卸载、开始菜单、升级及 `--installer` 留待后续讨论。单文件 EXE、自动更新和源码保护也不在本批范围。一个可双击入口不要求所有依赖存放在同一文件中。
+
+## 图标与发布
+
+- 开发工具使用 [CoRig 图标](../../web/brand/corig.svg)。无图标的应用和单文件脚本使用[通用应用图标](../../web/brand/application.svg)。工程指定的图标优先。SVG 生成 16 至 256 像素的多尺寸资源，ICO 保留原帧。图标与版本信息写入交付 EXE。开发模式通过同一 ICO 设置窗口大小图标、快捷方式和启动器工程缩略图，按工程分组。
+- `dev.ps1 release` 在 build/tmp 内先生成工具包、便携 ZIP、扩展 ZIP、离线安装程序和 SHA256SUMS.txt，校验后替换 dist。根目录另有内部校验清单 .release.toml。示例应用及工程副本仅在测试期间生成。发现改动或未知文件时拒绝替换，保留现有内容。可用 `-Output` 选择新目录。旧目录替换失败时回滚，回滚也受阻时保留 build/tmp/recovery-* 供恢复。
+- 用户工程的 build 始终输出至新目录。开发快捷方式跟随工程和工具包路径，移动后重新生成。应用包完整解压后独立运行。
+- 测试在 build/tmp 下独立运行，收尾时只发布报告、必要图像与诊断，按测试名保留最近成功和失败记录。临时环境释放后不保留整套测试包。机器可运行 `python -B tests/project_delivery.py dist/CoRig` 做串口交付复验，或用 `tests/verify-delivery.ps1 -Packages dist` 检查无设备路径。
+
+## 验收情景
+
+本机复验使用解压产品、隔离用户目录和虚拟串口，验收边界见[当前工作](../development/CURRENT.md)。以下目标还包括独立机器。
+
+从现有资源组建六通道串口应用，包含显示、记录、回放及导出。用公开接口完成隐藏运行、数据核对和截图。添加自定义模块与资产，重开工程，双击快捷方式检查修改生效。构建便携 ZIP，解压到含空格或中文的新路径，在没有开发工具和原工程的 Windows 环境验证启动、依赖、语言、主题、采集、导出、重开、后台控制和退出释放。核对桌面图标与程序名称。单机路径迁移、独立机器、虚拟串口与物理设备分别记录证据。
