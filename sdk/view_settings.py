@@ -12,7 +12,8 @@ from desktop import shell
 
 def location():
     key = sha256(os.path.normcase(str(Path(sys.argv[0]).resolve())).encode()).hexdigest()[:24]
-    return Path(os.environ["LOCALAPPDATA"])/"CoRig"/"views"/(key+".toml")
+    from storage import DIR
+    return DIR["views"]/(key+".toml")
 
 
 def read():

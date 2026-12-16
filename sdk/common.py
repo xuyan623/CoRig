@@ -2,7 +2,8 @@
 import os
 from pathlib import Path
 
-ROOT = Path(os.environ["LOCALAPPDATA"]) / "CoRig" / "prototype"
+from storage import DIR
+ROOT = DIR["config"]
 SESSIONS = ROOT / "sessions"
 
 

@@ -16,6 +16,7 @@ import time
 sys.path.insert(0, str(Path(__file__).parent))
 import cbor2
 from common import ROOT, SESSIONS, endpoint
+import storage
 import catalog
 import themes
 import languages
@@ -39,9 +40,10 @@ def start(exe: str, script: Path, hidden: bool, full: bool) -> dict:
     if not script.is_file() or script.suffix.lower() != ".py":
         raise ValueError("Expected a Python entry file")
     app = secrets.token_hex(8)
-    log = ROOT / (app + ".log")
+    storage.DIR["logs"].mkdir(parents=True,exist_ok=True)
+    log = storage.DIR["logs"] / (app + ".log")
     env = dict(os.environ, CORIG_HIDDEN=str(int(hidden)), CORIG_APP_ID=app, CORIG_SECRET=secrets.token_hex(32),
-               CORIG_PROFILE=str(ROOT / "browser"))
+               CORIG_PROFILE=str(storage.cache("browser")))
     env.pop("CORIG_LAUNCHER",None)
     base = Path(__file__).resolve().parents[1]
     env.pop("CORIG_ICON",None)
@@ -100,6 +102,7 @@ def main(exe: str, args: list[str]) -> object:
     if not packaged:
         import lifecycle
         lifecycle.commands(cmds)
+        storage.commands(cmds)
         skill = cmds.add_parser("skill",help="Locate or install the bundled app authoring skill")
         skill.add_argument("operation",choices=("path","status","install","update"))
         skill.add_argument("--dest",type=Path,help="Parent skills directory")
@@ -160,6 +163,7 @@ def main(exe: str, args: list[str]) -> object:
         from authoring import execute
         SESSIONS.mkdir(parents=True,exist_ok=True)
         return execute(options,exe,start,request)
+    if options.op=="storage": return storage.execute(options)
     if options.op=="install" and options.source:
         if len(args)!=2: raise ValueError("Do not combine a resource and toolkit install")
         return catalog.install(options.source)

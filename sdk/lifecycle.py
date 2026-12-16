@@ -23,6 +23,7 @@ STATE="installation.json"
 
 def commands(cmds):
     install=cmds.add_parser("install",help="Install the offline toolkit for this user")
+    install.add_argument("--data",type=Path,help="User data and cache root")
     install.add_argument("source",nargs="?",type=Path,help="Install a local resource instead")
     install.add_argument("--path",type=Path,default=Path(os.environ["LOCALAPPDATA"])/"Programs/CoRig")
     for name in ("skill","shortcut","add-path","gui","no-register"):
@@ -238,12 +239,18 @@ def install(options):
             state=dict(format=3,public=key,versions=[],channel="beta" if "-" in name else "stable",
                        path=options.add_path,shortcut=options.shortcut,skill=options.skill,
                        register=not options.no_register)
+            data=(options.data or root.with_name(root.name+"-data")).absolute()
+            if data.is_relative_to(root) or root.is_relative_to(data) or data.resolve()!=data:
+                raise ValueError("Choose a separate data location")
+            data.mkdir(parents=True,exist_ok=True)
+            with tempfile.TemporaryFile(dir=data): pass
             backup=root.with_name(root.name+".beta2-backup")
             if legacy:
                 if backup.exists(): raise ValueError("Beta 2 backup already exists")
                 root.rename(backup)
             root.mkdir(exist_ok=True)
             try:
+                atomic(root/"storage.json",{"data":str(data)})
                 dest=directory(root,name)
                 dest.parent.mkdir()
                 place(candidate,dest)
@@ -328,7 +335,7 @@ def uninstall(root,state,active,gui):
     integration.configure(root,active.name,state,remove=True)
     for folder in folders:
         if not retire(folder,state["public"]): raise ValueError("Application is still running")
-    for name in (STATE,POINTER): (root/name).unlink()
+    for name in (STATE,POINTER,"storage.json"): (root/name).unlink()
     try: (root/"versions").rmdir()
     except OSError: pass
     # The last executable remains mapped until its native parent returns.

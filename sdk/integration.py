@@ -95,7 +95,7 @@ Add-Type -AssemblyName System.Windows.Forms
 [Windows.Forms.Application]::EnableVisualStyles()
 $form=New-Object Windows.Forms.Form
 $form.Text='CoRig   '+$env:RIG_VERSION
-$form.ClientSize=New-Object Drawing.Size(484,238)
+$form.ClientSize=New-Object Drawing.Size(484,288)
 $form.StartPosition='CenterScreen'
 $form.FormBorderStyle='FixedDialog'
 $form.MaximizeBox=$false
@@ -115,21 +115,32 @@ $browse.Add_Click({
     $d=New-Object Windows.Forms.FolderBrowserDialog
     if($d.ShowDialog() -eq 'OK'){$path.Text=$d.SelectedPath}
 })
-$a=Add-Field CheckBox $env:RIG_LINK 20 60 439
-$b=Add-Field CheckBox $env:RIG_PATH 20 96 439
-$c=Add-Field CheckBox $env:RIG_SKILL 20 132 439
+$data=Add-Field TextBox $env:RIG_DATA 20 64 390
+$choose=Add-Field Button '…' 417 60 46
+$tip=New-Object Windows.Forms.ToolTip
+$tip.SetToolTip($data,$env:RIG_STORAGE)
+$path.Add_TextChanged({$data.Text=$path.Text.TrimEnd('\')+'-data'})
+$choose.Add_Click({
+    $d=New-Object Windows.Forms.FolderBrowserDialog
+    $d.Description=$env:RIG_STORAGE
+    if($d.ShowDialog() -eq 'OK'){$data.Text=$d.SelectedPath}
+})
+$a=Add-Field CheckBox $env:RIG_LINK 20 105 439
+$b=Add-Field CheckBox $env:RIG_PATH 20 141 439
+$c=Add-Field CheckBox $env:RIG_SKILL 20 177 439
 $a.Checked=$b.Checked=$c.Checked=$true
-$go=Add-Field Button $env:RIG_INSTALL 295 184 168
+$go=Add-Field Button $env:RIG_INSTALL 295 229 168
 $go.BackColor=[Drawing.Color]::FromArgb(11,119,111)
 $go.DialogResult='OK'
 $form.AcceptButton=$go
 if($form.ShowDialog() -eq 'OK'){
-    @{path=$path.Text;shortcut=$a.Checked;add_path=$b.Checked;skill=$c.Checked}|ConvertTo-Json -Compress
+    @{path=$path.Text;data=$data.Text;shortcut=$a.Checked;add_path=$b.Checked;skill=$c.Checked}|ConvertTo-Json -Compress
 }""",VERSION=(languages.BASE/"VERSION").read_text().strip(),TARGET=options.path,
-        LINK=words["setup_link"],PATH=words["setup_path"],SKILL=words["skill"],INSTALL=words["setup_install"])
+        DATA=str(options.path)+"-data",STORAGE=words["storage_data"],LINK=words["setup_link"],PATH=words["setup_path"],SKILL=words["skill"],INSTALL=words["setup_install"])
     if not response: return False
     values=json.loads(response)
     if not values["path"].strip(): raise ValueError("Missing installation directory")
     options.path=Path(values.pop("path"))
+    options.data=Path(values.pop("data"))
     vars(options).update(values)
     return True

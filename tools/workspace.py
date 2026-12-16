@@ -181,6 +181,8 @@ def publish(directory):
         installer.components(kit,stage,key)
         shutil.copyfile(stage/"update.json",kit/"update.json")
         archive(kit,stage/installer.PORTABLE)
+        with ZipFile(stage/installer.PORTABLE,"a") as portable:
+            portable.writestr("CoRig/.portable","relative data root")
         extra = work/"CoRig-resources"
         collection = ROOT/"extensions"
         for manifest in sorted(collection.glob("*/resource.toml")):

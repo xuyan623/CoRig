@@ -13,7 +13,8 @@ import tomllib
 from common import ROOT
 
 BUILTIN = Path(__file__).resolve().parents[1] / "resources"
-INSTALLED = ROOT / "resources"
+from storage import DIR
+INSTALLED = DIR["resources"]
 
 
 def identifier(name: str) -> str:

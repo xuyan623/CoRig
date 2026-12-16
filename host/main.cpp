@@ -567,7 +567,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
         try {
             unsigned long long id{};
             if (BCryptGenRandom(nullptr,reinterpret_cast<PUCHAR>(&id),sizeof(id),BCRYPT_USE_SYSTEM_PREFERRED_RNG)) return 1;
-            auto temp=fs::temp_directory_path()/(L"CoRig-remove-"+to_wstring(id));
+            auto temp=fs::path(exe).parent_path().parent_path()/(L"CoRig-remove-"+to_wstring(id));
             if(!fs::create_directory(temp)) return 1;
             stage.path=temp;
             for(auto item: {"runtime","sdk","locales","VERSION"})

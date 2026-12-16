@@ -34,8 +34,17 @@ static int offlineSetup(const fs::path &exe, int argc, wchar_t **argv)
     array<unsigned long long,2> id{};
     if (BCryptGenRandom(nullptr,reinterpret_cast<PUCHAR>(id.data()),sizeof(id),BCRYPT_USE_SYSTEM_PREFERRED_RNG))
         throw runtime_error("Cannot create staging name");
-    auto dir = fs::temp_directory_path() / (L"CoRig-"+to_wstring(id[0])+to_wstring(id[1]));
-    if (!fs::create_directory(dir)) throw runtime_error("Cannot stage installer");
+    // Prefer the download volume, including when the system drive has little space.
+    auto base = exe.parent_path();
+    for(int i=1;i+1<argc;++i)
+        if(wstring(argv[i])==L"--path" && fs::is_directory(fs::path(argv[i+1]).parent_path()))
+            base=fs::path(argv[i+1]).parent_path();
+    auto dir = base / (L"CoRig-"+to_wstring(id[0])+to_wstring(id[1]));
+    error_code ec;
+    if (!fs::create_directory(dir,ec)) {
+        dir=fs::temp_directory_path()/dir.filename();
+        if (!fs::create_directory(dir)) throw runtime_error("Cannot stage installer");
+    }
     struct Cleanup {
         fs::path path;
         ~Cleanup() { error_code ec; fs::remove_all(path,ec); }

@@ -66,7 +66,8 @@ def _render_icon(path: Path, modified: int) -> Path:
     """Rasterize at most once per icon revision while the launcher lists recent projects."""
     from branding import icon_bytes
     data = icon_bytes(path)
-    icon = ROOT/"icons"/(sha256(data).hexdigest()+".ico")
+    from storage import cache
+    icon = cache("icons")/(sha256(data).hexdigest()+".ico")
     if not icon.exists():
         icon.parent.mkdir(parents=True,exist_ok=True)
         temp = icon.with_name(uuid4().hex+".tmp")

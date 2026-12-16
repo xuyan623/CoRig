@@ -16,6 +16,7 @@ from zipfile import ZipFile
 import cbor2
 
 from common import ROOT
+from storage import cache
 from corig import App
 
 
@@ -235,7 +236,7 @@ class Station:
                     shutil.copyfile(path, target)
             (folder/"settings.ini").write_text("[General]\npython="+self.interpreter.as_posix()+"\n",
                                                 encoding="utf8")
-            env = dict(os.environ, CORIG_NATIVE_CACHE=str(ROOT/"instruments-cache"),
+            env = dict(os.environ, CORIG_NATIVE_CACHE=str(cache("instruments-cache")),
                        QT_FORCE_STDERR_LOGGING="1", QT_QPA_PLATFORM="windows")
             # Keep Qt's scene graph renderer in hidden mode. The software backend
             # drops the vertex geometry used for plots and 3D views.

@@ -34,7 +34,8 @@ class Recorder:
         if path:
             target = Path(path).resolve()
         else:
-            directory = Path(os.environ["LOCALAPPDATA"]) / "CoRig" / "recordings"
+            from storage import DIR
+            directory = DIR["recordings"]
             directory.mkdir(parents=True, exist_ok=True)
             target = directory / datetime.now().strftime("samples-%Y%m%d-%H%M%S-%f.csv")
         if target.suffix.lower() != ".csv":
