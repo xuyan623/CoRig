@@ -1,0 +1,55 @@
+name: Windows release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+concurrency: release-${{ github.ref }}
+jobs:
+  release:
+    runs-on: [self-hosted, Windows, X64, corig]
+    environment: release
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check tag and build
+        run: |
+          if ("v$((Get-Content VERSION -Raw).Trim())" -cne $env:GITHUB_REF_NAME) { throw "Unexpected tag" }
+          ./dev.ps1 build
+          ./dev.ps1 instruments
+          ./dev.ps1 test
+      - name: Sign component inventory
+        env:
+          CORIG_UPDATE_PUBLIC: ${{ vars.CORIG_UPDATE_PUBLIC }}
+          CORIG_SIGNING_KEY: ${{ secrets.CORIG_SIGNING_KEY }}
+        run: ./dev.ps1 release
+      - name: Validate distribution
+        run: |
+          ./dev.ps1 check
+          python -B tests/setup.py
+          if ($LASTEXITCODE) { throw "Lifecycle test failed" }
+          python -B tests/authoring.py dist/CoRig
+          if ($LASTEXITCODE) { throw "Authoring test failed" }
+      - name: Verify draft attachments before publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $names = @(Get-Content dist/SHA256SUMS.txt | ForEach-Object { ($_ -split '  ')[1] }) + 'SHA256SUMS.txt'
+          $files = @($names | ForEach-Object { (Get-Item -LiteralPath "dist/$_").FullName })
+          $flags = @()
+          if ($tag -match '-beta\.') { $flags += '--prerelease' }
+          gh release create $tag --verify-tag --draft --title "CoRig $tag" --notes-file docs/RELEASE.md @flags @files
+          if ($LASTEXITCODE) { throw "Draft upload failed" }
+          $draft = gh release view $tag --json assets,isDraft | ConvertFrom-Json
+          if (!$draft.isDraft -or $draft.assets.Count -ne $files.Count) { throw "Unexpected draft" }
+          foreach ($asset in $draft.assets) {
+            if ($asset.name -notin $names -or $asset.state -ne 'uploaded' -or
+                $asset.digest -ne "sha256:$((Get-FileHash -LiteralPath "dist/$($asset.name)").Hash)") { throw "Invalid attachment" }
+          }
+          gh release edit $tag --draft=false

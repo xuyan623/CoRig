@@ -1,6 +1,21 @@
 # CoRig Windows x64
 
-安装版运行 Setup，选择新目录，可选添加当前用户 PATH 和安装或更新 corig-app。已打开的终端需重启。使用 `corig.exe --version` 核对实际调用版本。卸载使用 Windows 已安装的应用中的 CoRig Desktop 或安装目录中的 CoRigMaintenance.exe。升级前退出程序、备份工程和修改过的示例，卸载后用新安装包安装。用户目录中的设置和 Skill 独立保留。当前没有在线升级服务。
+## 安装与更新
+
+运行 Setup 选择安装位置，按需添加桌面快捷方式、当前用户 PATH 和开发技能。新终端中用 `corig.exe --version` 核对。Windows x64 需 WebView2，离线安装程序使用系统 tar.exe。迁移已注册的 Beta 2 时先关闭旧工具及其工程，选择原安装位置，旧目录会完整保留在同级 .beta2-backup 中。核对数据后自行处置。迁移不会给 Beta 2 添加在线更新功能。
+
+安装版启动器的下载按钮提供检查、通道选择、更新并重启及回退。启动器后台仅检查，不自动升级。通道选择会保存，正式版通道不会自动降级。新版本接管后续启动，现有工程不会被重启。
+
+```powershell
+corig update --check
+corig update --channel beta --check
+corig update
+corig update --rollback
+```
+
+离线更新可使用同一发布者的新版 Setup，或将 update.json 和四个组件 ZIP 放在同一目录，执行 `corig update --source D:\CoRigFeed`。不应混用独立构建的签名密钥。用户修改过的 Skill 会保留，请手动合并。
+
+便携工具包可用 `corig install --path D:\Apps\CoRig --add-path --shortcut --skill` 安装。卸载前关闭各实例，通过 Windows 已安装的应用或安装版 `corig uninstall` 操作。保留用户工程、设置和 Skill。带位置参数的 `corig install 资源目录` 和 `corig uninstall 资源ID` 只管理资源。
 
 ## 便携版
 
