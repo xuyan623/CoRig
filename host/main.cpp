@@ -1,0 +1,568 @@
+// Native Windows entry, child lifetime and WebView surface for one application.
+#include <windows.h>
+#include <dwmapi.h>
+#include <shlwapi.h>
+#include <shobjidl.h>
+#include <wrl.h>
+#include <WebView2.h>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <algorithm>
+#include <memory>
+#include <map>
+#include <sstream>
+
+using namespace Microsoft::WRL;
+using namespace std;
+namespace fs = std::filesystem;
+using Handle = unique_ptr<void, decltype(&CloseHandle)>;
+constexpr UINT tick = 1;
+constexpr DWORD frameBufferBytes = 256 * 1024;
+constexpr UINT failed = WM_APP + 1;
+
+// Python owns resource state. The host only handles renderer messages and PNG data.
+struct Surface
+{
+    HWND window{};
+    Surface *owner = nullptr;
+    map<string, unique_ptr<Surface>> children;
+    Handle output{nullptr, CloseHandle}, input{nullptr, CloseHandle};
+    ComPtr<ICoreWebView2Controller> controller;
+    ComPtr<ICoreWebView2> web;
+    ComPtr<ICoreWebView2Environment12> environment;
+    map<unsigned, ComPtr<ICoreWebView2SharedBuffer>> streams;
+    HANDLE worker{}; // Owned by launch for the lifetime of every surface.
+    string pending, surfaceName = "dashboard";
+    fs::path pagePath, themeScript;
+    bool hidden = false;
+    bool closing = false;
+    unsigned showCount = 0;
+    unsigned activations = 0;
+
+    void send(const string &bytes)
+    {
+        if (owner) {
+            owner->send(bytes);
+            return;
+        }
+        DWORD sent{};
+        if (!WriteFile(input.get(), bytes.data(), static_cast<DWORD>(bytes.size()), &sent, nullptr) ||
+            sent != bytes.size())
+            PostMessage(window, failed, 0, 0);
+    }
+
+    void resize()
+    {
+        RECT area{};
+        if (controller && !IsIconic(window) && GetClientRect(window, &area))
+            controller->put_Bounds(area);
+    }
+
+    // Capture the browser's own composited surface without restoring its parent.
+    void capture()
+    {
+        ComPtr<IStream> stream;
+        if (FAILED(CreateStreamOnHGlobal(nullptr, TRUE, &stream)))
+        {
+            send("error stream\n");
+            return;
+        }
+        auto cb =
+            Callback<ICoreWebView2CapturePreviewCompletedHandler>([this, stream](HRESULT hr) -> HRESULT {
+                STATSTG info{};
+                HGLOBAL data{};
+                if (FAILED(hr) || FAILED(stream->Stat(&info, STATFLAG_NONAME)) || !info.cbSize.QuadPart ||
+                    info.cbSize.QuadPart > 32 * 1024 * 1024 ||
+                    FAILED(GetHGlobalFromStream(stream.Get(), &data)))
+                {
+                    send("error capture\n");
+                    return S_OK;
+                }
+                auto ptr = static_cast<const char *>(GlobalLock(data));
+                if (!ptr)
+                {
+                    send("error memory\n");
+                    return S_OK;
+                }
+                string png(ptr, info.cbSize.LowPart);
+                GlobalUnlock(data);
+                send("png " + to_string(png.size()) + "\n");
+                send(png);
+                return S_OK;
+            });
+        if (FAILED(
+                web->CapturePreview(COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG, stream.Get(), cb.Get())))
+            send("error preview\n");
+    }
+
+    HRESULT attach(ICoreWebView2Controller *value)
+    {
+        controller = value;
+        // Match the initial compositor surface to the dashboard before its first frame.
+        ComPtr<ICoreWebView2Controller2> colors;
+        if (SUCCEEDED(controller.As(&colors)))
+            colors->put_DefaultBackgroundColor(COREWEBVIEW2_COLOR{255, 16, 25, 35});
+        // The renderer must produce frames even when its parent HWND has never been shown.
+        if (FAILED(controller->put_IsVisible(TRUE)))
+            return E_FAIL;
+        resize();
+        if (FAILED(controller->get_CoreWebView2(&web)))
+            return E_FAIL;
+        EventRegistrationToken token{};
+        auto messages = Callback<ICoreWebView2WebMessageReceivedEventHandler>(
+            [this](ICoreWebView2 *, ICoreWebView2WebMessageReceivedEventArgs *args) -> HRESULT {
+                LPWSTR raw{};
+                if (FAILED(args->TryGetWebMessageAsString(&raw)))
+                    return S_OK;
+                wstring message(raw);
+                CoTaskMemFree(raw);
+                if (message == L"ready" || message == L"painted" ||
+                    (message.starts_with(L"action ") && message.find_first_of(L"\r\n") == wstring::npos))
+                {
+                    string record;
+                    for (wchar_t ch : message)
+                    {
+                        if (ch > 127)
+                            return S_OK;
+                        record.push_back(static_cast<char>(ch));
+                    }
+                    send(record + "\n");
+                }
+                return S_OK;
+            });
+        if (FAILED(web->add_WebMessageReceived(messages.Get(), &token)))
+            return E_FAIL;
+        ifstream page(pagePath, ios::binary);
+        string html((istreambuf_iterator<char>(page)), {});
+        if (html.empty())
+            return E_FAIL;
+        // Install before page listeners, so theme messages never become data frames.
+        ifstream shared(themeScript, ios::binary);
+        string theme((istreambuf_iterator<char>(shared)), {});
+        if (theme.empty()) return E_FAIL;
+        theme = "window.rigWindow='" + surfaceName + "';\n" + theme;
+        // The view library is only needed by composite dashboards.
+        if (pagePath.filename() == L"controls.html") {
+            ifstream library(themeScript.parent_path() / "instruments.js", ios::binary);
+            if (!library) return E_FAIL;
+            theme += "\n" + string((istreambuf_iterator<char>(library)), {});
+        }
+        auto at = html.find("<script");
+        if (at != string::npos)
+            html.insert(at, "<script>" + theme + "</script>");
+        int n = MultiByteToWideChar(CP_UTF8, 0, html.c_str(), -1, nullptr, 0);
+        wstring content(n, 0);
+        MultiByteToWideChar(CP_UTF8, 0, html.c_str(), -1, content.data(), n);
+        return web->NavigateToString(content.c_str());
+    }
+
+    void start(const wstring &profile)
+    {
+        LPWSTR version{};
+        const auto available = GetAvailableCoreWebView2BrowserVersionString(nullptr, &version);
+        CoTaskMemFree(version);
+        if (FAILED(available))
+        {
+            const char error[] = "Microsoft Edge WebView2 Runtime is required for this view.\n";
+            DWORD written{};
+            WriteFile(GetStdHandle(STD_ERROR_HANDLE), error, sizeof(error) - 1, &written, nullptr);
+            PostMessage(window, failed, 0, 0);
+            return;
+        }
+        auto env = Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
+            [this](HRESULT hr, ICoreWebView2Environment *browser) -> HRESULT {
+                if (browser) browser->QueryInterface(IID_PPV_ARGS(&environment));
+                auto cb = Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
+                    [this](HRESULT status, ICoreWebView2Controller *view) -> HRESULT {
+                        if (FAILED(status) || !view || FAILED(attach(view)))
+                            PostMessage(window, failed, 0, 0);
+                        return S_OK;
+                    });
+                if (FAILED(hr) || !browser ||
+                    FAILED(browser->CreateCoreWebView2Controller(window, cb.Get())))
+                    PostMessage(window, failed, 0, 0);
+                return S_OK;
+            });
+        if (FAILED(CreateCoreWebView2EnvironmentWithOptions(nullptr, profile.c_str(), nullptr, env.Get())))
+            PostMessage(window, failed, 0, 0);
+    }
+
+    // Commands are ASCII records. Web payloads use percent-encoded UTF-8 fields.
+    void dispatch(const string &line)
+    {
+        // Share a private mapping with the worker. JavaScript receives read-only access
+        // and a numeric subscription id, never a process handle or mapping name.
+        if (line.starts_with("stream "))
+        {
+            istringstream args(line.substr(7));
+            unsigned id, bytes;
+            ComPtr<ICoreWebView2SharedBuffer> buffer;
+            ComPtr<ICoreWebView2_17> target;
+            HANDLE mapping{}, remote{};
+            if (!(args >> id >> bytes) || bytes < 32 || bytes > 64 * 1024 * 1024 ||
+                streams.contains(id) || !environment || FAILED(web.As(&target)) ||
+                FAILED(environment->CreateSharedBuffer(bytes, &buffer)) ||
+                FAILED(buffer->get_FileMappingHandle(&mapping)) ||
+                FAILED(target->PostSharedBufferToScript(buffer.Get(),
+                    COREWEBVIEW2_SHARED_BUFFER_ACCESS_READ_ONLY, to_wstring(id).c_str())) ||
+                !DuplicateHandle(GetCurrentProcess(), mapping, worker, &remote,
+                                 FILE_MAP_WRITE | FILE_MAP_READ, FALSE, 0))
+            {
+                send("error WebView2 shared buffer unavailable\n");
+                return;
+            }
+            streams.emplace(id, buffer);
+            send("mapped " + to_string(reinterpret_cast<uintptr_t>(remote)) + "\n");
+            return;
+        }
+        // Secondary views have independent WebViews and share the serialized Python session.
+        if (line.starts_with("window ") && !owner)
+        {
+            istringstream args(line.substr(7));
+            string name;
+            int width, height;
+            if (!(args >> name >> width >> height) || children.contains(name)) {
+                send("error window\n");
+                return;
+            }
+            auto child = make_unique<Surface>();
+            child->hidden = hidden;
+            child->owner = this;
+            if (name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_") != string::npos) {
+                send("error window name\n");
+                return;
+            }
+            child->surfaceName = name;
+            child->worker = worker;
+            child->themeScript = themeScript;
+            int dpi = GetDpiForWindow(window);
+            child->window = CreateWindow(L"CoRigSurface", L"CoRig", WS_OVERLAPPEDWINDOW,
+                                         CW_USEDEFAULT, CW_USEDEFAULT,
+                                         MulDiv(width,dpi,96), MulDiv(height,dpi,96),
+                                         nullptr, nullptr, GetModuleHandle(nullptr), nullptr);
+            if (!child->window) {
+                send("error window\n");
+                return;
+            }
+            SetWindowLongPtr(child->window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(child.get()));
+            children.emplace(name, std::move(child));
+            send("created\n");
+        }
+        else if (line.starts_with("to ") && !owner)
+        {
+            auto end = line.find(' ',3);
+            auto child = children.find(line.substr(3,end-3));
+            if (child == children.end() || end == string::npos)
+                send("error view\n");
+            else child->second->dispatch(line.substr(end+1));
+        }
+        else if (line.starts_with("init "))
+        {
+            // The trusted Python view supplies its own HTML entry, independent of the host.
+            pagePath = fs::path(std::u8string(line.begin() + 5, line.end()));
+            wchar_t profile[32768]{};
+            GetEnvironmentVariable(L"CORIG_PROFILE", profile, 32768);
+            start(profile);
+        }
+        else if (line == "state")
+        {
+            send("state " + to_string(reinterpret_cast<uintptr_t>(window)) + " " +
+                 to_string(IsWindowVisible(window)) + " " + to_string(IsIconic(window)) + " " +
+                 to_string(showCount) + " " + to_string(activations) + "\n");
+        }
+        else if (line == "capture" && web)
+            capture();
+        else if (line == "show" && !hidden && !closing)
+            ShowWindow(window, SW_SHOWNORMAL);
+        else if (line.starts_with("palette ") && web)
+        {
+            const BOOL dark = line.starts_with("palette mode=dark");
+            DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
+            if (FAILED(web->PostWebMessageAsString(wstring(line.begin(), line.end()).c_str())))
+                send("error palette\n");
+        }
+        else if (line.starts_with("frame ") && web)
+        {
+            if (FAILED(web->PostWebMessageAsString(wstring(line.begin() + 6, line.end()).c_str())))
+                send("error render\n");
+        }
+        else if (line.starts_with("title "))
+        {
+            string title = line.substr(6);
+            wstring wide(title.size() + 1, 0);
+            MultiByteToWideChar(CP_UTF8, 0, title.c_str(), -1, wide.data(), static_cast<int>(wide.size()));
+            SetWindowText(window, wide.c_str());
+        }
+    }
+
+    void pump()
+    {
+        DWORD count{};
+        if (!PeekNamedPipe(output.get(), nullptr, 0, nullptr, &count, nullptr) || !count)
+            return;
+        // A dashboard can send a full sample window in one pipe write.
+        // Drain the available bytes together instead of waiting a timer tick per 4 KiB.
+        string buffer(min(count, frameBufferBytes), '\0');
+        if (!ReadFile(output.get(), buffer.data(), static_cast<DWORD>(buffer.size()), &count, nullptr))
+            return;
+        pending.append(buffer.data(), count);
+        for (auto end = pending.find('\n'); end != string::npos; end = pending.find('\n'))
+        {
+            auto line = pending.substr(0, end);
+            pending.erase(0, end + 1);
+            dispatch(line);
+        }
+    }
+};
+
+static LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM w, LPARAM l)
+{
+    auto surface = reinterpret_cast<Surface *>(GetWindowLongPtr(window, GWLP_USERDATA));
+    if (surface)
+        switch (message)
+        {
+        case WM_ACTIVATE:
+            if (LOWORD(w) != WA_INACTIVE)
+                ++surface->activations;
+            break;
+        case WM_SHOWWINDOW:
+            if (w)
+                ++surface->showCount;
+            break;
+        case WM_SIZE:
+            surface->resize();
+            return 0;
+        case WM_TIMER:
+            if (w == tick)
+                surface->pump();
+            else
+                PostQuitMessage(1);
+            return 0;
+        case WM_CLOSE:
+            if (surface->owner) {
+                ShowWindow(window, SW_HIDE);
+                return 0;
+            }
+            if (!surface->closing)
+            {
+                surface->closing = true;
+                surface->send("close\n");
+                SetTimer(window, 2, 3000, nullptr);
+            }
+            return 0;
+        case failed:
+            PostQuitMessage(1);
+            return 0;
+        }
+    return DefWindowProc(window, message, w, l);
+}
+
+// Windows argument quoting, including literal quotes and trailing backslashes.
+static wstring quote(const wstring &arg)
+{
+    wstring result = L"\"";
+    size_t slashes = 0;
+    for (auto ch : arg)
+    {
+        if (ch == L'\\')
+        {
+            ++slashes;
+            continue;
+        }
+        result.append(ch == L'"' ? slashes * 2 + 1 : slashes, L'\\');
+        slashes = 0;
+        result += ch;
+    }
+    return result.append(slashes * 2, L'\\') + L'"';
+}
+
+static int launch(HINSTANCE instance, bool host, bool hidden, const fs::path &python, const fs::path &root, wstring command)
+{
+    STARTUPINFO si{sizeof(si)};
+    PROCESS_INFORMATION pi{};
+    Surface surface;
+    surface.themeScript = root / "web/theme.js";
+    Handle reader(nullptr, CloseHandle), writer(nullptr, CloseHandle), job(nullptr, CloseHandle);
+    if (host)
+    {
+        SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};
+        HANDLE a{}, b{};
+        if (!CreatePipe(&a, &b, &sa, frameBufferBytes))
+            return 1;
+        surface.output.reset(a);
+        writer.reset(b);
+        if (!SetHandleInformation(a, HANDLE_FLAG_INHERIT, 0) || !CreatePipe(&a, &b, &sa, 0))
+            return 1;
+        reader.reset(a);
+        surface.input.reset(b);
+        if (!SetHandleInformation(b, HANDLE_FLAG_INHERIT, 0))
+            return 1;
+        si.dwFlags = STARTF_USESTDHANDLES;
+        si.hStdInput = reader.get();
+        si.hStdOutput = writer.get();
+        si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+        job.reset(CreateJobObject(nullptr, nullptr));
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        // Only the launcher starts applications with independent lifetimes.
+        if (GetEnvironmentVariable(L"CORIG_LAUNCHER", nullptr, 0))
+            limits.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_BREAKAWAY_OK;
+        if (!SetInformationJobObject(job.get(), JobObjectExtendedLimitInformation, &limits, sizeof limits))
+            return 1;
+    }
+    else
+    {
+        // cmd may supply valid redirected handles without STARTF_USESTDHANDLES.
+        // Attaching to the console would replace those pipe/file handles.
+        HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+        HANDLE err = GetStdHandle(STD_ERROR_HANDLE);
+        if ((!out || GetFileType(out) == FILE_TYPE_UNKNOWN) &&
+            (!err || GetFileType(err) == FILE_TYPE_UNKNOWN))
+            AttachConsole(ATTACH_PARENT_PROCESS);
+        si.dwFlags = STARTF_USESTDHANDLES;
+        si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+        si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+        si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+    }
+    if (!CreateProcess(python.c_str(), command.data(), nullptr, nullptr, TRUE,
+                       CREATE_NO_WINDOW | (host ? CREATE_SUSPENDED : 0), nullptr, nullptr, &si, &pi))
+    {
+        if (!host)
+        {
+            DWORD count{};
+            const char error[] = "Cannot launch the CoRig Python runtime. Check the runtime directory.\n";
+            WriteFile(si.hStdError, error, sizeof(error) - 1, &count, nullptr);
+        }
+        return 1;
+    }
+    Handle process(pi.hProcess, CloseHandle), thread(pi.hThread, CloseHandle);
+    if (host)
+    {
+        surface.worker = process.get();
+        reader.reset();
+        writer.reset();
+        if (!AssignProcessToJobObject(job.get(), process.get()) || ResumeThread(thread.get()) == DWORD(-1))
+        {
+            TerminateProcess(process.get(), 1);
+            return 1;
+        }
+        // Group developer windows by project and keep the packaged EXE's own identity.
+        wchar_t appId[129]{}, iconPath[32768]{};
+        const DWORD length = GetEnvironmentVariable(L"CORIG_GROUP", appId, 129);
+        if (length && length < 129)
+            SetCurrentProcessExplicitAppUserModelID(appId);
+        const DWORD size = GetEnvironmentVariable(L"CORIG_ICON", iconPath, 32768);
+        auto icon = [&](int metric) {
+            const int pixels = GetSystemMetrics(metric);
+            HICON result = nullptr;
+            if (size && size < 32768)
+                result = static_cast<HICON>(LoadImage(nullptr, iconPath, IMAGE_ICON, pixels, pixels, LR_LOADFROMFILE));
+            return result ? result : static_cast<HICON>(
+                LoadImage(instance, MAKEINTRESOURCE(1), IMAGE_ICON, pixels, pixels, LR_SHARED));
+        };
+        WNDCLASSEX wc{};
+        wc.cbSize = sizeof(wc);
+        wc.hInstance = instance;
+        wc.lpfnWndProc = procedure;
+        wc.lpszClassName = L"CoRigSurface";
+        wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
+        wc.hIcon = icon(SM_CXICON);
+        wc.hIconSm = icon(SM_CXSMICON);
+        if (!RegisterClassEx(&wc))
+            return 1;
+        surface.hidden = hidden;
+        // Size in logical pixels so the initial dashboard also fits on high-DPI displays.
+        RECT work{};
+        if (!SystemParametersInfo(SPI_GETWORKAREA, 0, &work, 0))
+            return 1;
+        const int dpi = GetDpiForSystem();
+        const int width = min<int>(MulDiv(1024, dpi, 96), work.right - work.left);
+        const int height = min<int>(MulDiv(660, dpi, 96), work.bottom - work.top);
+        surface.window = CreateWindow(wc.lpszClassName, L"CoRig", WS_OVERLAPPEDWINDOW,
+                                      (work.left + work.right - width) / 2,
+                                      (work.top + work.bottom - height) / 2,
+                                      width, height, nullptr, nullptr, instance, nullptr);
+        if (!surface.window)
+            return 1;
+        const BOOL dark = TRUE;
+        DwmSetWindowAttribute(surface.window, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
+        SetWindowLongPtr(surface.window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&surface));
+        SetTimer(surface.window, tick, 16, nullptr);
+        while (MsgWaitForMultipleObjects(1, &pi.hProcess, FALSE, INFINITE, QS_ALLINPUT) ==
+               WAIT_OBJECT_0 + 1)
+        {
+            MSG msg{};
+            while (PeekMessage(&msg, nullptr, 0, 0, PM_REMOVE))
+            {
+                if (msg.message == WM_QUIT)
+                    return 1;
+                TranslateMessage(&msg);
+                DispatchMessage(&msg);
+            }
+        }
+        for (auto &[name, child] : surface.children) {
+            if (child->controller) child->controller->Close();
+            DestroyWindow(child->window);
+        }
+        if (surface.controller)
+            surface.controller->Close();
+        DestroyWindow(surface.window);
+    }
+    else
+        WaitForSingleObject(process.get(), INFINITE);
+    DWORD result{};
+    return GetExitCodeProcess(process.get(), &result) ? int(result) : 1;
+}
+
+int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
+{
+    int argc{};
+    auto argv = CommandLineToArgvW(GetCommandLine(), &argc);
+    if (!argv)
+        return 1;
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)))
+        return 1;
+    bool host = argc >= 3 && wstring(argv[1]) == L"--host";
+    bool hidden = host && wstring(argv[2]) == L"hidden";
+    wchar_t exe[32768]{};
+    GetModuleFileName(nullptr, exe, 32768);
+    // Portable builds never consult the build machine, PATH or a registered Python.
+#ifdef CORIG_ROOT
+    const fs::path root(CORIG_ROOT), python(CORIG_PYTHON);
+#else
+    const auto root = fs::path(exe).parent_path();
+    const auto python = root / L"runtime" / L"python.exe";
+#endif
+    auto script = root / "sdk" / (host ? "worker.py" : "cli.py");
+    wstring command =
+        quote(python.wstring()) + L" -I -B -X utf8 " + quote(script.wstring()) + L" " + quote(exe);
+    bool desktop = argc == 1;
+#ifndef CORIG_ROOT
+    if (fs::is_directory(root / L"app") && (desktop || (argc == 2 && wstring(argv[1]) == L"--hidden")))
+    {
+        command += L" run " + quote((root / "app" / "main.py").wstring());
+        if (!desktop)
+            command += L" --hidden";
+    }
+    else
+#endif
+    if (desktop)
+    {
+        command += L" launcher";
+    }
+    else
+    {
+        if (argc == 2 && (fs::path(argv[1]).extension() == L".py" || fs::path(argv[1]).filename() == L"corig.toml"))
+            command += L" run";
+        for (int i = host ? 3 : 1; i < argc; ++i)
+            command += L" " + quote(argv[i]);
+    }
+    LocalFree(argv);
+    int result = launch(instance, host, hidden, python, root, command);
+    if (desktop && result)
+        MessageBox(nullptr, L"Startup failed. Check the application files, Python runtime and Microsoft Edge WebView2 Runtime.", L"CoRig", MB_ICONERROR);
+    CoUninitialize();
+    return result;
+}

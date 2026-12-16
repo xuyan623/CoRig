@@ -1,0 +1,104 @@
+"""Small application and resource API shared by Web and CLI callers."""
+from collections.abc import Callable
+from contextlib import ExitStack
+from inspect import getdoc, getmembers, isfunction, signature
+from pathlib import Path
+from typing import Protocol
+from urllib.parse import urlencode
+
+
+def tr(key: str, *, owner: str = "", **params) -> str:
+    """Bind a display message to a stable key. Use owner='app' or a resource id."""
+    marker = "@tr:" + (owner + ":" if owner else "") + key
+    return marker + ("?" + urlencode(params) if params else "")
+
+
+def choose_file(extension="csv", *, save=False):
+    """Open a desktop picker for CSV or chart export. Cancellation returns an empty path."""
+    from view_settings import pick
+    return pick(extension, save)
+
+
+class View(Protocol):
+    page: Path
+    devices: dict
+
+    def fields(self, snapshot: dict) -> list[str]: ...
+
+
+def action(fn: Callable) -> Callable:
+    """Opt in a resource method. Other methods stay private to Python."""
+    fn.__corig_action__ = True
+    return fn
+
+
+class App:
+    def __init__(self, title: str, *, theme: str = "", accent: str = ""):
+        self.theme, self.accent = theme, accent
+        self.title = title
+        self.heading: str | None = None
+        self.value: Callable[[], object] = lambda: ""
+        self.actions: dict[str, Callable] = {}
+        self.devices: dict = {}
+        self.view: View | None = None
+        self.page = Path(__file__).resolve().parents[2] / "web/index.html"
+
+    def action(self, fn: Callable[[], None]) -> Callable[[], None]:
+        """Expose a named, zero-argument dashboard action."""
+        if not fn.__name__.isascii() or fn.__name__ in self.actions:
+            raise ValueError("Action names must be unique ASCII identifiers")
+        self.actions[fn.__name__] = fn
+        return fn
+
+    def add(self, name: str, device: object) -> None:
+        """Bind a named resource once, including for applications without a view."""
+        if not name.isascii() or not name.isidentifier() or name in self.devices:
+            raise ValueError("Resource names must be unique ASCII identifiers")
+        if any(device is other for other in self.devices.values()):
+            raise ValueError("Use the existing resource name for a shared instance")
+        self.devices[name] = device
+        for method, fn in getmembers(type(device), isfunction):
+            if getattr(fn, "__corig_action__", False):
+                self.actions[f"{name}.{method}"] = getattr(device, method)
+
+    def show(self, heading, *items, value: Callable[[], object] | None = None) -> None:
+        """Mount one dashboard, registering the same objects for both clients."""
+        from corig import ui
+        if isinstance(heading, (ui.Control, ui.Layout, ui.View)):
+            heading = ui.Form(heading, *items, bindings=self.devices)
+        elif items:
+            raise ValueError("Pass controls, groups or one dashboard view")
+        if isinstance(heading, str):
+            self.heading = heading
+            if value is not None:
+                self.value = value
+            return
+        self.view = heading
+        self.heading = self.title
+        self.page = heading.page.resolve(strict=True)
+        for name, resource in heading.devices.items():
+            if self.devices.get(name) is not resource:
+                self.add(name, resource)
+
+    def describe(self) -> dict:
+        return {name: {"signature": str(signature(fn)), "description": getdoc(fn) or ""}
+                for name, fn in self.actions.items()}
+
+    def invoke(self, name: str, params: dict[str, str]) -> None:
+        """Bind CLI and Web inputs against the real method before performing I/O."""
+        if name not in self.actions:
+            raise ValueError("Unknown action: " + name)
+        fn = self.actions[name]
+        spec = signature(fn)
+        args = spec.bind(**params)
+        for key, text in args.arguments.items():
+            if spec.parameters[key].annotation in (int, int | None):
+                args.arguments[key] = int(text)
+        fn(*args.args, **args.kwargs)
+
+    def run(self) -> None:
+        from runtime import serve
+        with ExitStack() as cleanup:
+            for device in self.devices.values():
+                cleanup.callback(device.close)
+            serve(self, cleanup)

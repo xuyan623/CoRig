@@ -1,0 +1,15 @@
+/build/
+/dist/
+/.dsh-meow/
+/docs/archive/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.vs/
+.vscode/
+*.user
+*.log
+*.lnk
+.env
+.env.*
+node_modules/
