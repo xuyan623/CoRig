@@ -23,8 +23,14 @@ ASSETS = (PORTABLE, EXTRAS, SETUP, *UPDATES)
 
 
 def signing_key():
-    """Only CI uses a persistent release key. Local builds cannot sign official updates."""
+    """CI secrets and local Windows-protected keys stay outside the repository."""
     raw = os.environ.pop("CORIG_SIGNING_KEY",None)
+    local=os.environ.pop("CORIG_SIGNING_FILE",None)
+    if local and not os.environ.get("GITHUB_ACTIONS"):
+        import win32crypt
+        secret=win32crypt.CryptUnprotectData(Path(local).read_bytes(),None,None,None,1)[1]
+        if len(secret)!=32: raise ValueError("Unexpected signing key")
+        raw=secret.hex()
     if raw:
         key=ec.derive_private_key(int(raw,16),ec.SECP256R1())
         if os.environ.get("GITHUB_ACTIONS") and public(key)!=os.environ.get("CORIG_UPDATE_PUBLIC"):

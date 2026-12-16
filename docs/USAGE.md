@@ -17,6 +17,30 @@ corig update --rollback
 
 便携工具包可用 `corig install --path D:\Apps\CoRig --add-path --shortcut --skill` 安装。卸载前关闭各实例，通过 Windows 已安装的应用或安装版 `corig uninstall` 操作。保留用户工程、设置和 Skill。带位置参数的 `corig install 资源目录` 和 `corig uninstall 资源ID` 只管理资源。
 
+## 创建规格和存储
+
+使用启动器中的创建偏好按钮或 CLI。首次默认 quick，官方另有 tool、portable、product。明确选择技能时按对应规格，单项 --set 最优先。不要通过任务措辞推断规格。已存在的工程沿用实际设置。git 不自动开启。
+
+```powershell
+corig profile list
+corig profile create robotics --from tool --set theme=graphite --set readme=false
+corig profile default robotics
+corig profile resolve
+corig skill expose robotics
+corig suggest "串口 曲线"
+corig new Lab --profile quick --set theme=dark
+corig enhance Lab --locale en-US --locale zh-CN --theme-switch
+corig ui review Lab --quick
+corig ui review Lab --changed
+corig build Lab --profile portable --verify
+```
+
+new 创建可运行的离线起点。Quick 默认只写 main.py 和同目录的快捷方式。业务完成后按规格另行验证、打包，避免把示例直接交付。enhance 只增加选中内容，已有业务文本的提取和翻译由作者完成。--changed 仅对未指定场景、回放和输出的同一离线检查复用成功记录，外部依赖或数据变化后用 --full 或显式输出复查。--quick 只审核首屏。
+
+安装时第二个目录为数据根目录，可用 --data 指定。使用 storage status 查看分项占用，storage set --data 路径 切换位置，storage migrate --data 路径 复制现有数据并切换。关闭实例后执行迁移。--legacy 从 Beta 2 复制配置、记录及已装资源，不复制缓存、会话或日志。源数据保留。可分别指定 --config、--resources、--cache、--logs、--temp、--recordings 和 --views。切换后重启，不要把缓存位置指向用户工程。storage clean 只清理已标记的专用缓存。CORIG_DATA 临时覆盖持久配置。
+
+技能安装提供 corig-app 和 corig-create、quick、tool、portable、product、modify、review、deliver 对应的 corig- 前缀入口。skill plugin 输出插件目录，按需选择插件或独立安装方式，避免重复。用户自定义入口独立保留。旧安装升级时未修改的技能随包更新，修改过的保留。
+
 ## 便携版
 
 解压整个目录，保留目录结构。无需安装 Python。使用界面需系统已有 Microsoft Edge WebView2 Runtime。双击 corig.exe 打开启动器，从最近使用、收藏、示例中启动，或打开可信的 Python 文件和工程目录，也可在项目目录中用 PowerShell 7 调用同一个程序。脚本和资源拥有当前用户权限。

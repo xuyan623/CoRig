@@ -1,7 +1,6 @@
 name: Windows release
 on:
-  push:
-    tags: ['v*']
+  workflow_dispatch:
 permissions:
   contents: write
 concurrency: release-${{ github.ref }}
@@ -19,6 +18,7 @@ jobs:
           persist-credentials: false
       - name: Check tag and build
         run: |
+          if ($env:GITHUB_REF_TYPE -ne "tag") { throw "Select a version tag" }
           if ("v$((Get-Content VERSION -Raw).Trim())" -cne $env:GITHUB_REF_NAME) { throw "Unexpected tag" }
           ./dev.ps1 build
           ./dev.ps1 instruments
@@ -31,6 +31,8 @@ jobs:
       - name: Validate distribution
         run: |
           ./dev.ps1 check
+          python -B tests/profiles.py
+          if ($LASTEXITCODE) { throw 'Profile test failed' }
           python -B tests/setup.py
           if ($LASTEXITCODE) { throw "Lifecycle test failed" }
           python -B tests/authoring.py dist/CoRig
