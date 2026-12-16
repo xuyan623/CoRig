@@ -34,11 +34,18 @@ footer{position:fixed;bottom:0;left:0;right:0;display:flex;align-items:center;ga
 footer span{flex:1;overflow-wrap:anywhere}
 select{border:0;color:var(--text);background:var(--surface);padding:4px;font:inherit}
 @media(max-width:630px){.row{flex-wrap:wrap}.ops{margin-left:auto}.name{flex-basis:100%}header{flex-wrap:wrap}}
+dialog{background:var(--raised);color:var(--text);border:1px solid var(--border);border-radius:12px;max-width:min(440px,90vw);padding:22px}
+dialog::backdrop{background:#0007}
+dialog section{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+dialog button,dialog select{padding:7px 11px;border:1px solid var(--border)}
+dialog p{overflow-wrap:anywhere;line-height:1.6;min-height:2em}
+button.available{color:var(--accent);border-color:var(--accent)}
 </style>
 <header>
 <div class="identity"><svg viewBox="0 0 40 40" fill="none"><path d="M2 22h8l5-15 7 26 5-16 3 5h8" stroke="currentColor" stroke-width="3.4" stroke-linejoin="round"/></svg>CoRig</div>
 </header>
 <nav></nav>
+<dialog id="updater"></dialog>
 <main></main>
 <footer><span role="status"></span><select data-language></select><select data-appearance></select></footer>
 <script>
@@ -60,9 +67,36 @@ function icon(parent,glyph,key,fn,label=false){
 function group(r){
   return r.running?'running':r.example?'examples':'recent'
 }
+let feed={}
+const modal=document.getElementById('updater')
+function updates(){
+  modal.replaceChildren()
+  const title=create(modal,'section')
+  create(title,'strong','',ui.t('kit_updates')+' · '+feed.current)
+  const channel=create(title,'select')
+  for(const key of ['stable','beta']){
+    create(channel,'option','',ui.t('kit_'+key)).value=key
+  }
+  channel.value=feed.channel||'beta'
+  const check=create(title,'button','',ui.t('kit_check'))
+  check.onclick=channel.onchange=()=>command('check_update',channel.value)
+  const info=feed.available?feed.latest+' · '+(feed.download_bytes/1048576).toFixed(2)+' MB · '+feed.components.join(', '):ui.t('kit_current')
+  create(modal,'p','',pending?ui.t('busy'):feed.error||(feed.latest?info:'—'))
+  if(feed.notes&&!feed.error&&!pending)create(modal,'p','',feed.notes).style.whiteSpace='pre-line'
+  const actions=create(modal,'section')
+  create(actions,'button','',ui.t('kit_later')).onclick=()=>modal.close()
+  if(feed.previous)create(actions,'button','',ui.t('kit_rollback')+' '+feed.previous).onclick=()=>{modal.close();command('rollback')}
+  if(feed.available&&!feed.error)create(actions,'button','open',ui.t('kit_apply')).onclick=()=>{modal.close();command('upgrade',channel.value)}
+  for(const el of modal.querySelectorAll('button,select'))el.disabled=pending
+}
 function paint(){
+
   head.querySelectorAll('button').forEach(b=>b.remove())
-  for(const [glyph,key] of [['boxes','skill'],['library','library'],['settings','appearance'],['file-code-2','open_file'],['folder-open','open_dir']]){
+  if(feed.current){
+    const u=icon(head,'download','kit_updates',()=>{updates();modal.showModal();if(!feed.latest)command('check_update',feed.channel||'beta')})
+    if(feed.available)u.classList.add('available')
+  }
+  for(const [glyph,key] of [['boxes' ,'skill'],['library','library'],['settings','appearance'],['file-code-2','open_file'],['folder-open','open_dir']]){
     const b=icon(head,glyph,key,()=>command(key),key==='open_dir')
     if(key==='open_dir')b.classList.add('open')
     if(key==='skill')ui.action(b,glyph,'@tr:skill','@tr:skill_title')
@@ -103,8 +137,10 @@ window.addEventListener('palettechange',()=>{signature=''})
 bridge.addEventListener('message',e=>{
   if(e.data!==signature){
     signature=e.data
-    const [,busy,notice,...rows]=e.data.split('|').map(decodeURIComponent)
+    const [,busy,notice,meta,...rows]=e.data.split('|').map(decodeURIComponent)
     pending=busy==='1'
+    feed=JSON.parse(meta)
+    if(modal.open)updates()
     records=rows.map(row=>Object.fromEntries(new URLSearchParams(row)))
     if(!selected)selected=records.some(r=>group(r)==='recent')?'recent':'examples'
     document.querySelector('footer span').textContent=notice

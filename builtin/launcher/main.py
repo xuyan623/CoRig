@@ -3,6 +3,8 @@ from pathlib import Path
 from base64 import b64encode
 from functools import lru_cache
 from threading import Thread
+import json
+import subprocess
 import os
 import re
 import time
@@ -51,6 +53,51 @@ class Launcher:
         self.deadline = 0.
         self.targets = {}
         self.poller = None
+        self.feed = {}
+        if (ROOT.parent.parent/"current.json").is_file() and ROOT.parent.name=="versions":
+            self.feed = dict(current=ROOT.name)
+            if os.getenv("CORIG_HIDDEN")!="1":
+                Thread(target=self.check_update,daemon=True).start()
+
+    def check_update(self,channel=None):
+        """Keep network delays off the UI thread. Never install on a timer."""
+        from lifecycle import read_state,atomic,exclusive,STATE
+        import updates
+        try:
+            state,active = read_state(ROOT.parent.parent)
+            selected=channel or state["channel"]
+            if channel and channel!=state["channel"]:
+                with exclusive(ROOT.parent.parent):
+                    state,active=read_state(ROOT.parent.parent)
+                    state["channel"]=channel
+                    atomic(ROOT.parent.parent/STATE,state)
+            result,_=updates.plan(active,selected)
+            self.feed=dict(result,previous=state["previous"])
+        except Exception as error:
+            self.feed=dict(self.feed,channel=channel or self.feed.get("channel","beta"),error=str(error)[:160])
+
+    def maintenance(self,kind,target):
+        """Only restart the launcher. Child projects have independent lifetimes."""
+        if not self.feed: raise ValueError("Installation required")
+        if kind=="check_update":
+            self.check_update(target)
+            self.notice=""
+            return
+        exe=ROOT.parent.parent/"corig.exe"
+        args=["--rollback"] if kind=="rollback" else ["--channel",target]
+        proc=subprocess.run([exe,"update",*args],capture_output=True,
+                            creationflags=subprocess.CREATE_BREAKAWAY_FROM_JOB)
+        if proc.returncode: raise ValueError(proc.stderr.decode("utf8","replace")[:250])
+        result=json.loads(proc.stdout)
+        if "version" not in result:
+            self.feed=dict(self.feed,**result)
+            self.notice=""
+            return
+        args=[exe,"launcher"]
+        if os.getenv("CORIG_HIDDEN")=="1": args.append("--hidden")
+        subprocess.run(args,check=True,capture_output=True,creationflags=subprocess.CREATE_BREAKAWAY_FROM_JOB,
+                       env={k:v for k,v in os.environ.items() if k!="CORIG_LAUNCHER"})
+        cli.request(runtime.launcher_id,op="stop")
 
     def fields(self, snapshot: dict) -> list[str]:
         rows = []
@@ -81,7 +128,7 @@ class Launcher:
             self.deadline = time.monotonic()+2
             self.poller = Thread(target=self.refresh_sessions, daemon=True)
             self.poller.start()
-        return ["1" if self.busy else "0",languages.text(self.notice),*rows,*self.running]
+        return ["1" if self.busy else "0",languages.text(self.notice),json.dumps(self.feed),*rows,*self.running]
 
     def refresh_sessions(self):
         """Never wait for another launcher on the UI thread."""
@@ -99,6 +146,9 @@ class Launcher:
     def execute(self, kind: str, target: Path | None):
         try:
             exe=runtime.executable
+            if kind in ("check_update","upgrade","rollback"):
+                self.maintenance(kind,self.update_target)
+                return
             if kind=="skill":
                 from app_skill import manage
                 manage("update")
@@ -145,6 +195,7 @@ def choose(kind: str, target: str = ""):
     """Open a picker or act on a listed project."""
     if launcher.busy:
         raise ValueError("Launcher is busy")
+    launcher.update_target=target if target in ("stable","beta") else "beta"
     launcher.busy=True
     launcher.notice=tr("busy")
     Thread(target=launcher.execute,args=(kind,launcher.targets.get(target)),daemon=True).start()
