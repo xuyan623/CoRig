@@ -21,3 +21,5 @@ try {
 - 交付使用用 `& $c build .\main.py --portable --zip --output .\Product`，选择全新目录。解压到另一目录，检查图标、启动、数据路径、交互及关闭释放。交给使用者完整 ZIP 并说明 WebView2 和设备条件。
 
 按需要记录组建耗时、命令次数、失败、人工介入以及新增业务代码。不要把已知平台源码后的测试计为外部 AI 首次组建成绩。
+
+Beta 2 先运行 `& $c doctor`、`& $c check . --portable`。只在可信工程中使用 `& $c build . --portable --zip --verify --output .\dist\Product`。verify 从 ZIP 解压到隔离目录运行隐藏预览，检查启动和截图。自定义代码仍可执行，不能替代真实协议回归或干净机器验收。

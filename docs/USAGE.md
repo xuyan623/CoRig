@@ -262,3 +262,46 @@ try {
 - 用 install 加资源目录安装本地资源，uninstall 加标识移除。资源包含 resource.toml、__init__.py 和清单列出的文件。通过 from corig.resources.<标识> import <类名> 导入。app.add 绑定实例，@action 公开操作，app.show 挂载视图，app.run 开始服务。
 - bundle 加脚本和 --output 可先保存源码和资源快照。build 接受工程目录、corig.toml、单个脚本或快照内的 main.py，输出到新目录。自动包含静态导入和 requires 声明的资源、其 assets 文件以及 environment.toml 中锁定的 Python 和包。额外脚本、动态依赖、驱动和任意第三方包不会自动收集。不要修改随包文件。
 - 交付时发送整个输出目录。双击其中以应用命名的 EXE（无名称时为 corig.exe）直接启动应用，也可用 --hidden 后台启动和相同的运行控制命令。WebView2 缺失时可从 [Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/) 获取运行时。
+
+## Beta 2 快速组建
+
+在 Windows PowerShell 中将 $c 设为开发工具包 corig.exe 的完整路径。新建一个单列数值 CSV 观察器，输入文件无表头。默认启动没有硬件操作。
+
+~~~powershell
+& $c doctor
+& $c new Scope --layout workbench
+& $c inspect curves --api
+& $c check Scope --portable
+& $c ui review Scope --size 1010x623 --output first
+& $c ui capture Scope --all-pages --replay samples.csv --output replay
+& $c ui review Scope --matrix standard --output review
+& $c build Scope --portable --zip --verify --output dist/Scope
+~~~
+
+new 支持 instrument、workbench、monitor、experiment、analysis。生成后直接编辑 main.py。inspect --api 列出源码可见的资源类、构造与视图签名，曲线同时列出流式接口。check 不执行工程，检查语法、可识别的资源引用、直接 ui 调用和翻译键，--portable 还会尝试收集资源、校验导入和运行环境。动态参数和真实报文仍需运行核验。检查 JSON 中的 ok、issues 和 failed。doctor 校验运行时固定指纹。build --verify 会在新临时目录中解压 ZIP 或复制交付目录，启动交付程序的隐藏预览并核对显示错误和截图。
+
+### 只读预览与无窗口检查
+
+preview 执行可信工程代码，设置 CORIG_PREVIEW=1，关闭平台串口打开、Python 套接字连接、原生 Station 设备运行和普通业务动作。自定义 DLL、外部进程和任意脚本不受完整隔离。工程在导入期就要遵守预览开关。普通 run --hidden 仍执行正常业务。不要通过预览运行不可信代码。
+
+用 @app.scenario("fault") 注册无参数离线场景，调用 preview Scope --scenario fault。使用 @app.scenario("replay") 注册接收 Path 的历史数据函数，调用 preview Scope --replay samples.csv。预览默认可见，--hidden 保持隐藏。场景由工程提供，模拟依据由开发者核对。
+
+Web 组合界面可通过 ui tree --app ID 查看当前可见控件的标识、值、位置、锁定状态与原因，ui select 0.1 --app ID 选择页签。ui set gain 2 --app ID 与 ui click reset --app ID 访问实际输入和按钮，执行前必须确认实例与设备授权。命令按钮使用完整动作名。检查活动实例用 ui check --app ID。原生独立 Station 使用 inspect、runtime.tab、capture，自动 DOM 检查只支持 Web 表单主窗口。
+
+ui review 项目路径启动独立隐藏预览，遍历可达页签。输出目录须为新目录，index.html 用于浏览，report.json 提供测量数据。standard 覆盖五种有效视口、深浅主题与中英文，大小按 CSS 像素设置。自动检查包含部分截断、数值框过窄、文字低对比度、按钮超屏、遮挡和缺失翻译。没有识别出的错误不代表审美或实际交互已验收。仍需检查弹出菜单、浮层、数值极限及状态变化。
+
+### 组合与参数
+
+ui.workbench 接受 workspace、sidebar、metrics、toolbar、status，工作区和侧栏可以是页签字典。density 可选 compact、standard、comfortable。ui.monitor 适合通栏仪表，ui.experiment 接受 steps，ui.analysis 接受 filters。ui.toolbar 的 secondary 在小窗口折叠，主要操作保留。低频设置用 ui.drawer。ui.file 选择文件，extension="directory" 选择目录。
+
+ui.metrics、ui.actions、ui.statusbar 组合现有视图。ui.table(device,field,columns) 的数据为字典列表，columns 是字段到标题的映射。ui.log 和 ui.events 使用字符串列表，支持筛选、复制和导出。ui.level 与 ui.progress 用 maximum 指定上限。普通控件的 enabled、visible、readonly、disabled_reason 可用回调，组容器支持动态 visible 和 enabled。可见性只负责显示，禁止操作需使用 enabled 和业务校验。输入回调抛出异常时恢复先前数值，已经发生的设备操作不会回滚。app.notify、app.warning、app.error 发布独立消息，inspect 可读近期通知。
+
+~~~python
+gain = ui.number("Gain", name="gain", min=0, max=100)
+bank = ui.Parameters(gain, apply=submit, read=read_device)
+app.show(ui.parameters(bank, name="tuning"))
+~~~
+
+submit 接受完整字典，同步返回设备确认值或返回 None 等待显式 bank.confirm(values) 或 bank.reject(reason)。read_device 返回完整设备值。参数状态由 Python 的 bank.state() 或 CLI 的 status tuning 读取。编辑、确认、待确认和拒绝分别呈现。JSON 导入仅更新草稿，导出不会覆盖已有文件。
+
+ui.scope(wave, units=["rad","N·m","°C"]) 将流式 Curves 按单位分行，独立纵轴、联动横轴和游标。group_by 支持 unit、channel、all，legend 支持 auto、right、floating、hidden。会话结束用 wave.end_session(history="hold") 保留并标记历史，默认 clear 清空显示。切换生产者后调用 wave.begin_session(name)。记录独立订阅，图形降采样和冻结不影响记录。
