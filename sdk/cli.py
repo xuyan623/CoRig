@@ -98,6 +98,8 @@ def main(exe: str, args: list[str]) -> object:
     theme.add_argument("value", nargs="?")
     theme.add_argument("--app", help="Apply only to the running application")
     if not packaged:
+        import lifecycle
+        lifecycle.commands(cmds)
         skill = cmds.add_parser("skill",help="Locate or install the bundled app authoring skill")
         skill.add_argument("operation",choices=("path","status","install","update"))
         skill.add_argument("--dest",type=Path,help="Parent skills directory")
@@ -115,8 +117,6 @@ def main(exe: str, args: list[str]) -> object:
         library = cmds.add_parser("library", help="Browse installed resources by category")
         library.add_argument("--hidden", action="store_true")
         search.add_argument("--limit", type=int, default=12, help="Use 0 for all matches")
-        cmds.add_parser("install", help="Install a local resource directory").add_argument("source", type=Path)
-        cmds.add_parser("uninstall", help="Remove an installed resource").add_argument("resource")
         cmds.add_parser("examples", help="Read runnable resource examples").add_argument("resource")
         for name, help_text in (("bundle", "Stage source materials and lock resources"),
                                 ("build", "Build a Windows x64 portable application directory")):
@@ -160,6 +160,13 @@ def main(exe: str, args: list[str]) -> object:
         from authoring import execute
         SESSIONS.mkdir(parents=True,exist_ok=True)
         return execute(options,exe,start,request)
+    if options.op=="install" and options.source:
+        if len(args)!=2: raise ValueError("Do not combine a resource and toolkit install")
+        return catalog.install(options.source)
+    if options.op=="uninstall" and options.resource:
+        return catalog.uninstall(options.resource)
+    if options.op in ("install","update","uninstall"):
+        return lifecycle.execute(options,Path(exe).parent)
     if options.op=="skill":
         from app_skill import manage
         return manage(options.operation,options.dest)
@@ -215,10 +222,6 @@ def main(exe: str, args: list[str]) -> object:
         if options.limit < 0:
             parser.error("Expected a nonnegative limit")
         return catalog.search(options.query, options.category)[:options.limit or None]
-    if options.op == "install":
-        return catalog.install(options.source)
-    if options.op == "uninstall":
-        return catalog.uninstall(options.resource)
     if options.op == "examples":
         return catalog.examples(options.resource)
     if options.op == "inspect" and not packaged and options.resource:

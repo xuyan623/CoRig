@@ -1,9 +1,14 @@
-"""Build an offline per-user installer from the exact checked portable payload."""
-from pathlib import Path
+"""Produce a self-extracting host and deterministic, independently reusable update archives."""
+import base64
+from hashlib import sha256
+import json
 import os
+from pathlib import Path
 import shutil
-import subprocess
-from zipfile import ZipFile
+import struct
+from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec, utils
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = (ROOT/"VERSION").read_text("ascii").strip()
@@ -11,56 +16,60 @@ PLATFORM = f"CoRig-{VERSION}-win-x64"
 PORTABLE = PLATFORM+".zip"
 SETUP = PLATFORM+"-Setup.exe"
 EXTRAS = f"CoRig-resources-{VERSION}.zip"
-ASSETS = (PORTABLE, EXTRAS, SETUP)
 CHECKSUMS = "SHA256SUMS.txt"
+PARTS = ("core","resources","python","instruments")
+UPDATES = ("update.json", *(name+".zip" for name in PARTS))
+ASSETS = (PORTABLE, EXTRAS, SETUP, *UPDATES)
 
 
-def create(work, folder):
-    """Use only files in the portable archive, keeping installer metadata out of it."""
-    framework = Path(os.getenv("CORIG_IFW","D:/Software/DevTools/QtIFW-4.7.0"))
-    compiler = framework/"bin/binarycreator.exe"
-    if not compiler.is_file():
-        raise ValueError("Set CORIG_IFW to the Qt Installer Framework 4.7.0 directory")
-    import win32api
-    info = win32api.GetFileVersionInfo(str(compiler),"\\")
-    if info["ProductVersionMS"]!=(4<<16)+7 or info["ProductVersionLS"]!=0:
-        raise ValueError("Expected Qt Installer Framework 4.7.0")
-    templates = ROOT/"tools/setup"
-    settings = work/"config.xml"
-    settings.write_text((templates/"config.xml").read_text("utf8").replace("@VERSION@",VERSION),"utf8")
-    from branding import stamp
-    from PIL import Image
-    template = work/"base.exe"
-    shutil.copyfile(framework/"bin/installerbase.exe",template)
-    stamp(template,{"name":"CoRig Setup","version":VERSION,"icon":"web/brand/corig.svg"},ROOT)
-    shutil.copyfile(ROOT/"build/deps/corig.ico",work/"corig.ico")
-    with Image.open(work/"corig.ico") as icon:
-        icon.save(work/"corig.png")
-    packages = work/"packages"
-    for name,title,description in (
-        ("kit","CoRig","Windows x64 desktop, CLI, SDK, examples and offline resources. Use a new folder."),
-        ("path","Command line / 命令行","Add CoRig to your user PATH for new terminals."),
-        ("skill","AI Skill / 上位机技能","Install or update corig-app in your user skills. Retained on uninstall.")):
-        meta = packages/("org.corig."+name)/"meta"
-        meta.mkdir(parents=True)
-        shutil.copyfile(templates/(name+".qs"),meta/"installscript.qs")
-        flags = ("<ForcedInstallation>true</ForcedInstallation>" if name=="kit" else
-                 "<Default>false</Default><Dependencies>org.corig.kit</Dependencies>")
-        (meta/"package.xml").write_text(
-            f"<Package><DisplayName>{title}</DisplayName><Description>{description}</Description>"
-            f"<Version>{VERSION}</Version><ReleaseDate>2026-12-16</ReleaseDate>"
-            f"{flags}<Script>installscript.qs</Script></Package>","utf8")
-    payload = packages/"org.corig.kit"/"data"
-    payload.mkdir()
-    with ZipFile(folder/PORTABLE) as source:
-        for info in source.infolist():
-            if not info.filename.startswith("CoRig/") or ".." in Path(info.filename).parts:
-                raise ValueError(info.filename)
-            info.filename = info.filename[len("CoRig/"):]
-            source.extract(info,payload)
-    shutil.copytree(framework/"Licenses",payload/"licenses/Installer")
-    subprocess.run([compiler,"-t",template,"--offline-only","--ac","1","-c",settings,"-p",packages,folder/SETUP],
-                   cwd=work,check=True,timeout=240)
-    actual = win32api.GetFileVersionInfo(str(folder/SETUP),r"\StringFileInfo\040904B0\ProductVersion")
-    if actual!=VERSION:
-        raise ValueError("Setup version mismatch")
+def signing_key():
+    """Only CI uses a persistent release key. Local builds cannot sign official updates."""
+    raw = os.environ.pop("CORIG_SIGNING_KEY",None)
+    if raw:
+        key=ec.derive_private_key(int(raw,16),ec.SECP256R1())
+        if os.environ.get("GITHUB_ACTIONS") and public(key)!=os.environ.get("CORIG_UPDATE_PUBLIC"):
+            raise ValueError("Release key does not match the expected update publisher")
+        return key
+    if os.environ.get("GITHUB_ACTIONS"):
+        raise ValueError("Missing release signing key")
+    return ec.generate_private_key(ec.SECP256R1())
+
+
+def public(key):
+    numbers = key.public_key().public_numbers()
+    return (numbers.x.to_bytes(32,"big")+numbers.y.to_bytes(32,"big")).hex()
+
+
+def components(kit, folder, key):
+    """Sign the exact manifest bytes. Exclude timestamps so unchanged archives match."""
+    version = (kit/"VERSION").read_text().strip()
+    parts = {}
+    files = [p for p in sorted(kit.rglob("*")) if p.is_file() and p!=kit/"update.json"]
+    groups = {"runtime":"python","instrument-runtime":"instruments","resources":"resources"}
+    for name in PARTS:
+        artifact = folder/(name+".zip")
+        inventory = {}
+        with ZipFile(artifact,"x") as z:
+            for path in files:
+                rel = path.relative_to(kit)
+                if groups.get(rel.parts[0],"core")==name:
+                    data = path.read_bytes()
+                    inventory[rel.as_posix()] = sha256(data).hexdigest()
+                    z.writestr(ZipInfo(rel.as_posix()),data,ZIP_DEFLATED,compresslevel=3)
+        parts[name] = dict(files=inventory,size=artifact.stat().st_size,sha256=sha256(artifact.read_bytes()).hexdigest())
+    notes=(ROOT/"docs/RELEASE.md").read_text("utf8").split("## 主要变化")[-1].split("## ")[0].strip()
+    payload = json.dumps(dict(version=version,parts=parts,notes=notes),sort_keys=True).encode()
+    r,s = utils.decode_dss_signature(key.sign(payload,ec.ECDSA(hashes.SHA256())))
+    (folder/"update.json").write_text(json.dumps(dict(payload=base64.b64encode(payload).decode(),
+        signature=(r.to_bytes(32,"big")+s.to_bytes(32,"big")).hex())),"ascii")
+    return parts
+
+
+def create(work,folder):
+    """Keep the host's PE resources and embed the same tested offline portable archive."""
+    kit=folder/"CoRig"
+    with (folder/SETUP).open("xb") as out:
+        for source in (kit/"corig.exe",folder/PORTABLE):
+            with source.open("rb") as f:
+                shutil.copyfileobj(f,out)
+        out.write(struct.pack("<Q8s",(folder/PORTABLE).stat().st_size,b"CRIGZIP3"))

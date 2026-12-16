@@ -1,57 +1,136 @@
-"""Exercise the offline kit without changing desktop shortcuts, PATH or user skills."""
+"""Exercise the actual installer, native version switch, signatures and rollback in isolation."""
+import json
+import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
-import winreg
 
-from evidence import workspace
-
-
-def registrations():
-    """Refuse to share installer registration with an existing Desktop installation."""
-    result = {}
-    base = r"Software\Microsoft\Windows\CurrentVersion\Uninstall"
-    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, base) as parent:
-        for i in range(winreg.QueryInfoKey(parent)[0]):
-            name = winreg.EnumKey(parent, i)
-            with winreg.OpenKey(parent, name) as key:
-                try:
-                    title = winreg.QueryValueEx(key, "DisplayName")[0]
-                except FileNotFoundError:
-                    continue
-                if title.startswith("CoRig"):
-                    result[name] = title
-    return result
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/"tools"))
+import installer
+from cryptography.hazmat.primitives.asymmetric import ec
 
 
-def verify(setup):
-    """Install the core, check version and removal, and preserve an unrelated file."""
-    before = registrations()
-    if any(title.startswith("CoRig Desktop") for title in before.values()):
-        raise RuntimeError("Use a test account without CoRig Desktop")
-    out = workspace()
-    root = out/"安装 test"
-    options = ["--cache-path", out/"cache", "--default-answer", "--confirm-command"]
-    subprocess.run([setup, *options, "--root", root, "--no-default-installations",
-                    "--accept-licenses", "install", "org.corig.kit", "CreateShortcuts=false"],
-                   check=True, timeout=180)
+def run(exe,*args,fail=False):
+    p=subprocess.run([exe,*args],capture_output=True,timeout=120,env=env)
+    if fail:
+        assert p.returncode,(args,p.stdout)
+        return p.stderr.decode("utf8","replace")
+    assert not p.returncode,(args,p.stderr)
+    return json.loads(p.stdout) if p.stdout.strip() else {}
+
+
+def feed(kit,folder,key,number):
+    """Use separately signed local releases, never the production key."""
+    folder.mkdir()
+    (kit/"VERSION").write_text(number,"ascii")
+    installer.components(kit,folder,key)
+
+
+def wait_cleanup(tmp):
+    """The native host must exit before the last image can be released."""
+    for _ in range(50):
+        if not list(tmp.glob(".corig-*.exe")): break
+        time.sleep(.2)
+    assert not list(tmp.glob(".corig-*.exe")), "Delayed image cleanup failed"
+    time.sleep(.5)
+
+
+def exercise(tmp,dist):
+    target=tmp/"测试 空格"
+    exe=target/"corig.exe"
+    run(dist/installer.SETUP,"--path",target,"--no-register")
+    assert run(exe,"doctor")["ok"] and not (target/"CoRigMaintenance.exe").exists()
+    assert not run(exe,"update","--source",dist,"--check")["available"]
+    assert run(exe,"uninstall")["removed"] and not target.exists()
+    wait_cleanup(tmp)
+    print("Offline setup and removal passed",flush=True)
+
+    kit=tmp/"kit"
+    shutil.copytree(dist/"CoRig",kit)
+    key=ec.generate_private_key(ec.SECP256R1())
+    (kit/"update.pub").write_text(installer.public(key),"ascii")
+    base=tmp/"base"
+    feed(kit,base,key,"1.0.0-beta.3")
+    shutil.copyfile(base/"update.json",kit/"update.json")
+    run(kit/"corig.exe","install","--path",target,"--skill","--no-register")
+    user=target/"user.txt"
+    user.write_text("keep")
+    skill=tmp/".agents/skills/corig-app/SKILL.md"
+    assert skill.is_file()
+    candidate=tmp/"feed"
+    sys.path.insert(0,str(ROOT/"sdk"))
+    from branding import stamp
+    stamp(kit/"corig.exe",dict(name="CoRig",version="1.0.0-beta.4"),kit)
+    (kit/"skills/corig-app/SKILL.md").write_text("Beta 4 skill")
+    feed(kit,candidate,key,"1.0.0-beta.4")
+    args=("update","--source",candidate)
+    assert not run(exe,*args,"--channel","stable","--check")["available"]
+    plan=run(exe,*args,"--channel","beta","--check")
+    assert plan["components"]==["core"],plan
+    signed=candidate/"update.json"
+    good=signed.read_bytes()
+    envelope=json.loads(good)
+    envelope["signature"]="00"*64
+    signed.write_text(json.dumps(envelope))
+    assert "signature" in run(exe,*args,fail=True)
+    signed.write_bytes(good)
+    component=candidate/"core.zip"
+    data=component.read_bytes()
+    component.write_bytes(b"corrupt")
+    assert "Corrupt component" in run(exe,*args,fail=True)
+    component.write_bytes(data)
+    assert run(exe,"doctor")["version"]=="1.0.0-beta.3"
+    old=target/"versions/1.0.0-beta.3"
+    session=run(exe,"launcher","--hidden")["app"]
     try:
-        version = (Path(__file__).resolve().parents[1]/"VERSION").read_text("ascii").strip()
-        assert subprocess.check_output([root/"corig.exe", "--version"], timeout=15).decode().strip()=="CoRig "+version
-        assert (root/"sdk/user_path.py").is_file()
-        (root/"user.txt").write_text("keep", "ascii")
+        run(exe,"capture","--app",session,"--output",tmp/"launcher.png")
+        assert "Close running" in run(exe,"uninstall",fail=True)
+        assert run(exe,*args)["version"]=="1.0.0-beta.4"
+        assert exe.read_bytes()==(kit/"corig.exe").read_bytes()
+        assert skill.read_text()=="Beta 4 skill"
+        assert run(exe,"status","--app",session)["pid"]
+        for cycle in range(3):
+            if cycle:
+                assert run(exe,*args)["skill"]=="current"
+                assert skill.read_text()=="Beta 4 skill"
+            rollback=run(exe,"update","--rollback")
+            assert rollback["version"]==old.name and rollback["skill"]=="current",rollback
+            assert skill.read_bytes()==(old/"skills/corig-app/SKILL.md").read_bytes()
+        skill.write_text("user")
+        assert run(exe,*args)["skill"]=="preserved"
+        assert skill.read_text()=="user"
+        # The actual launcher action must restart only its own hidden session.
+        run(exe,"call","choose","kind=rollback","--app",session)
+        for _ in range(60):
+            time.sleep(.5)
+            sessions=run(exe,"list")
+            if len(sessions)==1 and sessions[0]["app"]!=session:
+                assert not sessions[0]["visible"]
+                assert run(exe,"doctor")["version"]==old.name
+                break
+        else: raise AssertionError("Launcher rollback did not restart")
     finally:
-        subprocess.run([root/"CoRigMaintenance.exe", *options, "purge"], check=True, timeout=120)
-    for _ in range(60):
-        if list(root.iterdir())==[root/"user.txt"] and registrations()==before:
-            break
-        time.sleep(.25)
-    else:
-        raise RuntimeError("Unexpected files or uninstall registration after removal")
-    assert (root/"user.txt").read_text("ascii")=="keep"
-    print("Kit install and removal passed")
+        for item in run(exe,"list"):
+            run(exe,"stop","--app",item["app"])
+    time.sleep(.5)
+    sample=old/"examples/controls/main.py"
+    sample.write_text("user project")
+    assert run(exe,"uninstall")["removed"]
+    wait_cleanup(tmp)
+    assert sample.read_text()=="user project" and user.read_text()=="keep"
+    assert skill.read_text()=="user"
+    print("Signatures, channels, component reuse, active launcher, rollback, skill and data protection passed")
 
 
 if __name__=="__main__":
-    verify(Path(sys.argv[1]).resolve())
+    dist=Path(sys.argv[1]).resolve() if len(sys.argv)>1 else ROOT/"dist"
+    if dist.is_file(): dist=dist.parent
+    with tempfile.TemporaryDirectory(dir=ROOT/"build/tmp") as folder:
+        tmp=Path(folder)
+        env=dict(os.environ,LOCALAPPDATA=str(tmp/"local"),USERPROFILE=str(tmp))
+        (tmp/"local").mkdir()
+        exercise(tmp,dist)

@@ -12,7 +12,6 @@ CoRig 保留项目的 LGPL-3.0 许可与原有署名，见 LICENSE。早期通�
 | 原生仪表 SDK 与原版插件 | 源码基线 [CoRig v0.4.4](https://github.com/xuyan623/CoRig/tree/v0.4.4)，随原生运行库附 corig-sdk2.zip，构建适配见源码 host/instruments |
 | libssh2 1.11.1、OpenSSL 3.5.9 | 原生 SSH 组件使用，见 licenses/libssh2.txt 和 licenses/OpenSSL.txt |
 | MSVC x64 CRT | 原生仪表使用 Microsoft 可再发行运行库 |
-| Qt Installer Framework 4.7.0 | 仅安装器与维护工具使用，许可及例外见 licenses/Installer，源码见 https://download.qt.io/official_releases/qt-installer-framework/ |
 | OpenVR | 独立扩展包 SteamVR 插件使用，来源和许可保留在其 instrument.crpl 内的 vendor 目录 |
 
 应用包只携带用到的运行组件。用户提供的设备驱动、固件、外部厂商工具和生成的业务应用另行管理。

@@ -6,8 +6,8 @@ import winreg
 import ctypes
 
 
-def change(action):
-    root = str(Path(__file__).resolve().parents[1])
+def change(action, directory=None):
+    root = str(directory or Path(__file__).resolve().parents[1])
     if ";" in root:
         raise ValueError("Choose an installation directory without semicolons")
     marker = Path(root)/".corig-path"

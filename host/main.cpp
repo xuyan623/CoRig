@@ -528,6 +528,10 @@ static int launch(HINSTANCE instance, bool host, bool hidden, const fs::path &py
     return GetExitCodeProcess(process.get(), &result) ? int(result) : 1;
 }
 
+#ifndef CORIG_ROOT
+#include "setup.hpp"
+#endif
+
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
 {
     int argc{};
@@ -545,7 +549,34 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
 #ifdef CORIG_ROOT
     const fs::path root(CORIG_ROOT), python(CORIG_PYTHON);
 #else
-    const auto root = fs::path(exe).parent_path();
+    fs::path root;
+    try {
+        const int setup=offlineSetup(exe,argc,argv);
+        if(setup>=0) return setup;
+        root=activeRoot(fs::path(exe).parent_path());
+    } catch(const exception &e) {
+        if(argc==1) MessageBoxA(nullptr,e.what(),"CoRig",MB_ICONERROR);
+        return 1;
+    }
+    // Uninstall must not load Python DLLs from the tree being retired.
+    struct UninstallStage {
+        fs::path path;
+        ~UninstallStage(){ if(!path.empty()){ error_code ec; fs::remove_all(path,ec); } }
+    } stage;
+    if ((argc==2 || (argc==3 && wstring(argv[2])==L"--gui")) && wstring(argv[1])==L"uninstall" && root!=fs::path(exe).parent_path()) {
+        try {
+            unsigned long long id{};
+            if (BCryptGenRandom(nullptr,reinterpret_cast<PUCHAR>(&id),sizeof(id),BCRYPT_USE_SYSTEM_PREFERRED_RNG)) return 1;
+            auto temp=fs::temp_directory_path()/(L"CoRig-remove-"+to_wstring(id));
+            if(!fs::create_directory(temp)) return 1;
+            stage.path=temp;
+            for(auto item: {"runtime","sdk","locales","VERSION"})
+                fs::copy(root/item,temp/item,fs::copy_options::recursive|fs::copy_options::skip_symlinks);
+            root=temp;
+        } catch(const exception &) { return 1; }
+    }
+    // A live host pins its version until the child and the window have closed.
+    Handle lease(CreateFile((root/L"VERSION").c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr),CloseHandle);
     const auto python = root / L"runtime" / L"python.exe";
 #endif
     auto script = root / "sdk" / (host ? "worker.py" : "cli.py");

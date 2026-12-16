@@ -81,6 +81,9 @@ def verify_distribution(folder, *, previous=False):
         if not re.fullmatch(r"[0-9]+[.][0-9]+[.][0-9]+(?:-[a-z]+[.][0-9]+)?",old):
             raise ValueError("Unexpected previous release version")
         outputs = {name.replace(installer.VERSION,old) for name in OUTPUTS}
+    # Beta 1/2 distributions predate component archives. Retire this branch after migration.
+        if old in ("1.0.0-beta.1","1.0.0-beta.2"):
+            outputs.difference_update(installer.UPDATES)
     if names!=outputs|{RECEIPT}:
         raise ValueError(f"Unexpected or missing outputs in {folder}: {names ^ (outputs|{RECEIPT})}")
     for path in folder.iterdir():
@@ -172,7 +175,11 @@ def publish(directory):
     with scratch("release-") as work:
         stage = work/"dist"
         kit = stage/"CoRig"
+        key = installer.signing_key()
         release.publish(kit,None)
+        (kit/"update.pub").write_text(installer.public(key),"ascii")
+        installer.components(kit,stage,key)
+        shutil.copyfile(stage/"update.json",kit/"update.json")
         archive(kit,stage/installer.PORTABLE)
         extra = work/"CoRig-resources"
         collection = ROOT/"extensions"

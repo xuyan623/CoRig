@@ -3,6 +3,7 @@ from hashlib import sha256
 from pathlib import Path
 import os
 import shutil
+import time
 from tempfile import TemporaryDirectory
 
 NAME = "corig-app"
@@ -21,14 +22,25 @@ def fingerprint(folder: Path):
     return digest.hexdigest()
 
 
-def manage(operation, dest=None):
+def move_skill(source,target):
+    """Windows may briefly hold a newly scanned folder open after copying it."""
+    for attempt in range(21):
+        try:
+            source.rename(target)
+            return
+        except PermissionError:
+            if attempt==20: raise
+            time.sleep(.1)
+
+
+def manage(operation, dest=None, *, source=SOURCE, preserve=False):
     """Use a dedicated subdirectory. Only replace a verified, unmodified installation."""
     folder = (dest or Path.home()/".agents"/"skills").resolve()/NAME
-    if not (SOURCE/"SKILL.md").is_file():
+    if not (source/"SKILL.md").is_file():
         raise ValueError("Missing bundled skill")
     if operation=="path":
-        return dict(path=str(SOURCE))
-    version = fingerprint(SOURCE)
+        return dict(path=str(source))
+    version = fingerprint(source)
     state = "missing"
     if os.path.lexists(folder):
         state = "modified"
@@ -37,21 +49,29 @@ def manage(operation, dest=None):
             if (folder/MARKER).read_text("ascii")==actual:
                 state = "current" if actual==version else "outdated"
     if operation in ("install","update") and state!="current":
+        if state=="modified" and preserve:
+            return dict(name=NAME,status="preserved",path=str(folder),source=str(source))
         if state=="modified" or (operation=="install" and state=="outdated"):
             raise ValueError(f"Preserving existing skill: {folder} ({state})")
         folder.parent.mkdir(parents=True,exist_ok=True)
-        with TemporaryDirectory(dir=folder.parent) as tmp:
+        with TemporaryDirectory(dir=folder.parent,delete=False) as tmp:
             ready = Path(tmp)/"new"
-            shutil.copytree(SOURCE,ready)
+            shutil.copytree(source,ready)
             (ready/MARKER).write_text(version,"ascii")
             backup = Path(tmp)/"previous"
-            if state=="outdated":
-                folder.rename(backup)
             try:
-                ready.rename(folder)
-            except OSError:
-                if backup.exists():
-                    backup.rename(folder)
+                if state=="outdated":
+                    move_skill(folder,backup)
+                move_skill(ready,folder)
+                if fingerprint(folder)!=version:
+                    raise ValueError("Skill content changed during installation")
+            except (OSError,ValueError):
+                if backup.exists() and not folder.exists():
+                    move_skill(backup,folder)
                 raise
+            finally:
+                # If restoration was blocked, leave the only good backup in place.
+                if not backup.exists() or (folder.exists() and fingerprint(folder)==version):
+                    shutil.rmtree(tmp)
         state = "current"
-    return dict(name=NAME,status=state,path=str(folder),source=str(SOURCE))
+    return dict(name=NAME,status=state,path=str(folder),source=str(source))
