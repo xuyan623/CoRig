@@ -16,6 +16,13 @@ from PIL import Image, ImageChops
 root = Path(__file__).resolve().parents[1]
 exe = Path(sys.argv[1]).resolve(strict=True)
 package = Path(sys.argv[2]).resolve(strict=True)
+# Source extensions now live in this checkout. Exercise the real external installation boundary.
+if package.is_relative_to(root):
+    import tempfile
+    import atexit
+    external = tempfile.TemporaryDirectory()
+    atexit.register(external.cleanup)
+    package = Path(shutil.copytree(package,Path(external.name)/package.name)).resolve()
 assert not package.is_relative_to(root)
 out = workspace()
 env = dict(os.environ, LOCALAPPDATA=str(out / "profile"))

@@ -87,3 +87,7 @@ include = ["src", "assets", "locales"]
 ## 工程自带的原生仪表
 
 [SDK 2 工程资源](../INSTRUMENTS.md#工程自带的仪表)放在 assets 下，交付时按 .crpl 或 plugin.json 自动带上原生运行库。外部工作进程的依赖在其目标环境验证。预览不启动设备服务，实际运行前应单独核对设备和工作进程入口。
+
+## Beta 2 交付验证
+
+制作运行时副本时过滤 __pycache__ 内的 pyc，校验其余文件的原始固定指纹。另随包生成 runtime-files.json 供错误时定位差异。build --verify 只对显式要求验证的可信应用运行，优先从刚生成的 ZIP 提取，隔离用户目录，预览启动并在检查后停止自己的实例。

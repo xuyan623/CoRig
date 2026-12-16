@@ -174,7 +174,7 @@ def describe(name: str) -> dict:
             view["layouts"] = ["window"]
             continue
         view["style"] = sorted(STYLE) if view["renderer"] == "web" else ["label", "width", "height"]
-        view["layouts"] = ["row","column","grid","split","stack","tabs","scroll","window","canvas","instrument"]
+        view["layouts"] = ["row","column","grid","split","stack","tabs","scroll","window","canvas","instrument","workbench","monitor","experiment","analysis"]
     return dict(info, module=f"corig.resources.{name}", classes=classes)
 
 
@@ -424,7 +424,16 @@ def bundle(entry: Path, output: Path, *, editable: bool = False) -> dict:
                 f'resources_sha256 = "{fingerprint(packages)}"', '', '[resources]']
         lock.extend(f'{k} = "{v}"' for k, v in sorted(versions.items()))
         (dest / ("corig.source.lock" if editable else "corig.lock")).write_text("\n".join(lock)+"\n", encoding="utf8")
-        dest.rename(output)
+        # Indexing can temporarily lock a newly written directory on Windows.
+        import time
+        for delay in (.05,.15,.4,.8,0):
+            try:
+                dest.rename(output)
+                break
+            except PermissionError:
+                if not delay or output.exists():
+                    raise
+                time.sleep(delay)
     return dict(entry=str(output / entry_name), resources=versions, python=sorted(python))
 
 

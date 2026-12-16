@@ -134,7 +134,8 @@ def check_scope() -> None:
         assert b"".join(frame.pack(*map(float, row[2:])) for row in rows) == block
     after = capture("scope")
     w, h = after.size
-    region = (int(w*.18), int(h*.30), int(w*.9), int(h*.68))
+    # Match the actual full-height plot, excluding its legend, toolbar and status bands.
+    region = (int(w*.12), int(h*.16), int(w*.76), int(h*.85))
     assert ImageChops.difference(before.crop(region), after.crop(region)).getbbox()
     colors = {rgb: n for n, rgb in after.crop(region).getcolors(w*h)}
     for color in ("52e1c4", "ffbb64", "80b0ff", "f588ad", "bb9ffa", "c6e66a"):
