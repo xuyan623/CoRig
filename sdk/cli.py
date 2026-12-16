@@ -103,6 +103,8 @@ def main(exe: str, args: list[str]) -> object:
         import lifecycle
         lifecycle.commands(cmds)
         storage.commands(cmds)
+        import profiles
+        profiles.commands(cmds)
         skill = cmds.add_parser("skill",help="Locate or install the bundled app authoring skill")
         skill.add_argument("operation",choices=("path","status","install","update"))
         skill.add_argument("--dest",type=Path,help="Parent skills directory")
@@ -129,6 +131,7 @@ def main(exe: str, args: list[str]) -> object:
             if name=="bundle":
                 output.add_argument("--editable", action="store_true", help="Save a working copy with a reference lock")
             if name=="build":
+                output.add_argument("--profile")
                 output.add_argument("--portable", action="store_true",help="Build a portable directory (default)")
                 output.add_argument("--verify",action="store_true")
                 output.add_argument("--zip",action="store_true",help="Also write a verified ZIP")
@@ -163,6 +166,7 @@ def main(exe: str, args: list[str]) -> object:
         from authoring import execute
         SESSIONS.mkdir(parents=True,exist_ok=True)
         return execute(options,exe,start,request)
+    if options.op in ("profile","suggest","enhance"): return profiles.execute(options,exe)
     if options.op=="storage": return storage.execute(options)
     if options.op=="install" and options.source:
         if len(args)!=2: raise ValueError("Do not combine a resource and toolkit install")
@@ -211,6 +215,10 @@ def main(exe: str, args: list[str]) -> object:
         entry = catalog.project_entry(options.entry)
         config = catalog.project_settings(entry.parent)
         name = config.get("app",{}).get("name",entry.parent.name)
+        spec=profiles.resolve(options.profile) if options.profile else {}
+        if not options.output and spec.get("output"): options.output=Path(spec["output"])/name
+        options.zip=options.zip or spec.get("archive",False)
+        options.verify=options.verify or spec.get("verification") in ("delivery","full")
         result = publish(options.output or Path("dist")/name, entry, options.zip)
         if options.verify:
             from authoring import verify_product

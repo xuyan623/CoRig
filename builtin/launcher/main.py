@@ -17,6 +17,8 @@ import desktop
 import languages
 import release
 import runtime
+import profiles
+import storage
 
 ROOT = Path(__file__).resolve().parents[2]
 app = App("CoRig")
@@ -54,6 +56,7 @@ class Launcher:
         self.targets = {}
         self.poller = None
         self.feed = {}
+        self.preferences = {}
         if (ROOT.parent.parent/"current.json").is_file() and ROOT.parent.name=="versions":
             self.feed = dict(current=ROOT.name)
             if os.getenv("CORIG_HIDDEN")!="1":
@@ -128,7 +131,7 @@ class Launcher:
             self.deadline = time.monotonic()+2
             self.poller = Thread(target=self.refresh_sessions, daemon=True)
             self.poller.start()
-        return ["1" if self.busy else "0",languages.text(self.notice),json.dumps(self.feed),*rows,*self.running]
+        return ["1" if self.busy else "0",languages.text(self.notice),json.dumps(self.feed),json.dumps(self.preferences),*rows,*self.running]
 
     def refresh_sessions(self):
         """Never wait for another launcher on the UI thread."""
@@ -148,6 +151,27 @@ class Launcher:
             exe=runtime.executable
             if kind in ("check_update","upgrade","rollback"):
                 self.maintenance(kind,self.update_target)
+                return
+            if kind in ("creation","profile_save","storage","storage_save","storage_open"):
+                self.preferences={}
+                if kind.startswith("storage"):
+                    if kind=="storage_save":
+                        storage.configure(json.loads(self.payload))
+                        self.notice=tr("pref_restart")
+                        return
+                    if kind=="storage_open":
+                        os.startfile(storage.DIR["data"])
+                        return
+                    self.preferences=dict(mode="storage",paths=storage.report())
+                else:
+                    if kind=="profile_save":
+                        changes=json.loads(self.payload)
+                        name=changes["name"]
+                        profiles.save(name,changes["values"],changes.get("base"))
+                        if changes["default"]: profiles.set_default(name)
+                    self.preferences=dict(mode="creation",choices=profiles.CHOICES,default=profiles.default(),
+                        profiles={n:profiles.resolve(n) for n in profiles.names()},bases=list(profiles.BUILTINS))
+                self.notice=""
                 return
             if kind=="skill":
                 from app_skill import manage
@@ -195,6 +219,7 @@ def choose(kind: str, target: str = ""):
     """Open a picker or act on a listed project."""
     if launcher.busy:
         raise ValueError("Launcher is busy")
+    launcher.payload=target
     launcher.update_target=target if target in ("stable","beta") else "beta"
     launcher.busy=True
     launcher.notice=tr("busy")

@@ -25,7 +25,10 @@ def commands(cmds, packaged):
     u.add_argument("--size")
     u.add_argument("--all-pages",action="store_true")
     u.add_argument("--output",type=Path)
-    u.add_argument("--matrix",choices=["standard"])
+    mode=u.add_mutually_exclusive_group()
+    mode.add_argument("--matrix",choices=["standard"])
+    for flag in ("quick","changed","full"):
+        mode.add_argument("--"+flag,action="store_true")
     u.add_argument("--scenario")
     u.add_argument("--replay",type=Path)
     u.set_defaults(packaged=packaged)
@@ -34,7 +37,9 @@ def commands(cmds, packaged):
     cmds.add_parser("doctor",help="Verify runtime and toolchain")
     new = cmds.add_parser("new",help="Create an editable offline-ready starter")
     new.add_argument("folder",type=Path)
-    new.add_argument("--layout",choices=LAYOUTS,default="workbench")
+    new.add_argument("--layout",choices=LAYOUTS)
+    new.add_argument("--profile")
+    new.add_argument("--set",action="append",default=[])
     check = cmds.add_parser("check",help="Static syntax, API, locale and dependency checks")
     check.add_argument("entry",type=Path)
     check.add_argument("--portable",action="store_true")
@@ -45,7 +50,7 @@ def commands(cmds, packaged):
     preview.add_argument("--replay",type=Path)
 
 
-def scaffold(folder,layout):
+def scaffold(folder,layout,spec,exe):
     """An actual offline CSV scope. No generated data or implicit hardware startup."""
     views = dict(instrument="ui.instrument(workspace=plot,status=[count])",
                  workbench='ui.workbench(sidebar=[controls],workspace=plot,status=[count])',
@@ -54,7 +59,17 @@ def scaffold(folder,layout):
                  analysis='ui.analysis(filters=[hold,resume],workspace=plot,status=[count])')
     folder.mkdir(parents=True,exist_ok=False)
     title=json.dumps(folder.name,ensure_ascii=False)
-    (folder/"corig.toml").write_text('[app]\nname = '+title+'\n',"utf8")
+    props=dict(language=spec["language"],theme=spec["theme"],theme_switch=spec["theme_switch"])
+    if spec["profile"]!="quick" or spec["icon"]!="default" or spec["locales"]:
+        body="[app]\nname = "+title+"\n"
+        if spec["icon"]!="default":
+            source=Path(spec["icon"])
+            (folder/"icons").mkdir()
+            shutil.copyfile(source,folder/"icons"/source.name)
+            body+="icon = "+json.dumps("icons/"+source.name)+"\n"
+        body+="\n[appearance]\n"+"".join(k+" = "+json.dumps(v)+"\n" for k,v in props.items())
+        body+="\n[creation]\n"+"".join(k+" = "+json.dumps(v)+"\n" for k,v in spec.items())
+        (folder/"corig.toml").write_text(body,"utf8")
     code = '''"""CSV scope. Replace the stream producer with the application device when ready."""
 import csv
 import time
@@ -85,8 +100,13 @@ controls = ui.actions(hold,resume)
 app.show(LAYOUT)
 app.run()
 '''
-    (folder/"main.py").write_text(code.replace("LAYOUT",views[layout]).replace("TITLE",title),"utf8")
-    return dict(entry=str((folder/"main.py").resolve()),layout=layout)
+    from profiles import extras
+    view=views[layout][:-1]+",density="+repr(spec["density"])+")"
+    code=code.replace("LAYOUT",view).replace("App(TITLE)","App("+title+", language="+repr(props["language"])+", theme="+repr(props["theme"])+", theme_switch="+repr(props["theme_switch"])+")")
+    (folder/"main.py").write_text(code,"utf8")
+    return dict(entry=str((folder/"main.py").resolve()),layout=layout,profile=spec["profile"],
+                created=extras(folder,spec,exe),verification=spec["verification"],
+                delivery=dict(portable=spec["portable"],archive=spec["archive"]))
 
 
 def doctor():
@@ -215,7 +235,8 @@ def review(o,app,request):
         o.output.mkdir(parents=True,exist_ok=False)
     results=[]
     profiles=[(o.size,None,None)]
-    if o.matrix:
+    if o.quick: profiles=[(o.size or "1010x623",None,None)]
+    if o.matrix or o.full:
         profiles=[(s,t,l) for s in SIZES for t in ("dark","light") for l in ("zh-CN","en-US")]
     for size,theme,language in profiles:
         if theme:
@@ -232,7 +253,7 @@ def review(o,app,request):
                 path.write_bytes(pic["png"])
                 record["file"]=path.name
             results.append(record)
-            if not (o.all_pages or o.action=="review"):
+            if not (o.all_pages or (o.action=="review" and not o.quick)):
                 return
             for tab in report["tabs"]:
                 group=tab["id"].split(".")[0]
@@ -245,13 +266,26 @@ def review(o,app,request):
         walk([])
     problems=[r for r in results if r["issues"]]
     if o.output:
+        # Local crops use browser coordinates, leaving original PNGs untouched.
+        crops=[]
+        for row in problems:
+            width,height=row["size"]
+            for issue in row["issues"][:5]:
+                at=issue.get("at")
+                if not isinstance(at,list) or len(at)!=4: continue
+                x,y,w,h=at
+                if not all(isinstance(v,(int,float)) for v in at): continue
+                x=max(0,min(width-280,x-24))
+                y=max(0,min(height-136,y-24))
+                crops.append(f'<a href="{row["file"]}"><div style="overflow:hidden;width:280px;height:136px;border:2px solid #e59160">'
+                    f'<img src="{row["file"]}" style="width:{width}px;transform:translate(-{x}px,-{y}px)"></div>{row["file"]}</a>')
         # A local, script-free contact sheet. Only generated file names go into HTML.
         tiles = [f'<a href="{r["file"]}"><img loading="lazy" width="360" src="{r["file"]}"><br>'
                  f'{r["file"]} · {r["size"]} · {r["theme"]} · {r["language"]} · {len(r["issues"])} issues</a>'
                  for r in results]
         (o.output/"index.html").write_text('<meta charset="utf-8"><title>CoRig UI</title>'
             '<style>body{background:#13161b;font:14px system-ui}a{display:inline-block;color:#eee;margin:12px}</style>'
-            + "".join(tiles),"utf8")
+            + "".join(crops+tiles),"utf8")
         (o.output/"report.json").write_text(json.dumps(results,ensure_ascii=False,indent=2),"utf8")
     return dict(ok=not problems,pages=len(results),failed=len(problems),examples=problems[:3],
                 output=str(o.output.resolve()) if o.output else None)
@@ -259,7 +293,10 @@ def review(o,app,request):
 
 def execute(o,exe,start,request):
     if o.op=="new":
-        return scaffold(o.folder,o.layout)
+        from profiles import resolve,overrides
+        spec=resolve(o.profile,overrides(o.set))
+        if o.layout: spec["layout"]=o.layout
+        return scaffold(o.folder,spec["layout"],spec,exe)
     if o.op=="doctor":
         return doctor()
     if o.op=="check":
@@ -282,10 +319,38 @@ def execute(o,exe,start,request):
     if o.replay:
         os.environ["CORIG_REPLAY"]=str(o.replay.resolve(strict=True))
     project=o.entry if o.op=="preview" else Path(o.target)
+    # Reuse only successful, unchanged offline reviews. Dynamic scenarios always run.
+    cache_key=None
+    if o.op=="ui" and o.changed and not o.scenario and not o.replay and not o.output:
+        import storage,hashlib
+        entry=catalog.project_entry(project)
+        digest=hashlib.sha256(str((entry,o.size,o.action)).encode())
+        for file in sorted({entry,*catalog.project_files(entry,entry.parent/"_review").values()}):
+            digest.update(str(file).encode()+file.read_bytes())
+        for base in (Path(__file__).resolve().parents[1],):
+            for child in ("VERSION","web/controls.html","sdk/corig/ui.py","sdk/runtime.py"):
+                digest.update((base/child).read_bytes())
+        cache=storage.cache("reviews")
+        cache.mkdir(parents=True,exist_ok=True)
+        for folder in ("themes","locales","resources","sdk","web"):
+            for f in sorted((base/folder).rglob("*")):
+                if f.is_file() and "__pycache__" not in f.parts:
+                    stat=f.stat()
+                    digest.update(str((f,stat.st_mtime_ns,stat.st_size)).encode())
+        from common import ROOT
+        for config in (ROOT/"appearance.toml",ROOT/"language.toml"):
+            if config.is_file(): digest.update(config.read_bytes())
+        cache_key=cache/(digest.hexdigest()+".json")
+        if cache_key.is_file():
+            return dict(json.loads(cache_key.read_bytes()),reused=True)
     info=start(exe,project,o.op=="ui" or o.hidden,False)
     if o.op=="preview":
         return info
     try:
-        return review(o,info["app"],request)
+        result=review(o,info["app"],request)
+        if cache_key and result["ok"]:
+            from lifecycle import atomic
+            atomic(cache_key,result)
+        return result
     finally:
         request(info["app"],op="stop")

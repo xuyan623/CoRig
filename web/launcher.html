@@ -40,12 +40,18 @@ dialog section{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 dialog button,dialog select{padding:7px 11px;border:1px solid var(--border)}
 dialog p{overflow-wrap:anywhere;line-height:1.6;min-height:2em}
 button.available{color:var(--accent);border-color:var(--accent)}
+#preferences{width:min(540px,91vw);max-width:none;max-height:86vh}
+#preferences label{display:grid;grid-template-columns:minmax(110px,1fr) 2fr;align-items:center;gap:12px;margin:9px 0}
+#preferences input,#preferences select{font:inherit;min-width:0;color:var(--text);background:var(--surface);padding:6px;border-radius:5px;border:1px solid var(--border)}
+#preferences input[type=checkbox]{accent-color:var(--accent);justify-self:start}
+#preferences section{position:sticky;bottom:0;background:var(--raised);padding:10px 0}
 </style>
 <header>
 <div class="identity"><svg viewBox="0 0 40 40" fill="none"><path d="M2 22h8l5-15 7 26 5-16 3 5h8" stroke="currentColor" stroke-width="3.4" stroke-linejoin="round"/></svg>CoRig</div>
 </header>
 <nav></nav>
 <dialog id="updater"></dialog>
+<dialog id="preferences"><form></form></dialog>
 <main></main>
 <footer><span role="status"></span><select data-language></select><select data-appearance></select></footer>
 <script>
@@ -89,9 +95,68 @@ function updates(){
   if(feed.available&&!feed.error)create(actions,'button','open',ui.t('kit_apply')).onclick=()=>{modal.close();command('upgrade',channel.value)}
   for(const el of modal.querySelectorAll('button,select'))el.disabled=pending
 }
+const prefs=document.getElementById('preferences')
+let waiting=''
+function preferencePanel(data){
+  const form=prefs.firstElementChild
+  form.replaceChildren()
+  const title=create(form,'strong','',ui.t(data.mode))
+  const field=(root,label,val,choices)=>{
+    const row=create(root,'label','',label)
+    const input=create(row,choices?'select':'input')
+    if(choices)for(const item of choices)create(input,'option','',item).value=item
+    if(typeof val==='boolean'){input.type='checkbox';input.checked=val}
+    else input.value=val
+    return input
+  }
+  const values={}
+  let name,selected,preferred
+  if(data.mode==='creation'){
+    selected=field(form,ui.t('creation'),data.default,Object.keys(data.profiles))
+    name=field(form,ui.t('pref_as'),'')
+    preferred=field(form,ui.t('pref_default'),false)
+    const grid=create(form,'div')
+    selected.onchange=()=>{
+      grid.replaceChildren()
+      for(const [k,v] of Object.entries(data.profiles[selected.value])){
+        if(['profile','git'].includes(k))continue
+        values[k]=field(grid,ui.t('pref_'+k),v,data.choices[k])
+      }
+    }
+    selected.onchange()
+  }else{
+    values.data=field(form,ui.t('storage_data'),data.paths.data)
+    for(const [k,v] of Object.entries(data.paths)){
+      if(k==='data')continue
+      const box=field(form,ui.t('pref_'+k)+' · '+(v.bytes/1048576).toFixed(1)+' MiB',v.path)
+      box.dataset.original=v.path;values[k]=box
+    }
+    create(form,'small','',ui.t('pref_restart')+' · corig storage migrate --data … · corig storage clean')
+  }
+  const actions=create(form,'section')
+  const button=(key,fn)=>{const b=create(actions,'button','',ui.t('pref_'+key));b.type='button';b.onclick=fn;return b}
+  button('close',()=>prefs.close())
+  if(!selected)button('open',()=>command('storage_open'))
+  button('save',()=>form.requestSubmit()).classList.add('open')
+  form.onsubmit=e=>{
+    e.preventDefault()
+    const changed={}
+    for(const [k,input] of Object.entries(values)){
+      if(input.dataset.original===input.value)continue
+      changed[k]=input.type==='checkbox'?input.checked:k==='locales'?input.value.split(',').map(x=>x.trim()).filter(Boolean):input.value
+    }
+    if(selected){
+      const id=name.value.trim()
+      command('profile_save',JSON.stringify({name:id||selected.value,base:id?(data.bases.includes(selected.value)?selected.value:'quick'):null,values:changed,default:preferred.checked}))
+    }else command('storage_save',JSON.stringify(changed))
+    prefs.close()
+  }
+  prefs.showModal()
+}
 function paint(){
 
   head.querySelectorAll('button').forEach(b=>b.remove())
+  for(const [glyph,key] of [['sliders-horizontal','creation'],['database','storage']])icon(head,glyph,key,()=>{waiting=key;command(key)})
   if(feed.current){
     const u=icon(head,'download','kit_updates',()=>{updates();modal.showModal();if(!feed.latest)command('check_update',feed.channel||'beta')})
     if(feed.available)u.classList.add('available')
@@ -137,9 +202,11 @@ window.addEventListener('palettechange',()=>{signature=''})
 bridge.addEventListener('message',e=>{
   if(e.data!==signature){
     signature=e.data
-    const [,busy,notice,meta,...rows]=e.data.split('|').map(decodeURIComponent)
+    const [,busy,notice,meta,choices,...rows]=e.data.split('|').map(decodeURIComponent)
     pending=busy==='1'
     feed=JSON.parse(meta)
+    const data=JSON.parse(choices)
+    if(waiting&&!pending&&data.mode===waiting){waiting='';preferencePanel(data)}
     if(modal.open)updates()
     records=rows.map(row=>Object.fromEntries(new URLSearchParams(row)))
     if(!selected)selected=records.some(r=>group(r)==='recent')?'recent':'examples'
