@@ -117,6 +117,10 @@ def serve(app: App, cleanup: ExitStack) -> None:
         last_notice = app.notifications[0] if app.notifications else None
         if app.view:
             fields = [languages.text(app.title), *app.view.fields(state)]
+            if app.page.name=="controls.html":
+                switch=globals().get("theme_switch")
+                fields[1]+="&"+urlencode(dict(theme_switch=app.theme_switch if switch is None else switch,
+                    project=os.path.normcase(os.path.abspath(sys.argv[0])),preview=os.getenv("CORIG_PREVIEW","0")))
             if app.page.name=="controls.html" and app.notifications:
                 fields[1] += "&"+urlencode({"notice":json.dumps(app.notifications[0])})
         else:
@@ -143,7 +147,7 @@ def serve(app: App, cleanup: ExitStack) -> None:
             override = change
         if getattr(app.view, "global_settings", False):
             colors["choices"] = ",".join(themes.available())
-        language = language_override or languages.SETTING or languages.selected()
+        language = language_override or languages.SETTING or getattr(app,"language","") or languages.selected()
         if (locale_state.get("language"), locale_state.get("locale")) != (language, languages.resolve(language)):
             locale_state.update(languages.presentation(language))
             if app.heading is not None:

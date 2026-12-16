@@ -35,6 +35,10 @@ class Control:
         return dict(enabled=bool(resolve(self.enabled)), visible=bool(resolve(self.visible)),
                     readonly=bool(resolve(self.readonly)), reason=str(resolve(self.disabled_reason)))
 
+    def set_state(self,value):
+        """Synchronize a reading or input without invoking user actions or handlers."""
+        sync_state((self,value))
+
     def authorize(self):
         flags = self.flags()
         if not flags["enabled"] or flags["readonly"]:
@@ -45,6 +49,17 @@ class Control:
 
     def close(self) -> None:
         self._handlers.clear()
+
+
+def sync_state(*changes):
+    """Validate a batch on the application thread before publishing any field."""
+    ready=[]
+    for control,value in changes:
+        if not isinstance(control,Control) or isinstance(control,button):
+            raise ValueError("Only display and input state can be synchronized")
+        ready.append((control,control.parse(value) if isinstance(control,text) else value))
+    for control,value in ready:
+        control.value=value
 
 
 class button(Control):
@@ -151,7 +166,7 @@ class slider(number):
 
 # Visual properties belong to placements. A shared control retains just one value and action set.
 STYLE = frozenset("width height min_width max_width min_height max_height size color background "
-                  "font_size font_weight radius padding align variant visible enabled gap".split())
+                  "font_size font_weight radius padding align variant visible enabled gap priority grow density role overflow".split())
 
 
 def _style(properties: dict) -> dict:
@@ -451,7 +466,12 @@ def workbench(*,workspace,sidebar=None,metrics=(),toolbar=(),status=(),density="
         raise ValueError("Unknown density")
     parts = []
     if toolbar:
-        parts.append(Layout("tools",toolbar))
+        primary,secondary=[],[]
+        for item in toolbar:
+            options=getattr(item,"style",getattr(item,"options",{}))
+            (secondary if options.get("priority")=="secondary" else primary).append(item)
+        if secondary: primary.append(Layout("adaptive",secondary))
+        parts.append(Layout("tools",primary))
     if metrics:
         parts.append(Layout("metrics",metrics))
     if sidebar:
@@ -483,7 +503,26 @@ def table(device,field,columns,*,name="",**style):
     return View(device,"table",name=name,field=field,keys=list(columns),headers=list(columns.values()),**_style(style))
 
 
+def telemetry(device,fields,**style):
+    """Bind a compact responsive metrics band to named fields and optional units."""
+    return metrics(*(readout(device,key,label if isinstance(label,str) else label[0],
+                           unit="" if isinstance(label,str) else label[1]) for key,label in fields.items()),**style)
+
+
+def recording(recorder,**style):
+    """Expose explicit recording actions alongside write and loss counters."""
+    return toolbar(command(recorder,"start","@tr:record"),command(recorder,"stop","@tr:stop_record"),
+                   readout(recorder,"written","@tr:written"),readout(recorder,"dropped","@tr:drops"),**style)
+
+
+def diagnostics(device,fields,*,title="@tr:diagnostics",**style):
+    """Keep infrequent diagnostics accessible without displacing primary actions."""
+    return drawer(title,*(readout(device,key,label) for key,label in fields.items()),**style)
+
+
 def log(device,field,*,limit=300,name="",**style):
+    style.setdefault("role","events")
+    style.setdefault("min_height",120)
     return View(device,"log",name=name,field=field,limit=max(1,int(limit)),**_style(style))
 
 

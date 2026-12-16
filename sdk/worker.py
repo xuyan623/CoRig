@@ -24,6 +24,7 @@ config = project_settings(script.parent)
 appearance = config.get("appearance", {})
 languages.PROJECT = script.parent
 languages.SETTING = appearance.get("language", "")
+runtime.theme_switch = appearance.get("theme_switch")
 runtime.project_theme = appearance.get("theme", "")
 runtime.project_title = config.get("app",{}).get("title","")
 # Preview is for trusted projects. Refuse accidental direct Python networking before import.

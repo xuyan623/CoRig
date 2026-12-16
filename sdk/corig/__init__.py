@@ -33,7 +33,8 @@ def action(fn: Callable) -> Callable:
 
 
 class App:
-    def __init__(self, title: str, *, theme: str = "", accent: str = ""):
+    def __init__(self, title: str, *, theme: str = "", accent: str = "", language="", theme_switch=True):
+        self.language,self.theme_switch=language,theme_switch
         self.theme, self.accent = theme, accent
         self.notifications = []
         self.scenarios = {}

@@ -250,7 +250,7 @@ body:has(main>.bench:only-child){padding:0;max-width:none}
 .metrics label{color:var(--muted);font-size:13px}
 .metrics output{font:600 22px Consolas;font-variant-numeric:tabular-nums}
 .layout.panes,.layout.primary{flex:1;min-height:0;grid-template-rows:minmax(0,1fr)}
-.layout.panes{grid-template-columns:clamp(285px,var(--sidebar),42%) minmax(0,1fr)}
+.layout.panes{grid-template-columns:clamp(245px,var(--sidebar),60%) minmax(0,1fr)}
 :is(.panes,.primary)>*{min-height:0;overflow:auto;align-content:start}
 :is(.panes,.primary)>.tabs{display:flex;flex-direction:column;align-content:stretch}
 .bench .tabbar{overflow:auto;flex:none}
@@ -287,6 +287,12 @@ body:has(main>.bench:only-child){padding:0;max-width:none}
 .scope .plot-body{position:relative}
 .scope .channels.float{position:absolute;right:5px;top:5px;max-height:75%;z-index:2;background:var(--surface);border:1px solid var(--border)}
 .channels input[type=search]{width:100%;font-size:12px}
+.layout.panes{position:relative}
+.pane-resizer{position:absolute;left:clamp(245px,var(--sidebar),60%);top:0;height:100%;width:8px;cursor:col-resize;touch-action:none;z-index:2}
+.pane-resizer:hover,.pane-resizer:focus-visible{background:var(--accent);opacity:.65}
+.layout [data-priority=primary]{position:sticky;bottom:0;background:var(--surface);z-index:1}
+.layout [data-role=events]{min-height:120px}
+@media(max-width:760px){.pane-resizer{display:none}}
 </style>
 <aside id="settings"><button></button><div popover class="rig-menu plot-menu">
 <label><span data-tr="theme"></span><select data-appearance></select></label>
@@ -305,6 +311,10 @@ const send=(name,args={})=>bridge.postMessage('action '+name+'?'+new URLSearchPa
 const px=x=>Number.isFinite(Number(x))?x+'px':x
 const color=x=>x.startsWith('#')?x:'var(--'+x+')'
 function style(el,s){
+  if(s.priority)el.dataset.priority=s.priority
+  if(s.grow)el.style.flexGrow=Number(s.grow)||1
+  if(s.role)el.dataset.role=s.role
+  if(['auto','scroll','hidden'].includes(s.overflow))el.style.overflow=s.overflow
   for(const k of ['width','height','min_width','max_width','min_height','max_height','gap','padding','font_size']){
     if(k in s)el.style.setProperty(k.replace('_','-'),px(s[k]))
   }
@@ -345,7 +355,29 @@ function layout(parent,s,params){
   const el=add(parent,s.kind==='drawer'?'details':s.kind==='group'?'section':'div','layout '+s.kind)
   if(s.kind==='drawer')add(el,'summary','',s.title)
   if(s.density)el.dataset.density=s.density
-  if(s.sidebar_width)el.style.setProperty('--sidebar',px(s.sidebar_width))
+  const key='layout:'+nodes.length+':'+s.kind
+  if(s.kind==='drawer'){
+    el.open=remember(key)==='true'
+    el.ontoggle=()=>remember(key,el.open)
+  }
+  if(s.sidebar_width){
+    const set=value=>el.style.setProperty('--sidebar',px(value))
+    set(Number(remember(key))||s.sidebar_width)
+    el.finish=()=>{
+      const grip=add(el,'div','pane-resizer')
+      grip.tabIndex=0
+      grip.setAttribute('role','separator')
+      grip.setAttribute('aria-orientation','vertical')
+      const move=x=>{
+        const width=Math.round(Math.max(245,Math.min(x,el.clientWidth*.6)))
+        set(width);remember(key,width)
+      }
+      grip.onpointerdown=e=>grip.setPointerCapture(e.pointerId)
+      grip.onpointermove=e=>{if(grip.hasPointerCapture(e.pointerId))move(e.clientX-el.getBoundingClientRect().left)}
+      grip.onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key))move(el.firstChild.offsetWidth+(e.key==='ArrowLeft'?-16:16))}
+      grip.ondblclick=()=>move(+s.sidebar_width)
+    }
+  }
   let content=el
   if(s.kind==='adaptive'){
     const trigger=rigUI.action(add(el,'button'),'ellipsis','@tr:more')
@@ -413,8 +445,8 @@ function layout(parent,s,params){
       child.hidden=i!==k
       bar.children[k].setAttribute('aria-selected',i===k)
     })
-    params.getAll('captions').forEach((caption,i)=>add(bar,'button','',caption).onclick=()=>select(i))
-    el.finish=()=>select(0)
+    params.getAll('captions').forEach((caption,i)=>add(bar,'button','',caption).onclick=()=>{remember(key,i);select(i)})
+    el.finish=()=>select(Math.min(bar.children.length-1,Number(remember(key))||0))
   }
   if(s.kind==='split'){
     el.finish=()=>{
@@ -426,7 +458,8 @@ function layout(parent,s,params){
         const a=Math.min(.95,Math.max(.05,value))
         el.style[key]=a+'fr 13px '+(1-a)+'fr'
       }
-      move(+s.ratio)
+      move(Number(remember(key))||+s.ratio)
+      grip.onpointerup=e=>{const r=el.getBoundingClientRect();remember(key,vertical?(e.clientY-r.top)/r.height:(e.clientX-r.left)/r.width)}
       grip.onpointerdown=e=>grip.setPointerCapture(e.pointerId)
       grip.onpointermove=e=>{
         if(!grip.hasPointerCapture(e.pointerId))return
@@ -709,6 +742,8 @@ function model(){
     if(!node.dataset.name)return
     const input=node.querySelector('.editor :is(button,select,input,output)')||node
     const [x,y,w,h]=rect(input)
+    if(node.dataset.priority==='primary'&&(!w||!h||y<0||y+h>innerHeight))issue('primary_unreachable',id,rect(node))
+    if(node.dataset.role==='events'&&h<76)issue('log_too_short',id,rect(node))
     if(!w||!h)return
     const covered=!input.contains(document.elementFromPoint(x+w/2,y+h/2))
     const locked=!!input.closest('[inert]')||!!input.disabled
@@ -782,6 +817,15 @@ async function automate(cmd){
   }finally{scripted=null}
 }
 
+// Persist only presentation, never commands or device state. Reviews are stateless.
+let memoryKey=''
+function remember(key,value){
+  if(!memoryKey)return
+  try{
+    if(value===undefined)return localStorage.getItem(memoryKey+key)
+    localStorage.setItem(memoryKey+key,String(value))
+  }catch{}
+}
 function mount(spec,index){
   const params=new URLSearchParams(spec),s=Object.fromEntries(params)
   const parent=+s.parent<0?document.querySelector('main'):nodes[s.parent]
@@ -811,6 +855,9 @@ bridge.addEventListener('message',async event=>{
   const [title,...fields]=event.data.split('|').map(decodeURIComponent)
   document.title=title
   if(!nodes.length){
+    const options=new URLSearchParams(fields[0])
+    if(options.get('preview')!=='1')memoryKey='corig:'+options.get('project')+':'
+    if(options.get('theme_switch')==='False')document.querySelector('[data-appearance]').parentElement.hidden=true
     for(let i=0;i<fields.length;i+=3)mount(fields[i],i/3)
     const settings=document.getElementById('settings')
     const trigger=rigUI.action(settings.firstElementChild,'settings','@tr:appearance')
