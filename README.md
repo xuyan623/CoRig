@@ -6,7 +6,7 @@
 
 ## 不接设备，先看一次回放
 
-1. 在 [Beta 1 发布页](https://github.com/xuyan623/CoRig/releases/tag/v1.0.0-beta.1) 下载安装程序或 Windows x64 便携包。便携包需完整解压。两者都需要 WebView2，已自带 Python。
+1. 在 [Beta 2 发布页](https://github.com/xuyan623/CoRig/releases/tag/v1.0.0-beta.2) 下载安装程序或 Windows x64 便携包。便携包需完整解压。两者都需要 WebView2，已自带 Python。
 2. 双击 `corig.exe`，从启动器打开 **SignalDesk**，点击回放图标。示例会读取内置的六通道数据，默认不连接串口。
 3. 试着选择通道、缩放波形、拖动回放位置，再导出一段 CSV。要改成自己的应用，请先[复制可编辑工程](docs/USAGE.md)。
 
