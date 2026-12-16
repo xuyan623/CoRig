@@ -265,9 +265,9 @@ def check_docs():
             if path.is_file() and "__pycache__" not in path.parts and path.suffix!=".pyc" and path.name!="AGENTS.md" and ".agent" not in path.parts:
                 if path.read_bytes()!=(DIST/"CoRig"/path.relative_to(ROOT)).read_bytes():
                     raise ValueError(f"Rebuild release after changing {path}")
-    for name in ("VERSION","LICENSE","THIRD_PARTY_NOTICES.md"):
-        if (ROOT/name).read_bytes()!=(DIST/"CoRig"/name).read_bytes():
-            raise ValueError(f"Outdated kit metadata: {name}")
+    for source in (ROOT/"VERSION", ROOT/"LICENSE", ROOT/"licenses/THIRD_PARTY_NOTICES.md"):
+        if source.read_bytes()!=(DIST/"CoRig"/source.name).read_bytes():
+            raise ValueError(f"Outdated kit metadata: {source.name}")
     with ZipFile(DIST/installer.EXTRAS) as archive:
         for entry in archive.namelist():
             if archive.read(entry)!=(ROOT/"extensions"/entry.partition("/")[2]).read_bytes():

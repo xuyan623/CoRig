@@ -25,8 +25,10 @@ def deploy(qt: Path, crt: Path) -> None:
         inputs[Path(path.name)] = path
     for path in (root/"licenses").rglob("*"):
         if path.is_file():
-            inputs[path.relative_to(root)] = path
-    for path in [root/"LICENSE",root/"THIRD_PARTY_NOTICES.md",root/"third_party/corig-sdk2.zip"]:
+            # Keep the notice beside the executable in distributed runtimes.
+            target = Path(path.name) if path.name=="THIRD_PARTY_NOTICES.md" else path.relative_to(root)
+            inputs[target] = path
+    for path in [root/"LICENSE",root/"third_party/corig-sdk2.zip"]:
         inputs[Path(path.name)] = path
     for path in dest.rglob("*"):
         if path.is_file() and path.relative_to(dest) not in inputs and path.name!="qt.conf":

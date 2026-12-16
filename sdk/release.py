@@ -65,8 +65,10 @@ def publish(output: Path, entry: Path | None, archive: bool = False) -> dict:
         stage.mkdir()
         shutil.copyfile(host, stage / filename)
         shutil.copyfile(lock, stage / lock.name)
-        for name in ("VERSION","LICENSE","THIRD_PARTY_NOTICES.md"):
-            shutil.copyfile(ROOT/name, stage/name)
+        # The installed kit carries its notice beside corig.exe.
+        notice_dir = ROOT if base==ROOT else ROOT/"licenses"
+        for source in (ROOT/"VERSION", ROOT/"LICENSE", notice_dir/"THIRD_PARTY_NOTICES.md"):
+            shutil.copyfile(source, stage/source.name)
         shutil.copytree(base / "runtime", stage / "runtime")
         if fingerprint(stage / "runtime") != pins["runtime_sha256"]:
             raise ValueError("Portable runtime checksum mismatch. Restore the toolkit.")
