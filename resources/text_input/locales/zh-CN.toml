@@ -1,0 +1,4 @@
+[catalog]
+name = "文本输入"
+summary = "编辑并提交文本"
+category = "通用控件"

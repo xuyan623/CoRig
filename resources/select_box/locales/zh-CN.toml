@@ -1,0 +1,4 @@
+[catalog]
+name = "下拉选项"
+summary = "从列表中选择一项"
+category = "通用控件"

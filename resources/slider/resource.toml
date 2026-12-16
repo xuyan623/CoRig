@@ -1,0 +1,10 @@
+name = "滑块"
+category = { id = "controls", name = "通用控件", icon = "☷", order = 1 }
+ui = "ui.slider"
+summary = "拖动调节或直接输入，支持范围与单位。"
+id = "slider"
+version = "0.3.0"
+description = "SDK 2 instrument: Slider"
+tags = ["control.slider", "滑块", "可编辑数值，按范围校验后发布数值事件"]
+assets = ["instrument.crpl"]
+instrument_sha256 = "2622ee379114dc022039ae9dbe83d276790621dfab3deadeab2d2f61a2b22c65"

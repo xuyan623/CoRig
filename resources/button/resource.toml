@@ -1,0 +1,10 @@
+name = "按钮"
+category = { id = "controls", name = "通用控件", icon = "☷", order = 1 }
+ui = "ui.button"
+summary = "点击后执行绑定的操作，例如复位或清零。"
+id = "button"
+version = "0.3.0"
+description = "SDK 2 instrument: Button"
+tags = ["control.button", "按钮", "每次点击发布一条布尔 true；复杂操作由下游插件完成"]
+assets = ["instrument.crpl"]
+instrument_sha256 = "75f9917a46ca05d33d32c67d3e371a52bed57de375f3d41afe227910303626fe"

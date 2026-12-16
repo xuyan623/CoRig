@@ -1,0 +1,4 @@
+[catalog]
+name = "按钮"
+summary = "点击后执行绑定的操作，例如复位或清零"
+category = "通用控件"

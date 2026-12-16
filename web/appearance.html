@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>CoRig</title>
+<style>
+*{box-sizing:border-box}
+body{max-width:850px;margin:auto;padding:6vh 5vw;background:var(--background);color:var(--text);font:var(--size) var(--family),"Microsoft YaHei UI",sans-serif}
+main{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:24px}
+header,section{display:flex;align-items:center;gap:12px}
+h1{font-size:24px;margin:0 0 20px}
+p{color:var(--muted);line-height:1.65;font-size:14px}
+select{background:var(--input);color:var(--text);border:1px solid var(--border);font:inherit;border-radius:var(--radius);height:var(--control_height);padding-inline:14px;margin-left:auto}
+select:focus-visible{outline:2px solid var(--accent)}
+svg{display:block;width:100%;margin:24px 0 15px;background:var(--input);border-radius:8px}
+section{flex-wrap:wrap;justify-content:space-between}
+span{font-weight:600}
+</style>
+<h1 data-tr="appearance"></h1>
+<main>
+<header><label for="theme" data-tr="theme"></label><select data-appearance id="theme"></select></header>
+<header style="margin-top:16px"><label for="lang" data-tr="language"></label><select data-language id="lang"></select></header>
+<p data-tr="appearance.note"></p>
+<svg viewBox="0 0 640 182" role="img" data-tr="preview" data-tr-attr="ariaLabel"></svg>
+<section><span style="color:var(--accent)" data-tr="primary"></span><span style="color:var(--success)" data-tr="connected"></span><span style="color:var(--warning)" data-tr="warning"></span><span style="color:var(--danger)" data-tr="error"></span></section>
+</main>
+<script>
+const svg=document.querySelector('svg')
+for(let n=0;n<6;n++){
+  const line=document.createElementNS('http://www.w3.org/2000/svg','polyline')
+  const points=Array.from({length:601},(_,i)=>[20+i,30+n*24+13*Math.sin(i*.028+n*.53)])
+  line.setAttribute('points',points.join(' '))
+  line.setAttribute('fill','none')
+  line.setAttribute('stroke','var(--trace'+(n+1)+')')
+  line.setAttribute('stroke-width','2.4')
+  svg.append(line)
+}
+const bridge=window.chrome.webview
+bridge.addEventListener('message',()=>requestAnimationFrame(()=>requestAnimationFrame(()=>bridge.postMessage('painted'))))
+bridge.postMessage('ready')
+</script>
+</html>

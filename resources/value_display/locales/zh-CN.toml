@@ -1,0 +1,4 @@
+[catalog]
+name = "数值显示"
+summary = "显示数值、文本及可选单位"
+category = "通用控件"

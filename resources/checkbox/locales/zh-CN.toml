@@ -1,0 +1,4 @@
+[catalog]
+name = "开关"
+summary = "切换布尔状态"
+category = "通用控件"

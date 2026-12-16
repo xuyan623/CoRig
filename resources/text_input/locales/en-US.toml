@@ -1,0 +1,4 @@
+[catalog]
+name = "Text input"
+summary = "Edit and submit text."
+category = "Controls"

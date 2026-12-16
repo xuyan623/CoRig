@@ -1,0 +1,4 @@
+[catalog]
+name = "滑块"
+summary = "拖动滑块或精确输入数值"
+category = "通用控件"

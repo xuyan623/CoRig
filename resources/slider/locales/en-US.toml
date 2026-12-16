@@ -1,0 +1,4 @@
+[catalog]
+name = "Slider"
+summary = "Drag or enter an exact value within range."
+category = "Controls"

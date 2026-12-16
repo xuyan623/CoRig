@@ -1,0 +1,4 @@
+[catalog]
+name = "Readout"
+summary = "Display text or numbers with optional units."
+category = "Controls"

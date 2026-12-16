@@ -1,0 +1,10 @@
+name = "数值输入"
+category = { id = "controls", name = "通用控件", icon = "☷", order = 1 }
+ui = "ui.number"
+summary = "精确输入数值，可设置范围、步长和小数位。"
+id = "number"
+version = "0.3.0"
+description = "SDK 2 instrument: Number"
+tags = ["control.number", "数值输入", "可编辑数值，按范围校验后发布数值事件"]
+assets = ["instrument.crpl"]
+instrument_sha256 = "bbf685fba739b62c255de57c07e0c678bbfe714b17221e92a378e5e8866bf901"

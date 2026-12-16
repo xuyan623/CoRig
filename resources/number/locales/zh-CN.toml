@@ -1,0 +1,4 @@
+[catalog]
+name = "数值输入"
+summary = "支持范围、精度和单位的数值输入"
+category = "通用控件"

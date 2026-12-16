@@ -1,0 +1,4 @@
+[catalog]
+name = "Button"
+summary = "Trigger a command such as reset or zero."
+category = "Controls"

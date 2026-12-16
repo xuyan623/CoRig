@@ -1,0 +1,10 @@
+name = "下拉选项"
+category = { id = "controls", name = "通用控件", icon = "☷", order = 1 }
+ui = "ui.select"
+summary = "从预设选项中选择一个值。"
+id = "select_box"
+version = "0.3.0"
+description = "SDK 2 instrument: Select"
+tags = ["control.select", "下拉选项", "用户与 API 共用同一控件操作"]
+assets = ["instrument.crpl"]
+instrument_sha256 = "0d3204e9aef762c4ac1167701080721bd03a3d251db395463451bf774df99245"

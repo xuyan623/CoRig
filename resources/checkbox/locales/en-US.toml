@@ -1,0 +1,4 @@
+[catalog]
+name = "Switch"
+summary = "Toggle a Boolean setting."
+category = "Controls"

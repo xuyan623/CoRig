@@ -1,0 +1,4 @@
+[catalog]
+name = "Dropdown"
+summary = "Choose one item from a list."
+category = "Controls"

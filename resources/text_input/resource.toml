@@ -1,0 +1,10 @@
+name = "文本输入"
+category = { id = "controls", name = "通用控件", icon = "☷", order = 1 }
+ui = "ui.text"
+summary = "输入文本，支持初始值和占位提示。"
+id = "text_input"
+version = "0.3.0"
+description = "SDK 2 instrument: TextInput"
+tags = ["control.text", "文本输入", "用户与 API 共用同一控件操作"]
+assets = ["instrument.crpl"]
+instrument_sha256 = "ee694dd15ae0cff8916ac6f9247065b6f6726bd6e6ffb4245da2f6d024863a2c"

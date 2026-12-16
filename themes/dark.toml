@@ -1,0 +1,31 @@
+id = "dark"
+
+[colors]
+background = "#101923"
+surface = "#182532"
+raised = "#223648"
+input = "#111e2a"
+border = "#314559"
+text = "#e5edf5"
+muted = "#a6bbce"
+accent = "#62dfc3"
+on_accent = "#102a2b"
+success = "#77d9a2"
+warning = "#f5bc66"
+danger = "#ff8795"
+hover = "#29485a"
+trace1 = "#52e1c4"
+trace2 = "#ffbb64"
+trace3 = "#80b0ff"
+trace4 = "#f588ad"
+trace5 = "#bb9ffa"
+trace6 = "#c6e66a"
+
+[metrics]
+radius = 5
+spacing = 8
+control_height = 32
+
+[typography]
+family = "Segoe UI Variable"
+size = 14

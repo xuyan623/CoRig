@@ -1,0 +1,4 @@
+[catalog]
+name = "Numeric input"
+summary = "Enter a value with limits, precision and units."
+category = "Controls"

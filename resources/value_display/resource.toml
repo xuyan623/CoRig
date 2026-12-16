@@ -1,0 +1,10 @@
+name = "数值 / 文本显示"
+category = { id = "controls", name = "通用控件", icon = "☷", order = 1 }
+ui = "ui.value"
+summary = "显示数值或文本，可附加单位。"
+id = "value_display"
+version = "0.3.0"
+description = "SDK 2 instrument: Value"
+tags = ["display.value", "数值 / 文本显示", "显示输入的最新值"]
+assets = ["instrument.crpl"]
+instrument_sha256 = "2ab78eaf1afee1a2cbf7a217cc1d223f572cd534af4052f0250a1f0739c1469f"

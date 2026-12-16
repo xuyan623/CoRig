@@ -1,0 +1,10 @@
+name = "开关值"
+category = { id = "controls", name = "通用控件", icon = "☷", order = 1 }
+ui = "ui.switch"
+summary = "切换启用状态，读写布尔值。"
+id = "checkbox"
+version = "0.3.0"
+description = "SDK 2 instrument: Checkbox"
+tags = ["control.checkbox", "开关值", "用户与 API 共用同一控件操作"]
+assets = ["instrument.crpl"]
+instrument_sha256 = "c3fd75db83b84a8d56fef06884c498e6829e8af6ecffb02f38705d0e9ace2888"
