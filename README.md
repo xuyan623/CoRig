@@ -1,37 +1,74 @@
 # CoRig
 
-使用 Python 和现成资源快速搭建 Windows 上位机。开发工具与应用均要求 Windows x64 和 WebView2。只打开可信工程。
+用 Python 和现成的控件、串口、实时曲线与记录器，快速搭建 Windows 上位机。你可以让 AI 组装应用，也可以自己写几行代码。CoRig 负责布局和状态同步，生成的应用可以独立交给别人使用。
 
-## 获取 CoRig
+[下载 CoRig](https://github.com/xuyan623/CoRig/releases) · [使用指南](docs/USAGE.md) · [示例工程](examples/) · [开发扩展](#开发自己的资源)
 
-从 [GitHub Releases](https://github.com/xuyan623/CoRig/releases/tag/v1.0.0-beta.1) 下载。安装版和便携版任选其一。
+## 不接设备，先看一次回放
 
-| 文件 | 用途 |
-|---|---|
-| CoRig-1.0.0-beta.1-win-x64-Setup.exe | 按用户安装，可选命令行路径和 AI Skill |
-| CoRig-1.0.0-beta.1-win-x64.zip | 完整解压，双击 corig.exe |
-| CoRig-resources-1.0.0-beta.1.zip | 额外的专用资源，按需安装 |
-| SHA256SUMS.txt | 用 Get-FileHash 核对以上三个文件 |
+1. 在 [Beta 1 发布页](https://github.com/xuyan623/CoRig/releases/tag/v1.0.0-beta.1) 下载安装程序或 Windows x64 便携包。便携包需完整解压。两者都需要 WebView2，已自带 Python。
+2. 双击 `corig.exe`，从启动器打开 **SignalDesk**，点击回放图标。示例会读取内置的六通道数据，默认不连接串口。
+3. 试着选择通道、缩放波形、拖动回放位置，再导出一段 CSV。要改成自己的应用，请先[复制可编辑工程](docs/USAGE.md)。
 
-启动器内打开 SignalDesk 示例，点击回放即可查看六通道数据。修改前将示例复制到独立工程目录。
+专用资源包 `CoRig-resources` 按需下载。以上示例随工具包提供。工程和扩展可以用你的账户权限运行代码，请只打开可信来源的文件。
 
-[操作指南](docs/USAGE.md) · [产品要求](REQUIREMENTS.md) · [技术架构](DESIGN.md) · [协作入口](AGENTS.md) · [当前工作](docs/development/CURRENT.md)
+## 让 AI 搭建上位机
 
-## 开发命令
+在启动器中安装 [corig-app](skills/corig-app/SKILL.md)，然后在新的 AI 会话里给出工具包路径、数据格式和验收方式。例如：
 
-在工作区根目录使用 PowerShell 7。构建需要 MSVC 2022、CMake、Python 3.14 与 cbor2，测试还使用 Pillow、pywin32、pySerial 和两对空闲 com0com 虚拟串口。首次准备依赖需要网络或已校验的缓存。原生仪表构建使用 Qt 6.12.0 MSVC x64 与 MSVC 运行库，可用 `-Qt`、`-Crt` 指定路径。发布需要 Qt Installer Framework 4.7.0，环境变量 CORIG_IFW 指向其安装根目录。扩展资源来自仓库内的 extensions。
+> 使用 corig-app 和我指定的 corig.exe，在当前目录创建六通道串口记录器。每帧是 6 个小端 float32，默认波特率 921600。让我选择串口和可见通道，暂停波形时继续记录。先用示例数据回放，不连接硬件。请在后台运行，给我界面截图和可编辑工程。
 
-```powershell
-.\dev.ps1 build
-.\dev.ps1 instruments
-.\dev.ps1 run
-.\dev.ps1 release
-.\dev.ps1 check
+AI 可以用同一个 `corig.exe` 搜索资源、查询接口、操作控件和截取应用内部画面。后台验证无需弹出窗口。
+
+## 用 Python 写一个控制面板
+
+将下面的代码保存为新文件夹里的 `main.py`，用启动器打开。拖动滑块会更新每秒转数，计算在本地完成，不会向设备发送指令。
+
+```python
+from corig import App, ui
+
+app = App("转速换算")
+speed = ui.slider("转速", name="speed", min=0, max=3000, value=1200, unit="rpm")
+rate = ui.value("每秒转数", name="rate", unit="Hz")
+
+@speed.on_change
+def refresh(_):
+    rate.update(f"{speed.value / 60:.2f}")
+
+refresh(None)
+app.show(speed, rate)
+app.run()
 ```
 
-- 修改 tools/web 中的组件后执行 `.\tools\web\build.ps1`，首次需 npm。日常运行使用离线组件。
-- 回归任务有 `test`、`test-serial`、`test-scope`、`test-instruments`、`test-resources`、`test-release` 和 `test-appearance`。命令用法如 `.\dev.ps1 test`。
-- `size` 统计磁盘占用。先停止工作区内的构建、测试和应用再执行 `clean` 清理编译输出与可识别的失效临时目录，`clean-all` 还移除可下载的依赖缓存。二者均保留正式发布件和专项证据。
-- 修改工程请使用独立工作副本。发布替换机制与故障恢复见[交付设计](docs/design/DELIVERY.md)。
-- [上位机开发 Skill](skills/corig-app/SKILL.md) 随工具包发布。用法见[使用指南](docs/USAGE.md#配套上位机-skill)。修改后运行 `python -B tests/app_skill.py dist/CoRig`。用户目录下的旧版独立保留。
-- `python -B tests/curve_ui.py dist/CoRig` 使用 Node 验证频谱，再向可见测试窗口发送鼠标消息。运行期间保持该窗口无遮挡。虚拟串口记录、交付和外观分别见 tests/scope.py、tests/project_delivery.py 和 tests/appearance.py。
+继续尝试 [七种常用控件](examples/controls/main.py)，或查看 [SignalDesk 如何连接串口、解码、绘图和记录](examples/signal_desk/main.py)。
+
+## 把应用交给别人
+
+| 使用场景 | 交付方式 |
+|---|---|
+| 自己每天打开 | 用 `shortcut` 创建指向工程的快捷方式，修改代码后重新打开即可 |
+| 交给同事继续开发 | 用 `bundle --editable` 导出含资源的可编辑副本 |
+| 交给现场人员运行 | 用 `build --portable --zip` 打包，完整解压后双击应用程序。接收方无需安装 CoRig、Python 或 AI 工具 |
+
+[查看打包命令、图标设置和依赖说明](docs/USAGE.md)。便携应用包含源码，交付前请检查工程里的配置和数据。
+
+## 开发自己的资源
+
+先在工具包目录打开 PowerShell，查找已有实现。
+
+```powershell
+.\corig.exe search waveform
+.\corig.exe inspect waveform
+```
+
+一次性换算可以直接写在工程里。多个项目都要使用的协议、仪表或回放功能，适合封装为资源。
+
+1. 在工程的 `resources/` 下建一个资源目录。在 [resource.toml](extensions/csv_replay/resource.toml) 中声明 ID、版本、分类和所需资产，在 [__init__.py](extensions/csv_replay/__init__.py) 中实现公开接口。
+2. 参考 [CSV 回放示例](extensions/csv_replay/examples/main.py) 接入应用。先在本工程验证，再通过 `corig install 资源目录` 安装到当前用户的资源库。
+3. 用 `corig search` 和 `corig inspect` 检查安装结果。资源和分类由清单自动发现，无需在 CoRig 源码中登记。
+
+[资源约定](docs/design/RESOURCES.md) · [仪表及功能对照](docs/INSTRUMENTS.md) · [界面与主题](docs/design/UI.md)
+
+## 参与 CoRig 开发
+
+[构建与测试](docs/development/BUILD.md) · [技术架构](docs/DESIGN.md) · [许可证](LICENSE) · [第三方声明](licenses/THIRD_PARTY_NOTICES.md)

@@ -1,6 +1,6 @@
 # CoRig 技术架构
 
-[产品要求](REQUIREMENTS.md) · [界面](docs/design/UI.md) · [资源](docs/design/RESOURCES.md) · [工程与交付](docs/design/DELIVERY.md) · [仪表对照](docs/INSTRUMENTS.md)
+[产品要求](REQUIREMENTS.md) · [界面](design/UI.md) · [资源](design/RESOURCES.md) · [工程与交付](design/DELIVERY.md) · [仪表对照](INSTRUMENTS.md)
 
 ## 入口与生命周期
 
@@ -25,15 +25,15 @@ Windows 入口转发命令行、管道、退出码和启动模式。无参数时
 
 | 位置 | 责任 |
 |---|---|
-| [host](host/) | C++ 系统集成、WebView2、子进程、仪表桥接 |
-| [sdk](sdk/) | Python API、CLI、运行时、资源发现、打包 |
-| [builtin](builtin/) | 启动器、资源库和外观设置，随开发工具分发 |
-| [resources](resources/) | 独立实现、元信息、专用视图和必要调用片段 |
-| [web](web/)、[themes](themes/)、[locales](locales/) | 浏览器公共组件、图形与样式、平台译文 |
-| [examples](examples/) | 最小控件和可交付的 SignalDesk，后者自带工程级 CSV 回放资源 |
-| [skills](skills/) | 面向上位机作者的操作指引，与开发工具和公开接口一同验证 |
-| [tests](tests/) | 跨模块回归，重复的测试场景共用数据源，测试脚本不放入工具包 |
-| [tools](tools/) | 依赖准备、离线组件构建、发布、检查和缓存管理 |
+| [host](../host/) | C++ 系统集成、WebView2、子进程、仪表桥接 |
+| [sdk](../sdk/) | Python API、CLI、运行时、资源发现、打包 |
+| [builtin](../builtin/) | 启动器、资源库和外观设置，随开发工具分发 |
+| [resources](../resources/) | 独立实现、元信息、专用视图和必要调用片段 |
+| [web](../web/)、[themes](../themes/)、[locales](../locales/) | 浏览器公共组件、图形与样式、平台译文 |
+| [examples](../examples/) | 最小控件和可交付的 SignalDesk，后者自带工程级 CSV 回放资源 |
+| [skills](../skills/) | 面向上位机作者的操作指引，与开发工具和公开接口一同验证 |
+| [tests](../tests/) | 跨模块回归，重复的测试场景共用数据源，测试脚本不放入工具包 |
+| [tools](../tools/) | 依赖准备、离线组件构建、发布、检查和缓存管理 |
 
 工程元信息、内部配置和资源清单使用 TOML。Python 定义实例、数据关系、视图和行为，配置文件不重复定义执行图。当前便携环境使用固定版本的嵌入式 CPython、cbor2 和 pySerial。WebView2 由系统提供，原生仪表按需携带运行库。Windows 安装版与便携版使用同一工具包。通用 Python 依赖求解和热重载尚未实现。
 

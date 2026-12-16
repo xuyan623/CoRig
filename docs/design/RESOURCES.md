@@ -1,6 +1,6 @@
 # 资源发现、组合与扩展
 
-[设计共识](../../DESIGN.md) · [现有资源用法](../USAGE.md) · [原版仪表对照](../INSTRUMENTS.md)
+[设计共识](../DESIGN.md) · [现有资源用法](../USAGE.md) · [原版仪表对照](../INSTRUMENTS.md)
 
 ## 现行约定
 

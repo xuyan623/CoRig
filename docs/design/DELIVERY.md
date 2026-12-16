@@ -1,6 +1,6 @@
 # 工程、启动与交付
 
-[设计共识](../../DESIGN.md) · [当前工具包与示例](../../README.md) · [资源设计](RESOURCES.md)
+[设计共识](../DESIGN.md) · [当前工具包与示例](../../README.md) · [资源设计](RESOURCES.md)
 
 ## 现在可以做什么
 
