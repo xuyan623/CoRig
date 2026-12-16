@@ -14,7 +14,7 @@ def tr(key: str, *, owner: str = "", **params) -> str:
 
 
 def choose_file(extension="csv", *, save=False):
-    """Open a desktop picker for CSV or chart export. Cancellation returns an empty path."""
+    """Open a desktop picker for an extension or directory. Cancellation returns an empty path."""
     from view_settings import pick
     return pick(extension, save)
 
@@ -35,6 +35,8 @@ def action(fn: Callable) -> Callable:
 class App:
     def __init__(self, title: str, *, theme: str = "", accent: str = ""):
         self.theme, self.accent = theme, accent
+        self.notifications = []
+        self.scenarios = {}
         self.title = title
         self.heading: str | None = None
         self.value: Callable[[], object] = lambda: ""
@@ -80,6 +82,27 @@ class App:
             if self.devices.get(name) is not resource:
                 self.add(name, resource)
 
+    def notify(self, message, *, level="info"):
+        """Keep short notices away from controls; diagnostics remain available through CLI."""
+        import time
+        if level not in ("info","warning","error"):
+            raise ValueError("Unknown notice level")
+        self.notifications.insert(0,dict(message=str(message),level=level,time=time.time()))
+        del self.notifications[80:]
+
+    def warning(self, message):
+        self.notify(message,level="warning")
+
+    def error(self, message):
+        self.notify(message,level="error")
+
+    def scenario(self, name):
+        """Register explicit, offline-only setup for preview or replay."""
+        def register(fn):
+            self.scenarios[name] = fn
+            return fn
+        return register
+
     def describe(self) -> dict:
         return {name: {"signature": str(signature(fn)), "description": getdoc(fn) or ""}
                 for name, fn in self.actions.items()}
@@ -88,6 +111,8 @@ class App:
         """Bind CLI and Web inputs against the real method before performing I/O."""
         if name not in self.actions:
             raise ValueError("Unknown action: " + name)
+        if hasattr(self.view,"authorize"):
+            self.view.authorize(name)
         fn = self.actions[name]
         spec = signature(fn)
         args = spec.bind(**params)

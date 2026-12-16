@@ -3,7 +3,8 @@ from collections.abc import Callable
 from math import isfinite
 from pathlib import Path
 import re
-from urllib.parse import urlencode
+import json
+from urllib.parse import urlencode, parse_qsl
 
 from corig import action
 
@@ -12,6 +13,10 @@ class Control:
     """The label is visual. Pass a stable name for scripting or non-ASCII labels."""
 
     def __init__(self, label: str, *, name: str = "", unit: str = "", value="", **style):
+        self.enabled = style.pop("enabled", True)
+        self.visible = style.pop("visible", True)
+        self.readonly = style.pop("readonly", False)
+        self.disabled_reason = style.pop("disabled_reason", "")
         self.style = _style(style)
         self.label = label
         self.name = name or re.sub("[^a-z0-9_]+", "_", label.lower()).strip("_")
@@ -23,8 +28,20 @@ class Control:
         """Reuse this control with independent presentation options."""
         return View(self, type(self).__name__, name=self.name, **{**self.style, **_style(style)})
 
+    def flags(self):
+        """Resolve policy at dispatch as well as paint time, including scripted edits."""
+        def resolve(v):
+            return v() if callable(v) else v
+        return dict(enabled=bool(resolve(self.enabled)), visible=bool(resolve(self.visible)),
+                    readonly=bool(resolve(self.readonly)), reason=str(resolve(self.disabled_reason)))
+
+    def authorize(self):
+        flags = self.flags()
+        if not flags["enabled"] or flags["readonly"]:
+            raise ValueError(flags["reason"] or "Action unavailable in current state")
+
     def state(self) -> dict:
-        return dict(value=self.value, label=self.label, unit=self.unit, type=type(self).__name__)
+        return dict(value=self.value, label=self.label, unit=self.unit, type=type(self).__name__, **self.flags())
 
     def close(self) -> None:
         self._handlers.clear()
@@ -33,9 +50,8 @@ class Control:
 class button(Control):
     def __init__(self, label: str = "", *, name: str = "", icon: str = "",
                  tooltip: str = "", enabled=None, **style):
-        self.enabled = enabled if callable(enabled) else None
-        if enabled is not None and self.enabled is None:
-            style['enabled'] = bool(enabled)
+        if enabled is not None:
+            style["enabled"] = enabled
         if not label and not (icon and tooltip):
             raise ValueError("Supply a label or an icon and an accessible tooltip")
         super().__init__(label, name=name or (icon if not label else ""), value=0, **style)
@@ -48,8 +64,7 @@ class button(Control):
     @action
     def click(self) -> None:
         """Publish one click even for consecutive identical presses."""
-        if self.enabled is not None and not self.enabled():
-            raise ValueError("Action unavailable in current state")
+        self.authorize()
         self.value += 1
         for fn in self._handlers:
             fn()
@@ -73,11 +88,16 @@ class text(Control):
     @action
     def set_value(self, value: str) -> None:
         """Validate a new input before publishing the change."""
+        self.authorize()
         updated = self.parse(value)
         if self.value != updated:
-            self.value = updated
-            for fn in self._handlers:
-                fn(updated)
+            previous, self.value = self.value, updated
+            try:
+                for fn in self._handlers:
+                    fn(updated)
+            except Exception:
+                self.value = previous
+                raise
 
     def parse(self, raw):
         return str(raw)
@@ -176,8 +196,10 @@ def instrument(*, workspace, toolbar=(), status=(), **style):
     return Layout("desk", [part for part in (top, workspace, bottom) if part], **_style(style))
 
 
-def toolbar(*items, **style):
-    """Lay out related actions in one wrapping row."""
+def toolbar(*items, secondary=(), **style):
+    """Keep primary actions available. Secondary actions fold into a menu on small surfaces."""
+    if secondary:
+        items = (*items,Layout("adaptive",secondary))
     return Layout("toolbar", items, **_style(style))
 
 
@@ -264,6 +286,8 @@ class Form:
         self.bindings = bindings or {}
         self.windows = {}
         self.records = {}
+        self.conditions = {}
+        self.gates = {}
         self.native = {}
         self.streams = {}
         dashboard = []
@@ -288,7 +312,13 @@ class Form:
             if isinstance(item, Layout):
                 if item.kind == "window":
                     raise ValueError("Use window at the top level")
-                records.append((urlencode(dict(parent=parent, kind=item.kind, **item.options), doseq=True), "", None))
+                static = dict(parent=parent, kind=item.kind)
+                for key, prop in item.options.items():
+                    if callable(prop) and key in ("enabled","visible"):
+                        self.conditions.setdefault((window_name,index),{})[key] = prop
+                    else:
+                        static[key] = prop
+                records.append((urlencode(static, doseq=True), "", None))
                 for child in item.children:
                     visit(child, index)
                 return
@@ -307,6 +337,18 @@ class Form:
                 raise ValueError("Conflicting device: "+name)
             self.devices[name] = widget
             spec = dict(parent=parent, kind=item.kind, name=name, **item.options)
+            # Shared views are eligible if any of their placements is enabled.
+            gate = []
+            ancestor = parent
+            while ancestor>=0:
+                parent_spec = dict(parse_qsl(records[ancestor][0]))
+                rule = self.conditions.get((window_name,ancestor),{}).get("enabled")
+                gate.append(rule if rule else parent_spec.get("enabled")!="False")
+                ancestor = int(parent_spec["parent"])
+            if isinstance(widget,Control) and item.kind not in ("readout","indicator","table","log","level","events","progress"):
+                self.gates.setdefault(name,[]).append(gate)
+            if item.kind=="command":
+                self.gates.setdefault(name+"."+item.options["method"],[]).append(gate)
             if isinstance(widget, Control):
                 spec.update(label=widget.label, unit=widget.unit)
                 for k in ("min","max","step","decimals","placeholder","choices","captions"):
@@ -330,26 +372,270 @@ class Form:
         for item in items:
             visit(item, -1)
 
+    def authorize(self,name):
+        """Apply group locks to both automation and pointer dispatch."""
+        gates = self.gates.get(name) or self.gates.get(name.partition(".")[0])
+        if gates and not any(all(test() if callable(test) else test for test in group) for group in gates):
+            raise ValueError("Group disabled")
+
     def apply_theme(self, colors: dict):
         for station in self.native:
             self.native[station]._request("palette", **colors)
 
     def fields(self, snapshot: dict, window_name="dashboard") -> list[str]:
         fields = []
-        for spec, name, item in self.records[window_name]:
+        for index,(spec, name, item) in enumerate(self.records[window_name]):
             state = snapshot.get(name, {})
             value = state.get("value", "")
-            if item and item.kind in ("readout", "indicator"):
+            if item and item.kind in ("readout", "indicator","table","log","events","progress","level"):
                 value = state
                 for key in item.options["field"].split("."):
                     value = value[key]
             elif item and item.kind in ("serial","timeline"):
                 value = urlencode(state, doseq=True)
             elif item and item.kind == "waveform":
-                value = urlencode(dict(channels=item.device.channels, paused=state["paused"], window=state["window"],
+                value = urlencode(dict(stale=state.get("stale",False),channels=item.device.channels, paused=state["paused"], window=state["window"],
                                        request=state.get("export_request",""),
                                        format=item.device.export_path.rpartition(".")[2].lower()))
-            if item and isinstance(item.device, button) and item.device.enabled is not None and not item.device.enabled():
-                value = "disabled"
+            if item and item.kind=="parameter_state":
+                value = json.dumps(state,ensure_ascii=False)
+            if item and item.kind in ("log","events"):
+                value = value[-item.options["limit"]:]
+            if item and item.kind in ("table","log","events"):
+                value = json.dumps(value, ensure_ascii=False, allow_nan=False)
+            if item and isinstance(item.device, Control):
+                spec += "&"+urlencode({k:state[k] for k in ("enabled","visible","readonly","reason") if k in state})
+                if item.kind=="button" and not state.get("enabled",True):
+                    value = "disabled"
+            if (window_name,index) in self.conditions:
+                spec += "&"+urlencode({k:bool(fn()) for k,fn in self.conditions[window_name,index].items()})
             fields.extend([spec, str(value), state.get("action_error","")])
         return fields
+
+# Semantic layouts compile to the same placement tree as manually arranged controls.
+def metrics(*items, **style):
+    return Layout("metrics",items,**_style(style))
+
+
+def statusbar(*items, **style):
+    return Layout("strip",items,**_style(style))
+
+
+def drawer(title,*items,**style):
+    return Layout("drawer",items,title=title,**_style(style))
+
+
+def connection(device,*actions,**style):
+    """A serial connection view or an explicit collection of application-owned controls."""
+    if not actions and hasattr(device,"view") and not isinstance(device,Control):
+        return device.view(**style)
+    return toolbar(device,*actions,**style)
+
+
+def actions(*items,**style):
+    return Layout("actions",items,**_style(style))
+
+
+def _area(content):
+    if isinstance(content,dict):
+        return tabs(content)
+    if isinstance(content,(list,tuple)):
+        return column(*content)
+    return content
+
+
+def workbench(*,workspace,sidebar=None,metrics=(),toolbar=(),status=(),density="standard",
+              sidebar_width=340,**style):
+    """Keep the action and status bands in view while each pane scrolls independently."""
+    if density not in ("compact","standard","comfortable"):
+        raise ValueError("Unknown density")
+    parts = []
+    if toolbar:
+        parts.append(Layout("tools",toolbar))
+    if metrics:
+        parts.append(Layout("metrics",metrics))
+    if sidebar:
+        parts.append(Layout("panes",[_area(sidebar),_area(workspace)],sidebar_width=int(sidebar_width)))
+    else:
+        parts.append(Layout("primary",[_area(workspace)]))
+    if status:
+        parts.append(statusbar(*status))
+    return Layout("bench",parts,density=density,**_style(style))
+
+
+def monitor(*,workspace,metrics=(),**options):
+    """Allocate a full-width display beneath the live measurements."""
+    return workbench(workspace=workspace,metrics=metrics,**options)
+
+
+def experiment(*,workspace,steps,**options):
+    """Place experiment stages beside persistent feedback."""
+    return workbench(workspace=workspace,sidebar=steps,sidebar_width=380,**options)
+
+
+def analysis(*,workspace,filters=(),**options):
+    """Keep filtering tools above vertically adjustable results."""
+    return workbench(workspace=workspace,toolbar=filters,**options)
+
+
+def table(device,field,columns,*,name="",**style):
+    """Columns map stable row keys to display captions."""
+    return View(device,"table",name=name,field=field,keys=list(columns),headers=list(columns.values()),**_style(style))
+
+
+def log(device,field,*,limit=300,name="",**style):
+    return View(device,"log",name=name,field=field,limit=max(1,int(limit)),**_style(style))
+
+
+def events(device,field,*,limit=80,name="",**style):
+    return View(device,"events",name=name,field=field,limit=max(1,int(limit)),**_style(style))
+
+
+def progress(device,field,label,*,maximum=100,name="",**style):
+    return View(device,"progress",name=name,field=field,label=label,maximum=maximum,**_style(style))
+
+
+def level(device,field,label,*,maximum=1,name="",**style):
+    return View(device,"level",name=name,field=field,label=label,maximum=maximum,**_style(style))
+
+
+def file(label,*,name,extension="csv",save=False,**style):
+    """Bind a native file dialog to an editable path."""
+    from corig import choose_file
+    path = text(label,name=name,**style)
+    browse = button("…",name=name+"_browse")
+    @browse.on_click
+    def pick():
+        selected = choose_file(extension,save=save)
+        if selected:
+            path.set_value(str(selected))
+    return row(path,browse,widths=["1fr",48])
+
+
+class Parameters:
+    """One named draft. A successful callback is not a device acknowledgment."""
+    def __init__(self,*fields,apply,read=None):
+        self.fields = {c.name:c for c in fields}
+        if not fields or len(fields)!=len(self.fields) or not all(self.fields):
+            raise ValueError("Give each parameter a unique name")
+        self.submit, self.read = apply,read
+        self.confirmed = self.pending = None
+        self.initial = self.values()
+        self.error = ""
+
+    def values(self):
+        return {k:f.value for k,f in self.fields.items()}
+
+    def validate(self,values):
+        """Parse the whole set before changing a single editor."""
+        if not isinstance(values,dict) or values.keys()!=self.fields.keys():
+            raise ValueError("Parameter names differ")
+        return {k:f.parse(values[k]) for k,f in self.fields.items()}
+
+    def confirm(self,values):
+        """Only device evidence advances the confirmed values."""
+        self.confirmed = self.validate(values)
+        self.pending = None
+        self.error = ""
+
+    def reject(self,reason):
+        self.pending = None
+        self.error = str(reason)
+
+    def restore(self,values):
+        if self.pending is not None:
+            raise ValueError("Awaiting device acknowledgment")
+        parsed = self.validate(values)
+        for f in self.fields.values():
+            f.authorize()
+        for k,v in parsed.items():
+            self.fields[k].value = v
+        self.error = ""
+
+    @action
+    def reset(self):
+        self.restore(self.confirmed or self.initial)
+
+    @action
+    def refresh(self):
+        if not self.read:
+            raise ValueError("No read callback")
+        self.confirm(self.read())
+        self.restore(self.confirmed)
+
+    @action
+    def apply(self):
+        if self.pending is not None:
+            raise ValueError("Awaiting device acknowledgment")
+        for f in self.fields.values():
+            f.authorize()
+        self.error = ""
+        self.pending = self.validate(self.values())
+        try:
+            reply = self.submit(self.pending.copy())
+            if reply is not None:
+                self.confirm(reply)
+        except Exception as exc:
+            self.reject(exc)
+            raise
+
+    @action
+    def load(self,path=""):
+        from corig import choose_file
+        path = path or choose_file("json")
+        if path:
+            self.restore(json.loads(Path(path).read_text("utf8")))
+
+    @action
+    def export(self,path=""):
+        from corig import choose_file
+        path = path or choose_file("json",save=True)
+        if not path:
+            return
+        with Path(path).open("x",encoding="utf8") as stream:
+            json.dump(self.values(),stream,ensure_ascii=False,indent=2)
+
+    def state(self):
+        draft = self.values()
+        dirty = [k for k,v in draft.items() if v!=(self.confirmed or self.initial)[k]]
+        phase = ("rejected" if self.error else "pending" if self.pending is not None else
+                 "modified" if dirty else "confirmed" if self.confirmed else "unknown")
+        return dict(draft=draft,confirmed=self.confirmed,pending=self.pending,dirty=dirty,
+                    phase=phase,error=self.error)
+
+    def close(self):
+        self.pending = None
+
+
+def parameters(*fields,apply=None,read=None,name="parameters",title="",**style):
+    """Accept individual editors or a Parameters instance for asynchronous confirmation."""
+    bank = fields[0] if len(fields)==1 and isinstance(fields[0],Parameters) else None
+    if bank is None and apply is None:
+        return group(title,*fields,**style)
+    if bank is None:
+        bank = Parameters(*fields,apply=apply,read=read)
+    buttons = [command(bank,k,"@tr:param_"+k,name=name) for k in
+               (("refresh",) if bank.read else ())+("reset","apply")]
+    io = menu(*(command(bank,k,"@tr:param_"+k,name=name) for k in ("load","export")))
+    return group(title,*bank.fields.values(),actions(*buttons,io),
+                 View(bank,"parameter_state",name=name),**style)
+
+
+def scope(wave, *, units=(), group_by="unit", legend="auto", **style):
+    """Stack independent Y scales on one clock. Every pane shares the original sample buffer."""
+    if legend not in ("auto","right","hidden","floating") or group_by not in ("unit","channel","all"):
+        raise ValueError("Unknown grouping or legend mode")
+    units = list(units) or [wave.unit]*wave.channels
+    if len(units)!=wave.channels:
+        raise ValueError("Supply one unit per channel")
+    groups = {}
+    for i,unit in enumerate(units):
+        key = i if group_by=="channel" else unit if group_by=="unit" else "all"
+        groups.setdefault(key,[]).append(i)
+    panes = []
+    for indices in groups.values():
+        view = wave.view(**style)
+        view.options.update(series=indices,legend=legend,
+                            unit=units[indices[0]] if len(set(units[i] for i in indices))==1 else "")
+        panes.append(view)
+    return Layout("lanes",panes)

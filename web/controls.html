@@ -230,11 +230,68 @@ body:has(main>.desk:only-child){padding:0;max-width:none}
 .statistics .channels{width:100%!important;max-width:none;display:flex;flex-wrap:wrap;gap:10px}
 .statistics .channel{min-width:122px}
 @media(max-width:620px){.tools .serial .stats{font-size:12px}.tools .serialbar{gap:3px}.channel{gap:4px}.channels{max-width:40%}}
+
+/* Semantic panes retain their own scroll boundaries and use logical pixels. */
+.suppressed{display:none!important}
+.locked{opacity:.65}
+body:has(main>.bench:only-child){padding:0;max-width:none}
+.layout.bench{display:flex;height:100dvh;flex-direction:column;gap:6px;padding:8px;font-size:14px}
+.bench[data-density=compact]{--control_height:27px;--spacing:5px;font-size:13px}
+.bench[data-density=comfortable]{--control_height:38px;--spacing:12px;font-size:15px}
+.bench>.tools,.bench>.strip{border-radius:var(--radius)}
+.bench .row{min-height:0;padding:5px 0;gap:6px;align-items:center}
+.bench .row:not(.button){grid-template-columns:minmax(60px,1fr) minmax(132px,1.3fr)}
+.bench :is(.tools,.strip) .row{display:flex;border:none;padding:0}
+.bench .strip{flex-wrap:wrap}
+.bench .group{padding:10px 14px}
+.bench .group h2{font-size:14px;margin:0 0 6px}
+.layout.metrics{background:var(--surface);grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));padding:8px;gap:4px}
+.layout.metrics .row{display:block;min-height:0;padding:2px 12px;border:0}
+.metrics label{color:var(--muted);font-size:13px}
+.metrics output{font:600 22px Consolas;font-variant-numeric:tabular-nums}
+.layout.panes,.layout.primary{flex:1;min-height:0;grid-template-rows:minmax(0,1fr)}
+.layout.panes{grid-template-columns:clamp(285px,var(--sidebar),42%) minmax(0,1fr)}
+:is(.panes,.primary)>*{min-height:0;overflow:auto;align-content:start}
+:is(.panes,.primary)>.tabs{display:flex;flex-direction:column;align-content:stretch}
+.bench .tabbar{overflow:auto;flex:none}
+.bench .tabbar button{white-space:nowrap;padding:0 10px}
+.bench .tabs>:not(.tabbar){min-height:0;overflow:auto}
+.bench :is(.panes,.primary,.tabs)>.scope{height:100%;min-height:210px;flex:1}
+.bench .bar{flex-wrap:wrap}
+.actions{grid-template-columns:repeat(auto-fit,minmax(min(112px,100%),1fr))}
+.actions .row.button .editor,.actions button{width:100%}
+.actions .row+.row{border:none}
+.drawer summary{cursor:pointer;color:var(--accent);padding:8px}
+#notice{position:fixed;z-index:1000;bottom:46px;right:16px;max-width:min(450px,80vw);max-height:30vh;overflow:auto;white-space:normal;text-align:left;height:auto;padding:10px 16px;background:var(--raised);border-left:4px solid var(--accent);box-shadow:0 4px 18px #0003}
+#notice.warning{border-left-color:var(--warning)}
+#notice.error{border-left-color:var(--danger)}
+.row:has(.editor)>.error{display:none}
+.row:has(>.error:not(:empty)) .editor input{border-color:var(--danger)}
+.data{min-width:0;overflow:auto;padding:8px;background:var(--surface)}
+.data-list{font:13px Consolas;white-space:pre-wrap;overflow:auto;height:calc(100% - 38px);max-height:55vh}
+.data table{width:100%;border-collapse:collapse}
+.data th{position:sticky;top:0;background:var(--raised);cursor:pointer}
+.data td,.data th{padding:7px;text-align:right;border-bottom:1px solid var(--border)}
+.data tr:hover{background:var(--hover)}
+.data :is(th,td):first-child{text-align:left}
+.filters,.data.level,.data.progress{display:flex;align-items:center;gap:8px}
+.filters input,progress{flex:1;min-width:0;accent-color:var(--accent)}
+@media(max-width:760px){
+ .layout.panes{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) minmax(0,1.2fr)}
+ .layout.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .metrics output{font-size:17px}
+}
+.bench .strip #settings{position:static;margin-left:auto}
+.layout.lanes{min-height:0;grid-auto-rows:minmax(168px,1fr);overflow:auto;align-content:stretch}
+.lanes .scope{height:100%;min-height:0}
+.scope .plot-body{position:relative}
+.scope .channels.float{position:absolute;right:5px;top:5px;max-height:75%;z-index:2;background:var(--surface);border:1px solid var(--border)}
+.channels input[type=search]{width:100%;font-size:12px}
 </style>
 <aside id="settings"><button></button><div popover class="rig-menu plot-menu">
 <label><span data-tr="theme"></span><select data-appearance></select></label>
 <label><span data-tr="language"></span><select data-language></select></label></div></aside>
-<main></main>
+<main></main><button hidden id="notice" role="alert"></button>
 <script>
 const bridge=window.chrome.webview, nodes=[], updates=[]
 function add(parent,tag,cls='',text=''){
@@ -285,8 +342,33 @@ function style(el,s){
   }
 }
 function layout(parent,s,params){
-  const el=add(parent,s.kind==='group'?'section':'div','layout '+s.kind)
+  const el=add(parent,s.kind==='drawer'?'details':s.kind==='group'?'section':'div','layout '+s.kind)
+  if(s.kind==='drawer')add(el,'summary','',s.title)
+  if(s.density)el.dataset.density=s.density
+  if(s.sidebar_width)el.style.setProperty('--sidebar',px(s.sidebar_width))
   let content=el
+  if(s.kind==='adaptive'){
+    const trigger=rigUI.action(add(el,'button'),'ellipsis','@tr:more')
+    const body=add(el,'div','toolbar')
+    content=body
+    const compact=()=>{
+      const narrow=innerWidth<1100
+      if(body.matches(':popover-open'))body.hidePopover()
+      trigger.hidden=!narrow
+      body.className=narrow?'rig-menu':'toolbar'
+      body.popover=narrow?'auto':null
+      trigger.popoverTargetElement=narrow?body:null
+    }
+    window.addEventListener('resize',compact)
+    compact()
+    body.ontoggle=()=>{
+      if(body.matches(':popover-open')){
+        const r=trigger.getBoundingClientRect()
+        body.style.left=Math.max(4,Math.min(r.left,innerWidth-body.offsetWidth-6))+'px'
+        body.style.top=r.bottom+4+'px'
+      }
+    }
+  }
   if(s.kind==='menu'){
     const trigger=rigUI.action(add(el,'button'),s.icon,s.tooltip)
     content=add(el,'div','rig-menu')
@@ -415,12 +497,20 @@ function serial(parent,s){
 function waveform(parent,s,params,index){
   const el=add(parent,'div','waveform')
   const bar=add(el,'div','bar')
+  s.series=params.getAll('series').map(Number)
   s.names=params.getAll('names')
   s.palette=params.getAll('colors')
   const update=rigPlot(el,bar,s,(method,args)=>send(s.name+'.'+method,args),index)
   const error=add(el,'div','error')
   if(s.view==='statistics')el.classList.add('statistics')
-  return [el,(value,message)=>{update(new URLSearchParams(value));error.textContent=rigUI.resolve(message)}]
+  const stale=add(bar,'span','','@tr:stale_samples')
+  stale.style.color='var(--warning)'
+  return [el,(value,message)=>{
+    const data=new URLSearchParams(value)
+    stale.hidden=data.get('stale')!=='True'
+    update(data)
+    error.textContent=rigUI.resolve(message)
+  }]
 }
 
 // Bind an optional playback strip to a resource with seek and speed actions.
@@ -469,12 +559,12 @@ function inputView(section,s,params,id){
   const input=add(editor,({select:'select',button:'button',value:'output'})[kind]||'input')
   input.id='input-'+id
   if(unit)add(editor,'span','unit',unit)
-  const send=value=>bridge.postMessage('action '+name+'.set_value?'+new URLSearchParams({value}))
+  const send=value=>postEdit(name+'.set_value',{value:String(value)})
   let range
   if(kind==='button'){
     if(s.icon)rigUI.action(input,s.icon,s.tooltip||label,label)
     else rigUI.bind(input,label)
-    input.onclick=()=>bridge.postMessage('action '+name+'.'+(s.method||'click'))
+    input.onclick=()=>postEdit(name+'.'+(s.method||'click'))
   }else if(kind==='switch'){
     input.type='checkbox'
     input.setAttribute('role','switch')
@@ -520,6 +610,178 @@ function inputView(section,s,params,id){
     }
   }]
 }
+// One command path for scripted and pointer edits. Python still authorizes every mutation.
+let scripted=null, noticeTime=0
+function postEdit(name,args={}){
+  if(scripted)scripted.dispatch=[name,args]
+  else send(name,args)
+}
+function policy(node,s){
+  if(s.visible!=null)node.classList.toggle('suppressed',s.visible==='False')
+  if(s.enabled!=null||s.readonly!=null){
+    const locked=s.enabled==='False'||s.readonly==='True'
+    if(s.name)node.toggleAttribute('data-locked',locked)
+    else node.inert=locked
+    if(s.name)node.querySelectorAll('input,select,button').forEach(e=>e.disabled=locked)
+    node.title=locked?rigUI.resolve(s.reason||''):''
+    if(s.name&&locked)node.querySelectorAll('[data-editing]').forEach(input=>delete input.dataset.editing)
+    node.classList.toggle('locked',locked)
+  }
+  if(s.notice){
+    const n=JSON.parse(s.notice)
+    if(n.time!==noticeTime){
+      noticeTime=n.time
+      const toast=document.querySelector('#notice')
+      toast.textContent=rigUI.resolve(n.message)
+      toast.className=n.level
+      toast.hidden=!n.message
+      toast.onclick=()=>toast.hidden=true
+      if(n.level!=='error')setTimeout(()=>{if(n.time===noticeTime)toast.hidden=true},4200)
+    }
+  }
+}
+function dataView(parent,s,params){
+  const box=add(parent,'div','data '+s.kind)
+  if(s.kind==='level'||s.kind==='progress'){
+    add(box,'label','',s.label)
+    const meter=add(box,'progress')
+    meter.max=Number(s.maximum)
+    const out=add(box,'output')
+    return [box,value=>{
+      if(Number.isFinite(+value))meter.value=+value
+      else meter.removeAttribute('value')
+      out.textContent=Number.isFinite(+value)?value:'—'
+    }]
+  }
+  if(s.kind==='parameter_state')return [box,value=>{
+    const v=JSON.parse(value)
+    box.textContent=rigUI.t('param_'+v.phase)+'  '+v.dirty.join(', ')+' '+(v.error||'')
+    box.title=JSON.stringify(v.confirmed)
+  }]
+  const bar=add(box,'div','filters'), search=add(bar,'input')
+  search.type='search'
+  search.placeholder=rigUI.t('filter_rows')
+  const list=add(box,'div','data-list')
+  let raw='',rows=[],selected=[],order='',direction=1
+  const keys=params.getAll('keys')
+  function draw(){
+    const query=search.value.toLowerCase()
+    selected=rows.filter(row=>JSON.stringify(row).toLowerCase().includes(query))
+    if(order)selected.sort((a,b)=>direction*String(a[order]).localeCompare(String(b[order]),undefined,{numeric:true}))
+    const top=list.scrollTop,follow=top+list.clientHeight>=list.scrollHeight-4
+    list.replaceChildren()
+    if(!keys.length){
+      list.textContent=selected.map(r=>typeof r==='string'?r:JSON.stringify(r)).join('\n')
+    }else{
+      const grid=add(list,'table'),header=add(grid,'tr')
+      params.getAll('headers').forEach((label,i)=>{
+        add(header,'th','',label).onclick=()=>{direction=order===keys[i]?-direction:1;order=keys[i];draw()}
+      })
+      for(const row of selected){
+        const tr=add(grid,'tr')
+        for(const k of keys)add(tr,'td').textContent=row[k]??'—'
+      }
+    }
+    list.scrollTop=follow&&s.kind==='log'?list.scrollHeight:top
+  }
+  search.oninput=draw
+  add(bar,'button','','@tr:copy_rows').onclick=()=>navigator.clipboard.writeText(list.innerText)
+  add(bar,'button','','@tr:export_rows').onclick=()=>{
+    const csv=keys.length?[keys,...selected.map(r=>keys.map(k=>r[k]))]:selected.map(r=>[JSON.stringify(r)])
+    const data=csv.map(r=>r.map(x=>'"'+String(x??'').replace(/"/g,'""')+'"').join(',')).join('\r\n')
+    send('_export',{extension:'csv',data})
+  }
+  return [box,value=>{if(raw!==value){raw=value;rows=JSON.parse(value);draw()}}]
+}
+
+// Read rendered geometry after layout. Never change tabs during inspection.
+function model(){
+  const issues=[],controls=[],tabs=[]
+  const shown=e=>!!e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden'
+  const rect=e=>{const r=e.getBoundingClientRect();return [r.x,r.y,r.width,r.height].map(Math.round)}
+  const issue=(code,id,at)=>issues.push({code,id,at})
+  nodes.forEach((node,i)=>{
+    const id=node.dataset.name||String(i)
+    if(!shown(node))return
+    if(node.classList.contains('tabs')){
+      Array.from(node.firstChild.children).forEach((b,k)=>tabs.push({id:i+'.'+k,label:b.innerText,active:b.ariaSelected==='true'}))
+    }
+    if(!node.dataset.name)return
+    const input=node.querySelector('.editor :is(button,select,input,output)')||node
+    const [x,y,w,h]=rect(input)
+    if(!w||!h)return
+    const covered=!input.contains(document.elementFromPoint(x+w/2,y+h/2))
+    const locked=!!input.closest('[inert]')||!!input.disabled
+    controls.push({id,kind:node.dataset.kind,rect:[x,y,w,h],locked,covered,reason:node.title,
+                   value:input.type==='checkbox'?input.checked:input.value})
+    if(node.classList.contains('button')&&(x<0||x+w>innerWidth+1||y+h>innerHeight+1||y<0))
+      issue('action_offscreen',id,rect(input))
+    if(covered&&!locked&&input!==node)issue('obscured',id,rect(input))
+    if(input.type==='number'&&w<86)issue('input_too_narrow',id,rect(input))
+    if(node.classList.contains('scope')&&node.querySelector('canvas')?.clientWidth<220)issue('small_plot',id,rect(node))
+    for(const el of node.querySelectorAll('label,button,output,.unit,input[type=number]')){
+      if(!shown(el))continue
+      if(!locked&&el.innerText&&el.offsetWidth){
+        const lum=css=>{
+          const rgb=css.match(/[0-9.]+/g)?.map(Number)
+          if(!rgb||rgb.length<3||rgb[3]<1)return null
+          return [.2126,.7152,.0722].reduce((v,k,i)=>{
+            const channel=rgb[i]/255
+            return v+k*(channel<=.04045?channel/12.92:((channel+.055)/1.055)**2.4)
+          },0)
+        }
+        const fg=lum(getComputedStyle(el).color)
+        let ancestor=el,bg=null
+        while(ancestor&&bg==null){bg=lum(getComputedStyle(ancestor).backgroundColor);ancestor=ancestor.parentElement}
+        if(fg!=null&&bg!=null&&(Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05)<3)
+          issue('low_contrast',id,rect(el))
+      }
+      if(el.clientWidth&&el.scrollWidth>el.clientWidth+2)issue('text_clipped',id,rect(el))
+      if(/\[[\w.-]+:[\w.-]+\]|@tr:/.test(el.innerText))issue('missing_translation',id,rect(el))
+    }
+  })
+  if(document.documentElement.scrollWidth>innerWidth+2)issue('horizontal_scroll','page',[])
+  return {size:[innerWidth,innerHeight],controls,tabs,issues}
+}
+async function automate(cmd){
+  const paint=()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))
+  try{
+    await paint()
+    if(cmd.action==='select'){
+      const found=model().tabs.filter(t=>t.id===cmd.target||t.label===cmd.target)
+      if(found.length!==1)throw Error('Specify one visible tab id')
+      const [i,k]=found[0].id.split('.')
+      nodes[i].firstChild.children[k].click()
+      await paint()
+    }
+    if(['click','set'].includes(cmd.action)){
+      const candidates=nodes.filter(n=>n.dataset.name===cmd.target&&n.getClientRects().length)
+        .map(n=>n.querySelector(cmd.action==='click'?'.editor button':'.editor input,.editor select')).filter(Boolean)
+      if(candidates.length!==1)throw Error('Specify one visible editable control')
+      const el=candidates[0]
+      if(el.disabled||el.closest('[inert]'))throw Error('Control locked')
+      el.scrollIntoView({block:'nearest'})
+      const r=el.getBoundingClientRect()
+      if(!el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)))throw Error('Obscured control')
+      scripted={}
+      if(cmd.action==='click')el.click()
+      else{
+        if(el.type==='checkbox'){
+          if(!/^(true|false|0|1)$/i.test(cmd.value))throw Error('Invalid boolean')
+          el.checked=/^(true|1)$/i.test(cmd.value)
+        }else{
+          el.value=cmd.value
+          if(el.value!==cmd.value)throw Error('Invalid input')
+        }
+        el.dispatchEvent(new Event('change'))
+      }
+      if(!scripted.dispatch)throw Error('No control action')
+      return {...scripted,ok:true}
+    }
+    return model()
+  }finally{scripted=null}
+}
+
 function mount(spec,index){
   const params=new URLSearchParams(spec),s=Object.fromEntries(params)
   const parent=+s.parent<0?document.querySelector('main'):nodes[s.parent]
@@ -530,13 +792,22 @@ function mount(spec,index){
   if(s.kind==='indicator'){s.flag=true;s.kind='value'}
   if(s.kind==='readout')s.kind='value'
   if(s.kind==='command')s.kind='button'
-  const create=({serial,waveform,timeline,instrument:instrumentPanel})[s.kind]||inputView
+  const create=({table:dataView,events:dataView,log:dataView,level:dataView,progress:dataView,parameter_state:dataView,serial,waveform,timeline,instrument:instrumentPanel})[s.kind]||inputView
   const [node,update]=create(parent,s,params,index)
   style(node,s)
   nodes[index]=node
+  node.dataset.name=s.method?s.name+"."+s.method:s.name
+  node.dataset.kind=s.kind
   updates[index]=update
 }
 bridge.addEventListener('message',async event=>{
+  if(event.data.startsWith('@ui:')){
+    let result
+    try{result=await automate(JSON.parse(decodeURIComponent(event.data.slice(4))))}
+    catch(e){result={failure:String(e)}}
+    send('_report',{result:JSON.stringify(result)})
+    return
+  }
   const [title,...fields]=event.data.split('|').map(decodeURIComponent)
   document.title=title
   if(!nodes.length){
@@ -544,8 +815,14 @@ bridge.addEventListener('message',async event=>{
     const settings=document.getElementById('settings')
     const trigger=rigUI.action(settings.firstElementChild,'settings','@tr:appearance')
     trigger.popoverTargetElement=settings.lastElementChild
-    const tools=document.querySelector('main>.desk>.tools')
+    const tools=document.querySelector('main>:is(.desk,.bench)>.tools')
     if(tools)tools.append(settings)
+    else if(document.querySelector('main>.bench')){
+      const bench=document.querySelector('main>.bench')
+      const strip=bench.querySelector(':scope > .strip')
+      if(strip)strip.append(settings)
+      else bench.style.paddingRight='48px'
+    }
     for(const el of nodes){
       if(el.classList.contains('group')&&el.querySelector('.value')&&!el.querySelector(':scope > :not(.value,h2)'))
         el.classList.add('readings')
@@ -554,6 +831,7 @@ bridge.addEventListener('message',async event=>{
     }
   }
   await Promise.all(updates.map((update,i)=>update(fields[3*i+1],fields[3*i+2])))
+  nodes.forEach((node,i)=>policy(node,Object.fromEntries(new URLSearchParams(fields[3*i]))))
   requestAnimationFrame(()=>requestAnimationFrame(()=>bridge.postMessage('painted')))
 })
 bridge.postMessage('ready')

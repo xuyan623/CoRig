@@ -44,7 +44,13 @@ def pick(extension, saving=False):
     """Never truncate a file. The caller must still open the destination exclusively."""
     if os.getenv("CORIG_HIDDEN")=="1":
         raise ValueError("File picker requires a visible window or an explicit CLI path")
-    if extension not in ("csv", "svg", "png"):
+    if extension=="directory":
+        if saving:
+            raise ValueError("Select a folder without save=True")
+        return shell("Add-Type -AssemblyName System.Windows.Forms;"
+                     "$d=New-Object Windows.Forms.FolderBrowserDialog;"
+                     "if($d.ShowDialog() -eq 'OK'){$d.SelectedPath}")
+    if not isinstance(extension,str) or not extension.isascii() or not extension.isalnum():
         raise ValueError("Unsupported export")
     key = "save" if saving else "open"
     kind = "SaveFileDialog" if saving else "OpenFileDialog"

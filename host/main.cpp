@@ -271,6 +271,19 @@ struct Surface
                  to_string(IsWindowVisible(window)) + " " + to_string(IsIconic(window)) + " " +
                  to_string(showCount) + " " + to_string(activations) + "\n");
         }
+        // Size only hidden review surfaces, in CSS pixels. Never resize the user's window.
+        else if (line.starts_with("viewport ") && hidden && controller)
+        {
+            int width{}, height{};
+            istringstream dimensions(line.substr(9));
+            dimensions >> width >> height;
+            const int dpi = GetDpiForWindow(window);
+            if (width < 320 || width > 4096 || height < 240 || height > 2400 ||
+                FAILED(controller->put_Bounds({0,0,width*dpi/96,height*dpi/96})))
+                send("error viewport\n");
+            else
+                send("viewport\n");
+        }
         else if (line == "capture" && web)
             capture();
         else if (line == "show" && !hidden && !closing)

@@ -45,6 +45,9 @@ def serve(app: App, cleanup: ExitStack) -> None:
                     break
                 if msg.startswith("action "):
                     name, _, query = msg[7:].partition("?")
+                    if name == "_report":
+                        replies.put("ui "+dict(parse_qsl(query))["result"])
+                        continue
                     if name == "_display_error":
                         values = dict(parse_qsl(query))
                         key = values.get("id", "")
@@ -97,20 +100,25 @@ def serve(app: App, cleanup: ExitStack) -> None:
             return result
         raise SystemExit(f"Unexpected host response during {expected}: {str(result)[:80]}")
 
+    last_notice = None
     last_snapshot = None
     errors = {}
 
     def snapshot() -> dict:
-        return {name: {**device.state(), "action_error": errors.get(name, "")}
+        data = {name: {**device.state(), "action_error": errors.get(name, "")}
                 for name, device in app.devices.items()}
+        return data
 
     windows = getattr(app.view, "windows", {})
     embedded = getattr(app.view, "native", {})
 
     def frame(value: str, state: dict) -> None:
-        nonlocal last_snapshot
+        nonlocal last_snapshot, last_notice
+        last_notice = app.notifications[0] if app.notifications else None
         if app.view:
             fields = [languages.text(app.title), *app.view.fields(state)]
+            if app.page.name=="controls.html" and app.notifications:
+                fields[1] += "&"+urlencode({"notice":json.dumps(app.notifications[0])})
         else:
             fields = [languages.text(app.title), languages.text(app.heading), value, *app.actions]
         exchange("frame " + "|".join(quote(s, safe="") for s in fields), "painted")
@@ -195,6 +203,8 @@ def serve(app: App, cleanup: ExitStack) -> None:
             if apply_theme() and app.heading is not None:
                 frame(str(app.value()), snapshot())
             return
+        if preview and name!="_appearance" and name not in ("runtime.tab","runtime.log") and not name.endswith(".view.read"):
+            raise ValueError("Preview has no device actions")
         if name == "_appearance" and app.heading is not None:
             if getattr(app.view, "global_settings", False):
                 themes.save(params["theme"])
@@ -222,11 +232,17 @@ def serve(app: App, cleanup: ExitStack) -> None:
                 raise
         target = name.partition(".")[0]
         errors.pop(target, None)
+        previous_error = app.notifications[0] if app.notifications else None
         try:
             app.invoke(name, params)
+            if previous_error and previous_error.get("owner")==target and app.notifications[0] is previous_error:
+                app.notify("", level="info")
+
         except Exception as exc:
             if target in app.devices:
                 errors[target] = str(exc)
+            app.error(str(exc))
+            app.notifications[0]["owner"] = target
             raise
         finally:
             if app.heading is not None:
@@ -269,6 +285,23 @@ def serve(app: App, cleanup: ExitStack) -> None:
         """Filter at the producer so routine actions do not transport device histories."""
         op = cmd["op"]
         full = cmd.get("full", False)
+        if op == "ui":
+            if station or not app.heading or app.page.name!="controls.html":
+                raise ValueError("Requires a Web form. Use runtime.tab for Station.")
+            if cmd.get("size"):
+                if os.environ["CORIG_HIDDEN"]!="1":
+                    raise ValueError("Only hidden windows can be resized")
+                width,height = map(int,cmd["size"].split("x"))
+                exchange(f"viewport {width} {height}", "viewport")
+            frame(str(app.value()),snapshot())
+            payload = quote(json.dumps(cmd),safe="")
+            report = json.loads(exchange("frame @ui:"+payload,"ui")[3:])
+            if report.get("failure"):
+                raise ValueError(report["failure"])
+            if "dispatch" in report:
+                name,values = report.pop("dispatch")
+                perform(name,values)
+            return report
         if op == "language":
             if cmd["language"]:
                 languages.resolve(cmd["language"])
@@ -335,6 +368,7 @@ def serve(app: App, cleanup: ExitStack) -> None:
                           shows=int(shows),activations=int(activations))
         info = dict(app=app_id,title=languages.text(app.title),pid=os.getpid(),host=os.getppid(),view=view,**window)
         if op == "inspect":
+            info["notifications"] = app.notifications[:8]
             info["language"] = locale_state["locale"]
             info["render"] = metrics.copy()
             info["display_errors"] = page_errors.copy()
@@ -368,7 +402,22 @@ def serve(app: App, cleanup: ExitStack) -> None:
             info["png"] = station.capture(cmd["view"]) if station else exchange(prefix+"capture", "png")
         return info
 
+    preview = os.getenv("CORIG_PREVIEW")=="1"
+    scenario = os.getenv("CORIG_SCENARIO")
+    if preview and scenario:
+        if scenario not in app.scenarios:
+            raise ValueError("Unregistered offline scenario: "+scenario)
+        if scenario=="replay":
+            from pathlib import Path
+            app.scenarios[scenario](Path(os.environ["CORIG_REPLAY"]))
+        else:
+            app.scenarios[scenario]()
     station = getattr(app, "station", None)
+    if preview:
+        for target in [*embedded.values(), *([station] if station else [])]:
+            target.preview = True
+            for spec in target.windows.values():
+                spec["preview"] = True
     if station:
         cleanup.callback(station.close)
         station.start(hidden=os.getenv("CORIG_HIDDEN") == "1")
@@ -433,7 +482,8 @@ def serve(app: App, cleanup: ExitStack) -> None:
                     if app.heading is None:
                         continue
                     state = snapshot()
-                    if state != last_snapshot or getattr(app.view, "live", False):
+                    if (state != last_snapshot or getattr(app.view, "live", False)
+                            or getattr(app.view,"conditions",None) or (app.notifications and app.notifications[0]!=last_notice)):
                         frame(str(app.value()), state)
                     continue
                 op = None
