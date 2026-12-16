@@ -350,6 +350,9 @@ def serve(app: App, cleanup: ExitStack) -> None:
                 if op == "inspect":
                     info["interfaces"] = {k:d.schema for k,d in station.devices.items()}
                     info["windows"] = list(station.windows)
+                    info["preview"] = station.preview
+                    info["layouts"] = {k:v["layoutSpec"] for k,v in station.windows.items()}
+                    info["actions"].extend(["runtime.tab","runtime.log"])
             else:
                 info.update(resources=snapshot(), actions=list(app.actions))
                 if op == "inspect":

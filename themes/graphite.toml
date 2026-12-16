@@ -1,0 +1,17 @@
+id = "graphite"
+extends = "dark"
+
+[colors]
+background = "#111316"
+surface = "#191C21"
+raised = "#23272E"
+input = "#14171C"
+border = "#30353D"
+text = "#E6E9EE"
+muted = "#A1ACBB"
+accent = "#79AEFF"
+on_accent = "#101720"
+success = "#53D5A0"
+warning = "#F6BB63"
+danger = "#FF828B"
+hover = "#303946"

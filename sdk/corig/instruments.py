@@ -2,6 +2,7 @@
 from hashlib import sha256
 from pathlib import Path
 import json
+import copy
 import math
 import os
 import shutil
@@ -32,6 +33,55 @@ class Instrument:
         self.config = config
         self.package = Path(sys.modules[type(self).__module__].__file__).with_name("instrument.crpl")
         self.schema = next(n for n in declarations(self.package) if n["id"] == self.kind)
+
+
+class Package(Instrument):
+    """Load a trusted SDK package or editable plugin.json directory from project assets."""
+
+    def __init__(self, source, kind=None, *, shared=(), **config):
+        self.package = Path(source).resolve(strict=True)
+        # A mapping also supports module trees reused at different package paths.
+        entries = shared.items() if isinstance(shared, dict) else ((Path(p).name,p) for p in shared)
+        self.shared = tuple((name,Path(p).absolute()) for name,p in entries)
+        if self.shared and not self.package.is_dir():
+            raise ValueError("Shared source files require an editable package")
+        self.config = config
+        if self.package.is_dir():
+            self.manifest = json.loads((self.package/"plugin.json").read_text("utf-8-sig"))
+            nodes = self.manifest["plugins"]
+        else:
+            nodes = declarations(self.package)
+        if kind is None and len(nodes) != 1:
+            raise ValueError("Select a node type for a multi-node package")
+        self.kind = kind or nodes[0]["id"]
+        self.schema = next((n for n in nodes if n["id"] == self.kind), None)
+        if self.schema is None:
+            raise ValueError(f"No {self.kind} in {source}")
+
+    def pack(self, output):
+        """Include only declared Python implementation files, never caches or local records."""
+        from catalog import local_file
+        names = set()
+        for node in self.manifest["plugins"]:
+            names.add(node["code_file"])
+            names.update(node.get("resource_files", []))
+        manifest = copy.deepcopy(self.manifest)
+        extras = dict(self.shared)
+        for name in extras:
+            if chr(92) in name or any(part in ("", ".", "..") or os.path.isreserved(part)
+                                      for part in name.split("/")):
+                raise ValueError("Invalid package destination: "+name)
+        paths = [*names,"plugin.json",*extras]
+        if len(extras)!=len(self.shared) or len({n.casefold() for n in paths})!=len(paths):
+            raise ValueError("Duplicate package resource")
+        for node in manifest["plugins"]:
+            node.setdefault("resource_files", []).extend(extras)
+        with ZipFile(output, "x") as archive:
+            archive.writestr("plugin.json", json.dumps(manifest, ensure_ascii=False))
+            for name, path in extras.items():
+                archive.write(local_file(path.parent, path.name), name)
+            for name in sorted(names):
+                archive.write(local_file(self.package, name), name)
 
 
 def panel(name: str, view: str = "", *, label: str = "", **style) -> dict:
@@ -67,8 +117,14 @@ def typed(value, kind: str):
 class Station:
     """Compose instruments by name. Use run() for CLI or a context manager for Python."""
 
-    def __init__(self, title: str, *, theme: str = "", accent: str = "", **devices: Instrument):
+    def __init__(self, title: str, *, theme: str = "", accent: str = "",
+                 interpreter: Path | None = None, preview: bool = False, **devices: Instrument):
         self.theme, self.accent = theme, accent
+        # Only SDK workers use the selected scientific environment. The host stays isolated.
+        self.interpreter = Path(interpreter or sys.executable).resolve(strict=True)
+        if not self.interpreter.is_file():
+            raise ValueError("Expected a Python executable")
+        self.preview = preview
         if not devices or any(not k.isidentifier() or not k.isascii() for k in devices):
             raise ValueError("Expected named instruments")
         if len(set(devices.values())) != len(devices):
@@ -129,7 +185,7 @@ class Station:
         tree = resolve(items[0] if len(items)==1 else layout("grid", *items), "root")
         token = sha256((self.title+str(Path(sys.argv[0]).resolve())).encode()).hexdigest()[:20]
         self.windows[window] = dict(title=title or self.title, objectName=window, width=width,
-                                    height=height, layoutSpec=tree,
+                                    height=height, layoutSpec=tree, preview=self.preview,
                                     settingsPath=(ROOT / (token+".ini")).as_uri())
 
     def _request(self, op: str, **args):
@@ -164,9 +220,19 @@ class Station:
         folder = Path(self._data.name)
         (folder/"plugins").mkdir()
         try:
-            for i, path in enumerate(dict.fromkeys(d.package for d in self.devices.values())):
-                shutil.copyfile(path, folder/"plugins"/f"resource{i}.crpl")
-            (folder/"settings.ini").write_text("[General]\npython="+Path(sys.executable).as_posix()+"\n",
+            unique = {}
+            for device in self.devices.values():
+                previous = unique.get(device.package)
+                if previous and getattr(previous, "shared", ()) != getattr(device, "shared", ()):
+                    raise ValueError("Nodes in the same package must share identical resources")
+                unique[device.package] = device
+            for i, (path, device) in enumerate(unique.items()):
+                target = folder/"plugins"/f"resource{i}.crpl"
+                if isinstance(device, Package) and path.is_dir():
+                    device.pack(target)
+                else:
+                    shutil.copyfile(path, target)
+            (folder/"settings.ini").write_text("[General]\npython="+self.interpreter.as_posix()+"\n",
                                                 encoding="utf8")
             env = dict(os.environ, CORIG_NATIVE_CACHE=str(ROOT/"instruments-cache"),
                        QT_FORCE_STDERR_LOGGING="1", QT_QPA_PLATFORM="windows")
@@ -181,7 +247,8 @@ class Station:
                 self._request("graph.node.add", id=n, plugin=device.kind, config=device.config)
             for wire in self.wires:
                 self._request("graph.wire.add", **wire)
-            self._request("runtime.start")
+            if not self.preview:
+                self._request("runtime.start")
             if self.windows:
                 self._request("mount", windows=list(self.windows.values()))
             return self
@@ -191,6 +258,17 @@ class Station:
 
     def call(self, name: str, **params):
         """Invoke declared node actions, view operations or runtime lifecycle commands."""
+        if name == "runtime.log":
+            for key in ("after", "limit", "batch"):
+                if key in params:
+                    params[key] = int(params[key])
+            return self._request("log.query", **params)
+        if name == "runtime.tab":
+            window = params.get("window", "dashboard")
+            key = params.get("key", "root")
+            return self._request("tab", window=window, key=key, index=int(params["index"]))
+        if self.preview and not name.endswith(".view.read"):
+            raise ValueError("Preview does not start services or accept device commands")
         node, _, action = name.partition(".")
         if node == "runtime" and action in ("pause","start","reset","stop","step"):
             return self._request(name, **params)

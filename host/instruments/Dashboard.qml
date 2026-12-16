@@ -7,6 +7,7 @@ ApplicationWindow {
     id: window
     required property var layoutSpec
     required property string settingsPath
+    property bool preview: false
     property int showCount: 0
     property int activationCount: 0
     property bool closedByUser: false
@@ -24,6 +25,12 @@ ApplicationWindow {
     palette.highlightedText: rigPalette.on_accent
     palette.placeholderText: Theme.muted
     visible: !backgroundOnly
+    Component.onCompleted: {
+        if (!backgroundOnly) {
+            width = Math.min(width, Screen.desktopAvailableWidth - 24)
+            height = Math.min(height, Screen.desktopAvailableHeight - 64)
+        }
+    }
     onVisibleChanged: if (visible) showCount++
     onActiveChanged: if (active) activationCount++
     onClosing: closedByUser = true
@@ -37,29 +44,50 @@ ApplicationWindow {
         id: panel
         Rectangle {
             id: card
+            enabled: !window.preview
             property var spec: parent.spec
-            color: Theme.panel
-            radius: rigPalette.radius
-            border.color: Theme.border
+            // A tab or a composite instrument can supply its own heading and surface.
+            readonly property bool bare: spec.style.chrome === false
+            color: bare ? Theme.canvas : Theme.panel
+            radius: bare ? 0 : rigPalette.radius
+            border.color: bare ? "transparent" : Theme.border
             clip: true
             Text {
                 x: 12
                 y: 6
+                visible: !card.bare
                 text: card.spec.label
                 color: Theme.blue
                 font.bold: true
                 font.pixelSize: 14
             }
-            BuiltinView {
-                anchors.topMargin: 31
+            // Preserve a panel's design size on small screens without clipping its controls.
+            Flickable {
                 anchors.fill: parent
-                anchors.margins: 10
-                nodeId: card.spec.node
-                viewKey: card.spec.view
-                viewProperties: {
-                    const options = Object.assign({}, card.spec.style)
-                    if (options.color && rigPalette[options.color]) options.color = rigPalette[options.color]
-                    return options
+                anchors.margins: card.bare ? 0 : 8
+                anchors.topMargin: card.bare ? 0 : 30
+                clip: true
+                interactive: false
+                id: viewport
+                readonly property real zoom: Math.max(0.72, Math.min(1,
+                    width / Math.max(1, card.spec.style.minWidth || 1),
+                    height / Math.max(1, card.spec.style.minHeight || 1)))
+                contentWidth: Math.max(width, zoom * (card.spec.style.minWidth || 0))
+                contentHeight: Math.max(height, zoom * (card.spec.style.minHeight || 0))
+                ScrollBar.horizontal: ScrollBar {}
+                ScrollBar.vertical: ScrollBar {}
+                BuiltinView {
+                    scale: viewport.zoom
+                    transformOrigin: Item.TopLeft
+                    width: viewport.contentWidth / scale
+                    height: viewport.contentHeight / scale
+                    nodeId: card.spec.node
+                    viewKey: card.spec.view
+                    viewProperties: {
+                        const options = Object.assign({}, card.spec.style)
+                        if (options.color && rigPalette[options.color]) options.color = rigPalette[options.color]
+                        return options
+                    }
                 }
             }
         }
@@ -110,8 +138,8 @@ ApplicationWindow {
                     spec: modelData
                     SplitView.minimumHeight: 34
                     SplitView.minimumWidth: 50
-                    SplitView.preferredHeight: divider.height / divider.spec.items.length
-                    SplitView.preferredWidth: divider.width / divider.spec.items.length
+                    SplitView.preferredHeight: modelData.style?.preferredHeight || divider.height / divider.spec.items.length
+                    SplitView.preferredWidth: modelData.style?.preferredWidth || divider.width / divider.spec.items.length
                 }
             }
         }
@@ -123,10 +151,31 @@ ApplicationWindow {
             property var spec: parent.spec
             TabBar {
                 id: selector
+                objectName: "tabs." + deck.spec.key
                 Layout.fillWidth: true
                 Repeater {
                     model: deck.spec.items
-                    TabButton { required property var modelData; text: modelData.label }
+                    TabButton {
+                        required property var modelData
+                        implicitHeight: 38
+                        text: modelData.label
+                        contentItem: Text {
+                            text: parent.text
+                            font.pixelSize: 14
+                            font.bold: parent.checked
+                            color: parent.checked ? Theme.text : Theme.muted
+                            verticalAlignment: Text.AlignVCenter
+                            horizontalAlignment: Text.AlignHCenter
+                        }
+                        background: Rectangle {
+                            color: parent.checked || parent.hovered ? Theme.raised : Theme.panel
+                            Rectangle {
+                                width: parent.width; height: 2
+                                anchors.bottom: parent.bottom
+                                color: parent.parent.checked ? Theme.blue : "transparent"
+                            }
+                        }
+                    }
                 }
             }
             StackLayout {

@@ -159,6 +159,61 @@ def check_apps():
             active = None
 
 
+def check_snapshot():
+    """Exercise the shared files with a real local HTTP server and reject non-object replies."""
+    from functools import partial
+    from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+    from corig.telemetry import FILES
+    from corig.telemetry.snapshot import Snapshot
+    assert all(path.is_file() for path in FILES.values())
+    (out/"reading.json").write_text('{"reading":0}')
+    (out/"invalid.json").write_text('[]')
+    with ThreadingHTTPServer(("127.0.0.1",0),partial(SimpleHTTPRequestHandler,directory=str(out))) as server:
+        thread = Thread(target=server.serve_forever,daemon=True)
+        thread.start()
+        try:
+            for route in ("/reading.json","/invalid.json","/missing"):
+                stream = Snapshot("127.0.0.1",server.server_port,route)
+                try:
+                    deadline = time.monotonic()+3
+                    while not stream.latest and time.monotonic()<deadline:
+                        time.sleep(.01)
+                    stamp,packet,error = stream.latest
+                    if route=="/reading.json":
+                        assert packet=={"reading":0} and not error
+                    else:
+                        assert packet is None and error
+                finally:
+                    stream.close()
+                    stream.thread.join(timeout=1)
+                    assert not stream.thread.is_alive()
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+def check_preview():
+    """Exercise package selection and navigation without starting IO services."""
+    from corig.instruments import Package, layout, panel
+    unit = Package(root/"resources/curves/instrument.crpl")
+    preview = Station("Preview", preview=True, unit=unit)
+    preview.show(layout("tabs", panel("unit", "plot", label="A"),
+                        panel("unit", "plot", label="B", chrome=False, minWidth=900, minHeight=600)))
+    with preview:
+        assert preview.call("runtime.tab",index="1")==1
+        assert preview.capture().startswith(b"\x89PNG")
+        assert not preview.call("runtime.log",level="error")["records"]
+        for name, args in [("runtime.start",{}),("runtime.tab",{"index":2})]:
+            try:
+                preview.call(name,**args)
+            except (ValueError,RuntimeError):
+                continue
+            raise AssertionError(name)
+
+
+check_snapshot()
+check_preview()
 loaded = check_packages()
 check_apps()
 (out/"report.json").write_text(json.dumps(dict(loaded=loaded, commands=events), indent=2), "utf8")

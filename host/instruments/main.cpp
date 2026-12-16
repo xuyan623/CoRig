@@ -149,6 +149,24 @@ static void serve(QGuiApplication &app, Controller &owner, QQmlApplicationEngine
                         if (qml.rootObjects().size()==count) throw Error("Could not load instrument dashboard");
                     }
                     reply["result"] = true;
+                } else if (op=="tab") {
+                    // Traverse the visual tree: repeated QML controls need not be QObject children.
+                    QQuickItem *bar = nullptr;
+                    const auto key = "tabs." + args.value("key").toString();
+                    for (auto obj : qml.rootObjects()) {
+                        if (obj->objectName()!=args.value("window").toString()) continue;
+                        QList<QQuickItem*> pending{qobject_cast<QQuickWindow*>(obj)->contentItem()};
+                        while (!pending.isEmpty()) {
+                            auto item = pending.takeLast();
+                            if (item->objectName()==key) { bar=item; break; }
+                            pending.append(item->childItems());
+                        }
+                    }
+                    const auto index = args.value("index",-1).toInt();
+                    if (!bar || index<0 || index>=bar->property("count").toInt())
+                        throw Error("Unknown tab or index");
+                    bar->setProperty("currentIndex",index);
+                    reply["result"]=bar->property("currentIndex");
                 } else if (op=="screen" || op=="window") {
                     auto name = args.value("window","dashboard").toString();
                     QQuickWindow *window = nullptr;

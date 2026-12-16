@@ -50,3 +50,26 @@
 | byte_recorder、protocol_decode、protocol_encode、protocol_text、steamvr | 仅数据、配置或服务 | 无独立视图，SteamVR 含来源和触觉两个节点 |
 
 专用交互使用 Station.show，Web 混排使用 Station.view。工程自带的 csv_replay 与外部同名扩展独立版本管理。
+
+## 工程自带的仪表
+
+工程可在 assets 目录放置可信的 SDK 2 压缩包或含 plugin.json 的 Python 源目录。用 `Package(path, kind)` 选择节点，多节点包需写完整类型。源目录按 code_file 和 resource_files 装入独立工作目录，`shared=[path]` 可补充同一工程内共用的文件，按文件名放入包根目录。共享子目录时可传入从包内相对路径到本地源文件的字典。不要让多个文件使用同一名称。工程发布时保留 assets、src 和原生运行库。
+
+`Station(interpreter=path, ...)` 可单独指定插件使用的 Python，默认与工具包共用。外部解释器、科学计算库和设备服务需在目标机另外准备。静态检查会解析插件 Python 语法，包内的第三方依赖需用实际工作环境验证。
+
+`Station(preview=True, ...)` 只装载视图，不启动采集服务，并禁用面板输入。仍应只加载可信代码。隐藏运行本身不阻止服务启动。用 `call runtime.tab index=1` 切换第二页，嵌套时用 inspect 的 layouts 确认 key 和 window。切页保留服务。用 `call runtime.log level=error` 查运行错误。panel 的 minWidth、minHeight 指定设计尺寸，空间不足时先等比例缩小，超过缩放范围后保留滚动条。preferredHeight、preferredWidth 设置分栏初始尺寸。
+
+### 只读遥测与紧凑布局
+
+使用 `from corig.telemetry import FILES`，将 `Package(folder, shared=FILES)` 加入 Station。插件代码通过 `from .snapshot import Snapshot` 导入，显式连接时创建 `reader = Snapshot(host, port, "/api/state")`。默认间隔 100 ms，网络调用超时 450 ms，直接发起 HTTP GET，不跟随重定向。仅用于可信本地网络的非敏感 JSON 对象，单次上限 1 MiB。暂停、停止和更换地址时调用 `reader.close()` 并丢弃旧实例。
+
+`reader.latest` 在首次响应前为 None，之后为请求开始的单调时间、最新对象和错误字符串组成的三元组。每次只保留最新结果，错误时对象为空。设备时间戳、有效位和断流判定由工程处理，连续无损记录应使用设备采集流。不要在断流时绘制零值。
+
+共享文件还包含四个可直接用于同目录 QML 的组件。颜色来自 rigPalette。Station 可选 `theme="graphite"`。独立标签页用 `panel(..., chrome=False)` 隐藏重复标题与边框，使用 `layout("column", ...)` 搭配 preferredHeight 和可拖动分隔条划分表格和曲线。
+
+| 组件 | 输入 |
+|---|---|
+| SignalBadge | caption 和 tone，适合放在连接栏中 |
+| ReadingTable | headers、rows，选填首列颜色 tones 和小数位 digits，缺失值显示横线 |
+| LevelBar | reading 与 maximum，默认上限 1 |
+| EventLog | model 为按展示顺序排列的字符串列表，历史条数由工程限制 |

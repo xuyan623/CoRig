@@ -19,7 +19,12 @@ def check_imports(python: Path, app: Path) -> None:
     """Check direct top-level imports with the shipped interpreter, without running user code."""
     modules = set()
     for path in app.rglob("*.py"):
-        for node in ast.parse(path.read_text("utf-8-sig")).body:
+        # Compile every file, but validate SDK worker imports in their own environment.
+        tree = ast.parse(path.read_text("utf-8-sig"), filename=str(path))
+        if path.is_relative_to(app/"assets") and any(
+                (app/folder/"plugin.json").is_file() for folder in path.relative_to(app).parents):
+            continue
+        for node in tree.body:
             if isinstance(node, ast.Import):
                 modules.update(a.name.partition(".")[0] for a in node.names)
             elif isinstance(node, ast.ImportFrom) and not node.level:
@@ -114,7 +119,9 @@ def publish(output: Path, entry: Path | None, archive: bool = False) -> dict:
                 "Dependency versions are in environment.toml and app/corig.lock. "
                 "Third-party notices are in web/ and runtime/ (including dist-info directories).\n", encoding="utf8")
         packages = stage / ("resources" if entry is None else "app/resources")
-        if any(packages.glob("*/instrument.crpl")):
+        assets = stage/"app/assets"
+        if (any(packages.glob("*/instrument.crpl")) or any(assets.rglob("*.crpl"))
+                or any(assets.rglob("plugin.json"))):
             native = ROOT / ("instrument-runtime" if base == ROOT else "build/runtime/instruments")
             if not (native / "instruments.exe").is_file():
                 raise ValueError("Missing instrument runtime. Run dev.ps1 instruments first.")
