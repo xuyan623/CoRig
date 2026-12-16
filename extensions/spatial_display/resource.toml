@@ -1,0 +1,8 @@
+name = "6DoF 空间显示"
+category = { id = "visualization", name = "数据可视化", icon = "∿", order = 5 }
+id = "spatial_display"
+version = "1.1.0"
+description = "SDK 2 instrument: SpatialDisplay"
+tags = ["SixDof", "6DoF 空间显示", "位置与欧拉角／四元数驱动三维模型，支持 STL/OBJ、地面网格及每视图独立外观。"]
+assets = ["instrument.crpl"]
+instrument_sha256 = "966f690d3e85d0d5b992179c1aae4e437d83dd04f550427b16dddd07747a7b2c"

@@ -1,0 +1,8 @@
+name = "二维坐标显示"
+category = { id = "visualization", name = "数据可视化", icon = "∿", order = 5 }
+id = "xy_display"
+version = "1.0.0"
+description = "SDK 2 instrument: XYDisplay"
+tags = ["XYDisplay", "二维坐标显示", "XY 为 [x,y]；激活、按压输入可选；范围与形状为独立界面属性。"]
+assets = ["instrument.crpl"]
+instrument_sha256 = "7bff789c95edd61f138e8b6bd96058a3791221fc5cb78053fa37d18e9994208a"

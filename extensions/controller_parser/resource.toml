@@ -1,0 +1,8 @@
+name = "手柄解析"
+category = { id = "devices", name = "专用设备", icon = "◇", order = 7 }
+id = "controller_parser"
+version = "1.1.0"
+description = "SDK 2 instrument: ControllerParser"
+tags = ["ControllerParser", "手柄解析", "按左右手角色解析完整帧，端口按组勾选。"]
+assets = ["instrument.crpl"]
+instrument_sha256 = "1d080307915c84a9fd1e34b5bdba0349c9e861d0dd447b42b7a1f02f5f4641ec"

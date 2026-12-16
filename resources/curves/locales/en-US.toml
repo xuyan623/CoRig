@@ -1,0 +1,4 @@
+[catalog]
+name = "Live curves"
+summary = "Plot signals, inspect spectra and export CSV."
+category = "Visualization"

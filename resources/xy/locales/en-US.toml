@@ -1,0 +1,4 @@
+[catalog]
+name = "XY position"
+summary = "Display two coordinates and button state."
+category = "Visualization"

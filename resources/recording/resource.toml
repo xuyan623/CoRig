@@ -1,0 +1,8 @@
+name = "信号录制"
+category = { id = "recording", name = "记录与回放", icon = "◷", order = 6 }
+id = "recording"
+version = "0.3.0"
+description = "SDK 2 instrument: Recording"
+tags = ["data.record", "信号录制", "单路原样传递并按需录制；暂停片段拼接，历史独立保存"]
+assets = ["instrument.crpl"]
+instrument_sha256 = "294b9178e1a24fc55ff415d20e0b6246532587747e13dafbcf55beac32791876"

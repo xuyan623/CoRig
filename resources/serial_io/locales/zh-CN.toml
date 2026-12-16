@@ -1,0 +1,4 @@
+[catalog]
+name = "串口连接"
+summary = "将串口设备连接到仪表"
+category = "通信连接"

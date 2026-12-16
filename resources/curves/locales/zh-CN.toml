@@ -1,0 +1,4 @@
+[catalog]
+name = "实时曲线"
+summary = "实时绘图、频谱分析和 CSV 导出"
+category = "数据可视化"

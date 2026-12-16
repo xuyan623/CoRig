@@ -1,0 +1,4 @@
+[catalog]
+name = "文本解码"
+summary = "将字节流解析为文本"
+category = "协议编解码"

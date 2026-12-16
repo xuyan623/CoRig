@@ -1,0 +1,8 @@
+name = "收发调试"
+category = { id = "diagnostics", name = "终端与调试", icon = "›_", order = 4 }
+id = "console"
+version = "0.3.0"
+description = "SDK 2 instrument: Console"
+tags = ["debug.console", "收发调试", "文本/HEX、编码、时间戳、历史、快捷指令、定时发送和文件收发"]
+assets = ["instrument.crpl"]
+instrument_sha256 = "f9f1489a462b45ba33025b5ac11638424f63956130109e5ffb26fefa23b7b821"

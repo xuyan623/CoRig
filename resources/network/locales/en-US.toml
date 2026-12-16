@@ -1,0 +1,4 @@
+[catalog]
+name = "TCP / UDP"
+summary = "Open a network client or server."
+category = "Connections"

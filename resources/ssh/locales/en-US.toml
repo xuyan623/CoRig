@@ -1,0 +1,4 @@
+[catalog]
+name = "SSH"
+summary = "Open a remote shell over SSH."
+category = "Connections"

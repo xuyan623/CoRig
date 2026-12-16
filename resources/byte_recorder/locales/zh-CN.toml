@@ -1,0 +1,4 @@
+[catalog]
+name = "字节记录"
+summary = "将字节流写入文件"
+category = "记录与回放"

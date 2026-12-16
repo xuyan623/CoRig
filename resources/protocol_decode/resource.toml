@@ -1,0 +1,8 @@
+name = "数据解码器"
+category = { id = "protocol", name = "协议编解码", icon = "⌘", order = 3 }
+id = "protocol_decode"
+version = "0.3.0"
+description = "SDK 2 instrument: Decoder"
+tags = ["protocol.decode", "数据解码器", "选择 命名 ASCII/二进制、FireWater 或 JustFloat；每个完整数值帧形成一个采样批次"]
+assets = ["instrument.crpl"]
+instrument_sha256 = "fd3b2c96a5be4022fab3f2de539fd3dab15649aa366f397bbfbb0d381b6b4b54"

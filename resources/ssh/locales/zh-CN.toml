@@ -1,0 +1,4 @@
+[catalog]
+name = "SSH"
+summary = "通过 SSH 连接远程终端"
+category = "通信连接"

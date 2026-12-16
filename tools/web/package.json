@@ -1,0 +1,7 @@
+{
+  "dependencies": {
+    "cbor-x": "^1.6.0",
+    "esbuild": "^0.25.10",
+    "three": "^0.180.0"
+  }
+}

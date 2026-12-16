@@ -1,0 +1,4 @@
+[catalog]
+name = "Protocol decoder"
+summary = "Convert byte frames to signal samples."
+category = "Protocols"

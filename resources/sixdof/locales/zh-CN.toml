@@ -1,0 +1,4 @@
+[catalog]
+name = "六自由度"
+summary = "显示模型位置与旋转"
+category = "数据可视化"

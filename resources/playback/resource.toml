@@ -1,0 +1,8 @@
+name = "信号回放"
+category = { id = "recording", name = "记录与回放", icon = "◷", order = 6 }
+id = "playback"
+version = "0.3.0"
+description = "SDK 2 instrument: Playback"
+tags = ["data.playback", "信号回放", "未截断时实时直通；截断后按进度和倍速回放独立文件"]
+assets = ["instrument.crpl"]
+instrument_sha256 = "35500c39cca4d1b72fb1dd1867f0e145f9af7db8d6147fe2c431b78e35422b02"

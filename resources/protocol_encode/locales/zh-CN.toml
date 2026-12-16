@@ -1,0 +1,4 @@
+[catalog]
+name = "数据编码"
+summary = "按协议把文本或数据编码成字节"
+category = "协议编解码"

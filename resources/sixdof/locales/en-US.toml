@@ -1,0 +1,4 @@
+[catalog]
+name = "6DoF pose"
+summary = "Show a model’s position and rotation."
+category = "Visualization"

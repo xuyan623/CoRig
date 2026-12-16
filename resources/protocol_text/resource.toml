@@ -1,0 +1,8 @@
+name = "文本解码"
+category = { id = "protocol", name = "协议编解码", icon = "⌘", order = 3 }
+id = "protocol_text"
+version = "0.3.0"
+description = "SDK 2 instrument: TextDecoder"
+tags = ["protocol.text", "文本解码", "增量字符解码"]
+assets = ["instrument.crpl"]
+instrument_sha256 = "a1f2fc966fd2fbcdbb7312a3c97a4032d876ae3c2184e5c901f4a60fb568d101"

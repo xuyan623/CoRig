@@ -1,0 +1,4 @@
+[catalog]
+name = "Signal recorder"
+summary = "Record, pause and save signals."
+category = "Recording"

@@ -1,0 +1,8 @@
+name = "数据编码"
+category = { id = "protocol", name = "协议编解码", icon = "⌘", order = 3 }
+id = "protocol_encode"
+version = "0.3.0"
+description = "SDK 2 instrument: Encoder"
+tags = ["protocol.encode", "数据编码", "将输入编码为文本、HEX 或 JSON"]
+assets = ["instrument.crpl"]
+instrument_sha256 = "4f3cd5347b93bda8eb78e055e1f77711283006fd19bbc52235b0e29fc05307a3"

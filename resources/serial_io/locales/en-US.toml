@@ -1,0 +1,4 @@
+[catalog]
+name = "Serial connection"
+summary = "Connect a serial device to an instrument."
+category = "Connections"

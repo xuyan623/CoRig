@@ -1,0 +1,4 @@
+[catalog]
+name = "3D attitude"
+summary = "Render attitude, axes and a custom model."
+category = "Visualization"

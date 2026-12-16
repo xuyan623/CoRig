@@ -1,0 +1,4 @@
+[catalog]
+name = "Byte recorder"
+summary = "Write a byte stream to disk."
+category = "Recording"

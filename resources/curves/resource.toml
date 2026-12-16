@@ -1,0 +1,9 @@
+name = "实时曲线"
+category = { id = "visualization", name = "数据可视化", icon = "∿", order = 5 }
+id = "curves"
+version = "0.4.0"
+description = "Curves(source, sample_rate_hz=0) for SampleStream or Curves(**config) for Station"
+tags = ["plot.curves", "实时曲线", "C++ 实时曲线：多通道、缩放平移、通道列表、显隐颜色、暂停跟随、FFT、CSV/PNG/SVG"]
+assets = ["instrument.crpl"]
+instrument_sha256 = "5d2df074fea47ca74ba429f4e78103c11a9ff42c381cdff085fc44cbc0c9813c"
+examples = ["examples/loopback.py"]

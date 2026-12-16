@@ -1,0 +1,8 @@
+name = "3D 空间显示"
+category = { id = "visualization", name = "数据可视化", icon = "∿", order = 5 }
+id = "sixdof"
+version = "0.3.0"
+description = "SDK 2 instrument: SixDof"
+tags = ["plot.sixdof", "3D 空间显示", "位置与欧拉角／四元数驱动三维模型，支持 STL/OBJ、地面网格及每视图独立外观"]
+assets = ["instrument.crpl"]
+instrument_sha256 = "df75ca7fc0d698af18a148e7eb7567ac764e59bdba56c2cead86cc4b32a96a7a"

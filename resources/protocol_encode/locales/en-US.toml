@@ -1,0 +1,4 @@
+[catalog]
+name = "Protocol encoder"
+summary = "Encode text or data as bytes."
+category = "Protocols"

@@ -1,0 +1,4 @@
+[catalog]
+name = "控制台"
+summary = "收发、检查并保存通信数据"
+category = "终端与调试"

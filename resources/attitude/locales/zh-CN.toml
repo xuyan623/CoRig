@@ -1,0 +1,4 @@
+[catalog]
+name = "3D姿态仪"
+summary = "显示三维姿态、坐标轴和自定义模型"
+category = "数据可视化"

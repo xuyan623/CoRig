@@ -1,0 +1,61 @@
+cmake_minimum_required(VERSION 3.25)
+project(Instruments LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 20)
+find_package(Qt6 6.12.0 EXACT REQUIRED COMPONENTS Core CorePrivate Gui Widgets Qml Quick QuickControls2 Network SerialPort Svg Core5Compat)
+qt_standard_project_setup(REQUIRES 6.12)
+set(archive "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/corig-sdk2.zip")
+file(SHA256 "${archive}" digest)
+if(NOT digest STREQUAL "b1e33c63b08cb7fefbeefd9415b2864c9bef456bdf95d4fc5b9eeb3c8d5d7cca")
+  message(FATAL_ERROR "Unexpected SDK archive")
+endif()
+file(ARCHIVE_EXTRACT INPUT "${archive}" DESTINATION "${CMAKE_BINARY_DIR}/sdk")
+set(src "${CMAKE_BINARY_DIR}/sdk/src")
+# Only the private worker pipes are exposed. No editor window, discovery file or HTTP listener.
+file(READ "${src}/app/controller.cpp" controller)
+foreach(line "api_ = std::make_unique<ApiServer>(*this);" "setConnectionProvider([this] { return api_ ? api_->connectionInfo() : QVariantMap{}; });" "workspaces_->open(\"graph\");")
+  string(REPLACE "${line}" "" controller "${controller}")
+endforeach()
+file(WRITE "${src}/app/controller.cpp" "${controller}")
+file(READ "${src}/core/plugin_package.cpp" packages)
+string(REPLACE "QCoreApplication::applicationDirPath() + \"/cache/plugin-packages\"" "qEnvironmentVariable(\"CORIG_NATIVE_CACHE\")" packages "${packages}")
+file(WRITE "${src}/core/plugin_package.cpp" "${packages}")
+file(GLOB core "${src}/core/*.cpp" "${src}/core/*.h")
+add_library(instrument_sdk SHARED ${core})
+set_target_properties(instrument_sdk PROPERTIES OUTPUT_NAME CoRigSdk WINDOWS_EXPORT_ALL_SYMBOLS ON)
+target_compile_definitions(instrument_sdk PRIVATE CORIG_CORE_BUILD PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN)
+target_compile_options(instrument_sdk PUBLIC /utf-8 /permissive- /bigobj)
+target_include_directories(instrument_sdk PUBLIC "${src}")
+target_link_libraries(instrument_sdk PUBLIC Qt6::Core Qt6::Gui Qt6::Core5Compat Qt6::Qml PRIVATE Qt6::CorePrivate)
+qt_add_resources(instrument_sdk python_worker PREFIX "/" BASE "${CMAKE_BINARY_DIR}/sdk/python" FILES "${CMAKE_BINARY_DIR}/sdk/python/worker.py")
+file(GLOB support "${src}/app/*.cpp" "${src}/app/*.h" "${src}/quick/*.cpp" "${src}/quick/*.h")
+add_library(instrument_support STATIC ${support})
+target_link_libraries(instrument_support PUBLIC instrument_sdk Qt6::Quick Qt6::QuickControls2 Qt6::Svg Qt6::Network)
+qt_add_executable(instruments main.cpp)
+target_link_libraries(instruments PRIVATE instrument_support)
+# Keep the original plugin packages intact. Adapt the shared palette and plot grid
+# only in the extracted build tree.
+configure_file(Theme.qml "${src}/qml/Theme.qml" COPYONLY)
+file(READ "${src}/quick/renderers.cpp" renderer)
+string(REPLACE "QColor(\"#263747\")" "QGuiApplication::palette().color(QPalette::Mid)" renderer "${renderer}")
+file(WRITE "${src}/quick/renderers.cpp" "#include <QGuiApplication>\n#include <QPalette>\n${renderer}")
+file(READ "${src}/qml/BuiltinView.qml" view)
+# Recolor display data only. Never write theme defaults into the user's channel configuration.
+string(REPLACE "property var observation:({})" [=[
+    property var rawObservation:({})
+    readonly property var observation: {
+        const data = rawObservation
+        if (design.plugin !== "plot.curves" || !data.channels) return data
+        const explicit = config.colors || {}
+        return Object.assign({},data,{channels:Array.from(data.channels).map((ch,i) =>
+            Object.assign({},ch,{color:explicit[ch.name] || rigPalette["trace"+(i%6+1)]}))})
+    }
+]=] view "${view}")
+string(REPLACE "root.observation=App.viewState" "root.rawObservation=App.viewState" view "${view}")
+file(WRITE "${src}/qml/BuiltinView.qml" "${view}")
+file(GLOB components "${src}/qml/*.qml")
+foreach(component IN LISTS components)
+  get_filename_component(alias "${component}" NAME)
+  set_source_files_properties("${component}" PROPERTIES QT_RESOURCE_ALIAS "${alias}")
+endforeach()
+set_source_files_properties("${src}/qml/Theme.qml" PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+qt_add_qml_module(instruments URI CoRig VERSION 1.0 RESOURCE_PREFIX "/qt/qml" NO_CACHEGEN QML_FILES ${components} Dashboard.qml)

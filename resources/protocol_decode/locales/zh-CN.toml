@@ -1,0 +1,4 @@
+[catalog]
+name = "数据解码器"
+summary = "从字节帧解析信号"
+category = "协议编解码"

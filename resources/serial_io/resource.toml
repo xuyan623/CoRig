@@ -1,0 +1,8 @@
+name = "串口"
+category = { id = "communication", name = "通信连接", icon = "⇄", order = 2 }
+id = "serial_io"
+version = "0.3.0"
+description = "SDK 2 instrument: SerialPort"
+tags = ["io.serial", "串口", "串口收发、流控、RTS/DTR、断线重连"]
+assets = ["instrument.crpl"]
+instrument_sha256 = "66dcd016aa0ca6747cfde88e08d6fcb3b42ba57d5f7f76a4c553cc1a3ee619d9"

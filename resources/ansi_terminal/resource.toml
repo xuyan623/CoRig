@@ -1,0 +1,8 @@
+name = "交互终端"
+category = { id = "diagnostics", name = "终端与调试", icon = "›_", order = 4 }
+id = "ansi_terminal"
+version = "0.3.0"
+description = "SDK 2 instrument: Terminal"
+tags = ["terminal.ansi", "交互终端", "ANSI/VT、颜色、历史滚动、复制选择、粘贴、控制键和 SSH 窗口尺寸"]
+assets = ["instrument.crpl"]
+instrument_sha256 = "2842e946fb08cf7aacca9aff54f2ca7736d52d730eaef4ac0d142bbc52bc8d97"

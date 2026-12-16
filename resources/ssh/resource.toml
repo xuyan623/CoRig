@@ -1,0 +1,8 @@
+name = "SSH"
+category = { id = "communication", name = "通信连接", icon = "⇄", order = 2 }
+id = "ssh"
+version = "0.3.0"
+description = "SDK 2 instrument: SSH"
+tags = ["io.ssh", "SSH", "密码/密钥登录、交互式终端、窗口尺寸传递"]
+assets = ["instrument.crpl"]
+instrument_sha256 = "72aa6bff4cbeaf3d6ac7154c255d57c08d0f152b3c1b15bc89d3be388443a7bd"

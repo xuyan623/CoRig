@@ -1,0 +1,4 @@
+[catalog]
+name = "Console"
+summary = "Send, inspect and save traffic."
+category = "Diagnostics"

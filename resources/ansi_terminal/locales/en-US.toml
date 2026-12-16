@@ -1,0 +1,4 @@
+[catalog]
+name = "ANSI terminal"
+summary = "Interactive terminal with keyboard input and scrollback."
+category = "Diagnostics"

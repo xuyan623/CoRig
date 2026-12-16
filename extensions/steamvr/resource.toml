@@ -1,0 +1,8 @@
+name = "SteamVR 采集"
+category = { id = "devices", name = "专用设备", icon = "◇", order = 7 }
+id = "steamvr"
+version = "1.6.0"
+description = "SDK 2 instrument: Tracker Haptics"
+tags = ["SteamVR", "SteamVR 采集", "SteamVR 震动", "采集左右手柄的真实位姿、输入、身份与电量。", "接收有时效和脉宽限制的碰撞震动请求，与采集节点共用设备连接。"]
+assets = ["instrument.crpl"]
+instrument_sha256 = "b17d244cc493f005e6fbed18863cf9d21f0b0a5c3c5b99707a07d559445909da"

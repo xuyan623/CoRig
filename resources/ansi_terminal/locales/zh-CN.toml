@@ -1,0 +1,4 @@
+[catalog]
+name = "交互终端"
+summary = "带键盘输入和历史滚动的交互终端"
+category = "终端与调试"

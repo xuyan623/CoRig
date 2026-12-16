@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Trace replay</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;height:100vh;display:flex;flex-direction:column;gap:16px;padding:22px 28px;background:var(--background);color:var(--text);font:14px "Segoe UI",sans-serif}
+header,footer,.controls,.timeline{display:flex;align-items:center;gap:12px}
+h1{font-size:22px;font-weight:600;letter-spacing:-.5px;margin:0}
+#file{color:var(--muted);border-left:1px solid var(--border);padding-left:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#mode{margin-left:auto;color:var(--accent);font:600 12px Consolas;letter-spacing:1px}
+#mode:before{content:"●";margin-right:8px}
+main{display:grid;flex:1;min-height:0;background:var(--surface);border:1px solid var(--border);border-radius:12px;overflow:hidden}
+.track{display:grid;grid-template-columns:114px 1fr;min-height:0}
+.track+.track{border-top:1px solid var(--border)}
+.label{border-right:1px solid var(--border);display:flex;flex-direction:column;justify-content:center;gap:3px;padding-left:18px;font:600 12px Consolas}
+output{font:18px Consolas;color:var(--text)}
+canvas{width:100%;height:100%;min-height:0;min-width:0}
+.timeline{font:13px Consolas;color:var(--muted)}
+progress{appearance:none;flex:1;height:5px}
+progress::-webkit-progress-bar{background:var(--border);border-radius:4px}
+progress::-webkit-progress-value{background:var(--accent);border-radius:4px}
+button{cursor:pointer;background:var(--raised);border:1px solid var(--border);border-radius:7px;font:600 14px "Segoe UI";color:inherit;padding:9px 18px}
+button:hover{filter:brightness(1.18)}
+button:focus-visible{outline:2px solid white}
+button:disabled{opacity:.45;cursor:default}
+#play{width:108px;background:var(--accent);color:var(--on_accent);border-color:transparent}
+#clip{margin-left:auto}
+#clip.active,#error{color:var(--danger)}
+#clip.active{border-color:var(--danger)}
+footer{font-size:12px;color:var(--muted);min-height:16px}
+footer span:empty{display:none}
+footer span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#rows{font:13px Consolas;color:var(--muted)}
+</style>
+<header><h1>Trace replay</h1><span id="file"></span><span id="mode"></span></header>
+<main></main>
+<div class="timeline"><span id="position"></span><progress></progress><span id="total"></span></div>
+<div class="controls"><button id="play">Play</button><button id="step">+1 frame</button><button id="skip">+128 frames</button>
+<button id="clip">Record clip</button><span id="rows"></span></div>
+<footer><span id="error"></span><span id="path"></span></footer>
+<script>
+const bridge=window.chrome.webview, $=q=>document.querySelector(q)
+const colors=Array(6).fill('')
+window.addEventListener('palettechange',()=>{
+  colors.forEach((_,i)=>colors[i]=rigTheme['trace'+(i+1)])
+  document.querySelectorAll('.track').forEach((el,i)=>el.style.color=colors[i])
+})
+let values=[], channels=0, playing=false, recording=false
+function call(name) {bridge.postMessage('action '+name)}
+$('#play').onclick=()=>call(playing?'replay.pause':'replay.play')
+$('#step').onclick=()=>call('replay.step')
+$('#skip').onclick=()=>call('replay.step?count=128')
+$('#clip').onclick=()=>call(recording?'record.stop':'record.start')
+
+// Fit each trace independently so a large DC offset does not hide small changes.
+function draw(){
+  document.querySelectorAll('canvas').forEach((canvas,i)=>{
+    const scale=window.devicePixelRatio
+    const w=canvas.width=canvas.clientWidth*scale, h=canvas.height=canvas.clientHeight*scale
+    const ctx=canvas.getContext('2d')
+    ctx.strokeStyle=rigTheme.border
+    ctx.beginPath()
+    for(let j=1;j<10;j++){ctx.moveTo(w*j/10,0);ctx.lineTo(w*j/10,h)}
+    ctx.moveTo(0,h/2);ctx.lineTo(w,h/2);ctx.stroke()
+    const series=values.filter((_,index)=>index%channels===i)
+    canvas.parentElement.querySelector('output').textContent=series.length?series.at(-1).toFixed(4):'—'
+    const lo=Math.min(...series), hi=Math.max(...series)
+    const mid=(lo+hi)/2, span=hi-lo||1
+    ctx.strokeStyle=colors[i];ctx.lineWidth=1.4*scale;ctx.beginPath()
+    series.forEach((v,k)=>ctx.lineTo(k*w/Math.max(1,series.length-1),h*(.5-.76*(v-mid)/span)))
+    ctx.stroke()
+  })
+}
+window.onresize=draw
+bridge.addEventListener('message',event=>{
+  const [title,file,n,cursor,total,run,last,encoded,rec,rows,path,error]=event.data.split('|').map(decodeURIComponent)
+  if(!channels){
+    channels=Number(n)
+    $('main').style.gridTemplateRows='repeat('+channels+',minmax(0,1fr))'
+    for(let i=0;i<channels;i++){
+      const track=document.createElement('div')
+      track.className='track';track.style.color=colors[i]
+      track.innerHTML='<div class="label">CH 0'+(i+1)+'<output></output></div><canvas></canvas>'
+      $('main').append(track)
+    }
+  }
+  playing=run==='1';recording=rec==='1'
+  $('h1').textContent=title
+  $('#file').textContent=file
+  $('#mode').textContent=playing?'PLAYING':cursor===total?'COMPLETE':'PAUSED'
+  $('#play').textContent=playing?'Pause':cursor===total?'Replay':'Play'
+  $('#step').disabled=$('#skip').disabled=cursor===total
+  $('#clip').textContent=recording?'Stop clip':'Record clip'
+  $('#clip').classList.toggle('active',recording)
+  $('#rows').textContent=rows+' rows'
+  $('#position').textContent='Frame '+Number(cursor).toLocaleString('en-US')
+  $('#total').textContent=Number(total).toLocaleString('en-US')+' frames'
+  $('progress').max=Number(total);$('progress').value=Number(cursor)
+  $('#path').textContent=path||'Original batch timing  /  Independent channel scales'
+  $('#path').title=path
+  $('#error').textContent=error
+  const binary=atob(encoded.replaceAll('-','+').replaceAll('_','/'))
+  values=new Float32Array(Uint8Array.from(binary,b=>b.charCodeAt(0)).buffer).slice(-Number(last)*channels)
+  draw()
+  requestAnimationFrame(()=>requestAnimationFrame(()=>bridge.postMessage('painted')))
+})
+bridge.postMessage('ready')
+</script>
+</html>

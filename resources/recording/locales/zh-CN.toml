@@ -1,0 +1,4 @@
+[catalog]
+name = "信号录制"
+summary = "录制、暂停和保存信号"
+category = "记录与回放"

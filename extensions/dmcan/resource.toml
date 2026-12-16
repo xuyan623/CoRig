@@ -1,0 +1,8 @@
+name = "DMcan 收发调试器"
+category = { id = "devices", name = "专用设备", icon = "◇", order = 7 }
+id = "dmcan"
+version = "1.0.1"
+description = "SDK 2 instrument: DMcan"
+tags = ["DMcan", "DMcan 收发调试器", "USB2CAN 2.0.0.3：经典 CAN、设备端调度、UART、记录和估算负载"]
+assets = ["instrument.crpl"]
+instrument_sha256 = "e4031da09a3e18b8a9c57b5bde5cc5706a71a2613a08417916016938f493b1ba"

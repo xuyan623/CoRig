@@ -1,0 +1,8 @@
+name = "3D 姿态仪"
+category = { id = "visualization", name = "数据可视化", icon = "∿", order = 5 }
+id = "attitude"
+version = "0.3.0"
+description = "SDK 2 instrument: Attitude"
+tags = ["plot.attitude", "3D 姿态仪", "极简飞机或 STL/OBJ 几何模型；欧拉角/四元数独立输入，未连接为零，坐标轴和显示约定可配置"]
+assets = ["instrument.crpl"]
+instrument_sha256 = "b68cdec7324f535a3d2aae8310ecc0e8c40a07e350833604465ddfb6955e41ec"

@@ -1,0 +1,4 @@
+[catalog]
+name = "Signal playback"
+summary = "Play back recorded samples at a chosen speed."
+category = "Recording"

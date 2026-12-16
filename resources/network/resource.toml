@@ -1,0 +1,8 @@
+name = "TCP / UDP"
+category = { id = "communication", name = "通信连接", icon = "⇄", order = 2 }
+id = "network"
+version = "0.3.0"
+description = "SDK 2 instrument: Network"
+tags = ["io.network", "TCP / UDP", "TCP 客户端/多客户端服务端、UDP 收发"]
+assets = ["instrument.crpl"]
+instrument_sha256 = "478514224a9c81acbdd88d64489d34b7cd534a59a1d4d2ddafd8065560dbb90e"

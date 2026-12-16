@@ -1,0 +1,4 @@
+[catalog]
+name = "二维坐标"
+summary = "显示二维坐标与按压状态"
+category = "数据可视化"
