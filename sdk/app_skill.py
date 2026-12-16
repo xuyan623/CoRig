@@ -33,9 +33,9 @@ def move_skill(source,target):
             time.sleep(.1)
 
 
-def manage(operation, dest=None, *, source=SOURCE, preserve=False):
+def install_one(operation, dest=None, *, source=SOURCE, preserve=False,name=NAME):
     """Use a dedicated subdirectory. Only replace a verified, unmodified installation."""
-    folder = (dest or Path.home()/".agents"/"skills").resolve()/NAME
+    folder = (dest or Path.home()/".agents"/"skills").resolve()/name
     if not (source/"SKILL.md").is_file():
         raise ValueError("Missing bundled skill")
     if operation=="path":
@@ -50,7 +50,7 @@ def manage(operation, dest=None, *, source=SOURCE, preserve=False):
                 state = "current" if actual==version else "outdated"
     if operation in ("install","update") and state!="current":
         if state=="modified" and preserve:
-            return dict(name=NAME,status="preserved",path=str(folder),source=str(source))
+            return dict(name=name,status="preserved",path=str(folder),source=str(source))
         if state=="modified" or (operation=="install" and state=="outdated"):
             raise ValueError(f"Preserving existing skill: {folder} ({state})")
         folder.parent.mkdir(parents=True,exist_ok=True)
@@ -74,4 +74,36 @@ def manage(operation, dest=None, *, source=SOURCE, preserve=False):
                 if not backup.exists() or (folder.exists() and fingerprint(folder)==version):
                     shutil.rmtree(tmp)
         state = "current"
-    return dict(name=NAME,status=state,path=str(folder),source=str(source))
+    return dict(name=name,status=state,path=str(folder),source=str(source))
+
+
+def manage(operation,dest=None,*,source=SOURCE,preserve=False):
+    """Keep one shared guide and install only small discoverable entry files."""
+    result=install_one(operation,dest,source=source,preserve=preserve)
+    if operation=="path": return result
+    branches={}
+    for item in sorted((source.parent/"corig/skills").glob("*/SKILL.md")):
+        name="corig-"+item.parent.name
+        with TemporaryDirectory() as folder:
+            path=Path(folder)
+            text=item.read_text("utf8").replace("name: "+item.parent.name+"\n","name: "+name+"\n",1)
+            text=text.replace("若使用插件，参考 ../../references/workflow.md。","参考 ../corig-app/references/workflow.md。")
+            (path/"SKILL.md").write_text(text,"utf8")
+            branches[name]=install_one(operation,dest,source=path,name=name,preserve=preserve)["status"]
+    if any(v!="current" for v in branches.values()) and result["status"]=="current":
+        result["status"]="preserved" if preserve else "outdated"
+    return dict(result,branches=branches)
+
+
+def expose(profile,dest=None):
+    """Custom entries are separate from the official bundle and survive upgrades."""
+    import profiles
+    if not profile or profile in ("app","create","modify","review","deliver",*profiles.BUILTINS):
+        raise ValueError("Choose an existing custom profile")
+    profiles.resolve(profile)
+    name="corig-"+profile
+    with TemporaryDirectory() as folder:
+        path=Path(folder)
+        (path/"SKILL.md").write_text(f"---\nname: {name}\ndescription: 显式使用 {profile} 规格创建 CoRig 工程。\n---\n\n"
+            f"按 ../corig-app/SKILL.md 工作，先运行 corig profile resolve {profile}，新建时传递 --profile {profile}。\n","utf8")
+        return install_one("install",dest,source=path,name=name)

@@ -105,6 +105,7 @@ def publish(output: Path, entry: Path | None, archive: bool = False) -> dict:
             shutil.copyfile(ROOT/"build/deps/application.ico",stage/"branding/application.ico")
             for name in ("resources", "examples", "builtin", "skills"):
                 shutil.copytree(ROOT / name, stage / name, ignore=ignore)
+            shutil.copytree(stage/"skills/corig-app/references",stage/"skills/corig/references")
             shutil.copyfile(ROOT / "docs/USAGE.md", stage / "README.md")
             shutil.copyfile(ROOT / "docs/INSTRUMENTS.md", stage / "INSTRUMENTS.md")
             resources = sorted(p.name for p in (stage / "resources").iterdir() if p.is_dir())

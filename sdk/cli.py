@@ -106,7 +106,8 @@ def main(exe: str, args: list[str]) -> object:
         import profiles
         profiles.commands(cmds)
         skill = cmds.add_parser("skill",help="Locate or install the bundled app authoring skill")
-        skill.add_argument("operation",choices=("path","status","install","update"))
+        skill.add_argument("operation",choices=("path","status","install","update","expose","plugin"))
+        skill.add_argument("profile",nargs="?")
         skill.add_argument("--dest",type=Path,help="Parent skills directory")
         launcher = cmds.add_parser("launcher",help="Open the application launcher")
         launcher.add_argument("--hidden",action="store_true")
@@ -176,7 +177,9 @@ def main(exe: str, args: list[str]) -> object:
     if options.op in ("install","update","uninstall"):
         return lifecycle.execute(options,Path(exe).parent)
     if options.op=="skill":
-        from app_skill import manage
+        from app_skill import manage,expose
+        if options.operation=="expose": return expose(options.profile,options.dest)
+        if options.operation=="plugin": return dict(path=str(Path(__file__).resolve().parents[1]/"skills/corig"))
         return manage(options.operation,options.dest)
     if packaged and options.op == "run":
         if options.script.resolve() != app_dir / "main.py" or not (app_dir / "corig.lock").is_file():

@@ -1,13 +1,14 @@
 ---
 name: corig-app
-description: Build, inspect, test and deliver Windows instruments and device dashboards using CoRig Python, UI resources and corig.exe. Use for 上位机、串口、数据采集、调试面板、波形、隐藏截图、回放和便携交付. Excludes the legacy CoRig-u editor and changes to CoRig itself.
+description: CoRig 上位机开发总入口，按用户显式选择的规格组合 Python 资源、验证界面及交付。适用于串口、仪表、记录和设备调试。排除 CoRig 自身的开发。
 ---
 
-# 用 CoRig 创建上位机
+# CoRig 上位机
 
-先用用户指定的工具包。以下命令中 `$c` 指向开发版 corig.exe。检查 `& $c --version` 和 `& $c --help`，Beta 2 提供 new、check、preview、ui。旧版或交付应用缺少命令时说明差异。只打开可信代码。
+使用指定的工具包，先核对 corig --version。Beta 3 使用以下规则。旧工具包按实际 --help 操作。
 
-1. 根据用户要完成的操作找现有协议、数据源、历史数据和交付目标。沿用已验证实现。按需看[工作流](references/workflow.md)和[设备接入](references/device-integration.md)。未经授权不连接或写设备，不中断现有实例。
-2. 用 search、inspect --api 和 examples 查接口。先选高频操作和读数，再选布局。按需看[组合](references/composition.md)、[界面](references/interface-design.md)、[状态](references/state-management.md)与[曲线](references/visualization.md)。不要照搬固定页签或新增无用途的组件。
-3. 用 check 静态检查，受信工程用 ui review 隐藏检查各页，实际看首屏、运行、异常和最小窗口截图。修复问题后复验。见[验证](references/verification.md)及[排错](references/troubleshooting.md)。普通 --hidden 仍会执行真实业务。
-4. 按目标[交付](references/delivery.md)。报告实际验证了哪些数据和操作，分开说明仿真、回放和实机。只关闭自己启动的实例。
+1. 创建时执行 corig profile resolve。显式子技能指定的 profile 优先于个人默认，用户指定单项通过 --set 覆盖。未选择时缺省 Quick。禁止从自然语言措辞推测交付等级。维护时沿用工程配置和行为，只改要求的部分。单独授权前不执行 Git 操作。
+2. 先找已有协议、数据源和工程。按需用 suggest、inspect --api 和 examples。优先复用官方组合与布局，先安排主要操作、读数和异常恢复，再收纳次要参数。无需自绘 HTML。参考 [界面](references/interface-design.md)、[组合](references/composition.md)、[设备](references/device-integration.md)。
+3. new 提供可运行起点。替换与业务无关的示范逻辑，不附加用户未选的文档、测试文件、图标、翻译或发布包。快捷方式指向实际入口。单语言可直接写业务文案。多语言同步项目字典并检查缺项。配置启用独立交付时才运行 build。
+4. 先 check。只对可信工程执行 ui review 工程 --quick，使用 --output 新目录查看首屏，验证核心交互、禁用和错误恢复。标准规格追加窄屏和启用的主题语言。完整规格使用 --full，交付时 build --portable --verify，启用 archive 时追加 --zip。--changed 仅作迭代辅助。按需阅读 [验证](references/verification.md)、[交付](references/delivery.md)。
+5. 未经明确授权不接入设备、不发送动作、不打断现有实例。隐藏窗口不是设备隔离。风险检查不因规格简化而省略。只关闭本轮启动的实例，区分静态、预览、回放、实机证据。交付实际入口、验证结果与未覆盖项。
