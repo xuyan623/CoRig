@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>CoRig</title>
+<style>
+*{box-sizing:border-box}
+body{margin:auto;max-width:1120px;background:var(--background);color:var(--text);font:var(--size) var(--family),"Microsoft YaHei UI",sans-serif;padding:22px clamp(18px,5vw,68px) 60px}
+header,nav,.row,.ops,.identity,.name{display:flex;align-items:center;gap:9px}
+header{flex-wrap:wrap;border-bottom:1px solid var(--border);padding-bottom:19px;margin-bottom:28px}
+.identity{font:650 25px "Segoe UI";letter-spacing:-1px;margin-right:auto}
+.identity svg{width:40px;color:var(--accent)}
+button{font:inherit;border:1px solid transparent;background:none;color:inherit;cursor:pointer;border-radius:8px}
+button:hover{background:var(--hover);color:var(--accent)}
+button:focus-visible{outline:2px solid var(--accent)}
+button.open{background:var(--accent);color:var(--on_accent);font-weight:600}
+nav{gap:6px;margin-bottom:16px;flex-wrap:wrap}
+nav button{margin-right:6px;color:var(--muted)}
+nav button[aria-pressed=true]{color:var(--text);background:var(--raised);border-color:var(--border)}
+main{display:flex;flex-direction:column;gap:4px}
+.row{border-bottom:1px solid var(--border);padding:12px 2px}
+.name{flex:1;gap:17px;min-width:0;text-align:left;padding:7px 9px}
+.name>span:last-child{display:grid;gap:6px;min-width:0}
+strong{font-size:17px;font-weight:600}
+small{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--muted);font:12px Consolas,monospace}
+.mark{display:grid;place-items:center;background:var(--surface);border-radius:12px;border:1px solid var(--border);width:48px;height:48px;flex-shrink:0}
+.mark img{width:40px;height:40px}
+.mark svg.rig-glyph{height:26px;width:26px}
+.ops{gap:3px;color:var(--muted)}
+.ops .launch{color:var(--accent)}
+.ops .pinned{color:var(--warning)}
+.empty{color:var(--muted);padding:40px 6px}
+footer{position:fixed;bottom:0;left:0;right:0;display:flex;align-items:center;gap:12px;background:var(--surface);padding:9px 5vw;color:var(--muted);font-size:13px}
+footer span{flex:1;overflow-wrap:anywhere}
+select{border:0;color:var(--text);background:var(--surface);padding:4px;font:inherit}
+@media(max-width:630px){.row{flex-wrap:wrap}.ops{margin-left:auto}.name{flex-basis:100%}header{flex-wrap:wrap}}
+</style>
+<header>
+<div class="identity"><svg viewBox="0 0 40 40" fill="none"><path d="M2 22h8l5-15 7 26 5-16 3 5h8" stroke="currentColor" stroke-width="3.4" stroke-linejoin="round"/></svg>CoRig</div>
+</header>
+<nav></nav>
+<main></main>
+<footer><span role="status"></span><select data-language></select><select data-appearance></select></footer>
+<script>
+const bridge=window.chrome.webview,ui=window.rigUI
+const area=document.querySelector('main'),nav=document.querySelector('nav'),head=document.querySelector('header')
+let records=[],selected='',pending=false,signature=''
+function command(kind,target=''){
+  bridge.postMessage('action choose?'+new URLSearchParams({kind,target}))
+}
+function create(parent,tag,cls='',text=''){
+  const el=document.createElement(tag)
+  el.className=cls;el.textContent=text;parent.append(el);return el
+}
+function icon(parent,glyph,key,fn,label=false){
+  const b=ui.action(create(parent,'button'),glyph,'@tr:'+key,label?'@tr:'+key:'')
+  b.onclick=fn
+  return b
+}
+function group(r){
+  return r.running?'running':r.example?'examples':'recent'
+}
+function paint(){
+  head.querySelectorAll('button').forEach(b=>b.remove())
+  for(const [glyph,key] of [['boxes','skill'],['library','library'],['settings','appearance'],['file-code-2','open_file'],['folder-open','open_dir']]){
+    const b=icon(head,glyph,key,()=>command(key),key==='open_dir')
+    if(key==='open_dir')b.classList.add('open')
+    if(key==='skill')ui.action(b,glyph,'@tr:skill','@tr:skill_title')
+  }
+  nav.replaceChildren()
+  area.replaceChildren()
+  for(const [glyph,key] of [['clock-3','recent'],['star','favorites'],['activity','running'],['layers','examples']]){
+    const b=icon(nav,glyph,key,()=>{selected=key;paint()},true)
+    b.ariaPressed=String(selected===key)
+  }
+  for(const r of records.filter(row=>selected==='favorites'?row.fav==='1':group(row)===selected)){
+    const row=create(area,'div','row')
+    const name=create(row,r.running?'div':'button','name')
+    const mark=create(name,'span','mark')
+    if(r.icon){
+      const image=create(mark,'img')
+      image.alt=''
+      image.src=r.icon
+    }else mark.append(ui.glyph(r.running?'activity':'app-window'))
+    const lines=create(name,'span')
+    create(lines,'strong','',r.example==='controls'?ui.t('motor'):r.name)
+    create(lines,'small','',r.running?'PID '+r.pid:r.path)
+    if(r.running)continue
+    if(!r.id){name.disabled=true;create(row,'small','',ui.t('missing'));continue}
+    name.onclick=()=>command('run',r.id)
+    const ops=create(row,'div','ops')
+    const favorite=r.fav==='1'
+    icon(ops,'star',favorite?'unfavorite':'favorite',()=>command(favorite?'unfavorite':'favorite',r.id)).classList.toggle('pinned',favorite)
+    for(const [glyph,key] of [['arrow-up-right','shortcut'],['package','build'],['play','run']]){
+      const b=icon(ops,glyph,key,()=>command(key,r.id))
+      if(key==='run')b.classList.add('launch')
+    }
+  }
+  if(!area.children.length)create(area,'div','empty',ui.t('no_'+selected))
+  for(const b of document.querySelectorAll('header button,.ops button,button.name:not(:disabled)'))b.disabled=pending
+}
+window.addEventListener('palettechange',()=>{signature=''})
+bridge.addEventListener('message',e=>{
+  if(e.data!==signature){
+    signature=e.data
+    const [,busy,notice,...rows]=e.data.split('|').map(decodeURIComponent)
+    pending=busy==='1'
+    records=rows.map(row=>Object.fromEntries(new URLSearchParams(row)))
+    if(!selected)selected=records.some(r=>group(r)==='recent')?'recent':'examples'
+    document.querySelector('footer span').textContent=notice
+    paint()
+  }
+  requestAnimationFrame(()=>requestAnimationFrame(()=>bridge.postMessage('painted')))
+})
+bridge.postMessage('ready')
+</script>
+</html>

@@ -1,0 +1,154 @@
+"""Small project launcher. Application processes own their windows independently."""
+from pathlib import Path
+from base64 import b64encode
+from functools import lru_cache
+from threading import Thread
+import os
+import re
+import time
+from urllib.parse import urlencode
+from corig import App, tr
+from common import SESSIONS
+import catalog
+import cli
+import desktop
+import languages
+import release
+import runtime
+
+ROOT = Path(__file__).resolve().parents[2]
+app = App("CoRig")
+
+
+@lru_cache(maxsize=64)
+def thumbnail(path: Path, modified: int) -> str:
+    """Use the smallest adequate PNG from the same ICO as the project window."""
+    from struct import unpack_from
+    data = path.read_bytes()
+    frames = []
+    for index in range(unpack_from("<H",data,4)[0]):
+        width = data[6+index*16] or 256
+        length, offset = unpack_from("<II",data,14+index*16)
+        frame = data[offset:offset+length]
+        if frame.startswith(b"\x89PNG"):
+            frames.append((abs(64-width),frame))
+    if frames:
+        return "data:image/png;base64,"+b64encode(min(frames)[1]).decode()
+    return "data:image/x-icon;base64,"+b64encode(data).decode()
+
+
+class Launcher:
+    page = ROOT/"web/launcher.html"
+    devices = {}
+    global_settings = True
+    refresh_seconds = .3
+    live = True
+
+    def __init__(self):
+        self.busy = False
+        self.notice = ""
+        self.running = []
+        self.deadline = 0.
+        self.targets = {}
+        self.poller = None
+
+    def fields(self, snapshot: dict) -> list[str]:
+        rows = []
+        targets = {}
+        projects = desktop.history()
+        known = {Path(item["path"]) for item in projects}
+        for script in sorted((ROOT/"examples").glob("*/main.py")):
+            path = script.parent
+            name = path.name
+            if path not in known and path/"main.py" not in known:
+                projects.append(dict(path=str(path),example=name,favorite=False))
+        for item in projects:
+            path = Path(item["path"])
+            try:
+                script = catalog.project_entry(path)
+                info = catalog.project_settings(script.parent).get("app",{})
+                title = info.get("name",script.stem if script.stem!="main" else script.parent.name)
+                key = str(path)
+                targets[key] = path
+                icon = desktop.project_icon(script.parent,info)
+                image = thumbnail(icon,icon.stat().st_mtime_ns)
+            except (OSError,ValueError,RuntimeError):
+                title, key, image = path.name, "", ""
+            rows.append(urlencode(dict(id=key,name=title,path=path,icon=image,fav=int(item["favorite"]),
+                                       example=item.get("example",""))))
+        self.targets = targets
+        if time.monotonic() >= self.deadline and not (self.poller and self.poller.is_alive()):
+            self.deadline = time.monotonic()+2
+            self.poller = Thread(target=self.refresh_sessions, daemon=True)
+            self.poller.start()
+        return ["1" if self.busy else "0",languages.text(self.notice),*rows,*self.running]
+
+    def refresh_sessions(self):
+        """Never wait for another launcher on the UI thread."""
+        running = []
+        for file in SESSIONS.iterdir():
+            if file.name==runtime.launcher_id or not re.fullmatch("[0-9a-f]{16}",file.name):
+                continue
+            try:
+                status = cli.request(file.name,op="status")
+                running.append(urlencode(dict(running=file.name,name=status["title"],pid=status["pid"])))
+            except (OSError,EOFError,ValueError):
+                continue
+        self.running = running
+
+    def execute(self, kind: str, target: Path | None):
+        try:
+            exe=runtime.executable
+            if kind=="skill":
+                from app_skill import manage
+                manage("update")
+                self.notice=tr("skill_ok")
+                return
+            if kind in ("appearance","library"):
+                cli.start(exe,ROOT/"builtin"/kind/"main.py",False,False)
+                return
+            if kind in ("open_file","open_dir"):
+                choice=desktop.choose(languages.MESSAGES["pick" if kind=="open_file" else "open_dir"],kind=="open_dir")
+                if not choice:
+                    return
+                target=Path(choice)
+            if target is None:
+                raise ValueError("Project no longer available")
+            if kind in ("favorite","unfavorite"):
+                desktop.remember(target,kind=="favorite")
+            elif kind=="shortcut":
+                self.notice=desktop.shortcut(exe,target)["shortcut"]
+            elif kind=="build":
+                folder=desktop.choose(languages.MESSAGES["destination"],True)
+                if folder:
+                    entry=catalog.project_entry(target)
+                    name=catalog.project_settings(entry.parent).get("app",{}).get("name",entry.parent.name)
+                    self.notice=release.publish(Path(folder)/name,entry,True)["zip"]
+            elif kind in ("run","open_file","open_dir"):
+                cli.start(exe,target,False,False)
+                desktop.remember(target)
+                self.notice=tr("appReady")
+            else:
+                raise ValueError("Unknown launcher command")
+        except Exception as exc:
+            self.notice=str(exc)
+        finally:
+            self.busy=False
+            self.deadline=0.
+
+
+launcher=Launcher()
+
+
+@app.action
+def choose(kind: str, target: str = ""):
+    """Open a picker or act on a listed project."""
+    if launcher.busy:
+        raise ValueError("Launcher is busy")
+    launcher.busy=True
+    launcher.notice=tr("busy")
+    Thread(target=launcher.execute,args=(kind,launcher.targets.get(target)),daemon=True).start()
+
+
+app.show(launcher)
+app.run()
