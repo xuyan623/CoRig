@@ -1,6 +1,7 @@
 """Bounded read-only HTTP JSON sampling, independent of the UI and device command path."""
 from http.client import HTTPConnection, HTTPException
 import json
+import os
 from threading import Event, Thread
 from time import monotonic
 
@@ -8,6 +9,8 @@ from time import monotonic
 class Snapshot:
     """Single-producer mailbox. Replacing the mailbox isolates late replies after reconnect."""
     def __init__(self, host, port, path, interval=.1, timeout=.45):
+        if os.getenv("CORIG_PREVIEW")=="1":
+            raise PermissionError("HTTP unavailable in preview")
         if not path.startswith("/") or interval <= 0 or timeout <= 0:
             raise ValueError("Invalid snapshot settings")
         self.latest = None

@@ -1,4 +1,5 @@
 """Windows serial resource. Opening a port always requires an explicit call."""
+import os
 import re
 import threading
 import winreg
@@ -43,6 +44,8 @@ class Serial:
     @action
     def open(self, port: str = "", baudrate: int | None = None) -> None:
         """Connect using the given port and baud rate or the previously selected settings."""
+        if os.getenv("CORIG_PREVIEW")=="1":
+            raise RuntimeError("Serial devices are unavailable in preview")
         if self._device and self._device.is_open:
             raise ValueError("Already connected. Close before changing settings.")
         self.close()

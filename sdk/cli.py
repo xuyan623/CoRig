@@ -86,6 +86,8 @@ def main(exe: str, args: list[str]) -> object:
     run.add_argument("script", type=Path)
     run.add_argument("--hidden", action="store_true")
     run.add_argument("--full", action="store_true")
+    from authoring import commands
+    commands(cmds,packaged)
     cmds.add_parser("list", help="List running applications")
     language = cmds.add_parser("language", help="Select UI language without changing CLI identifiers")
     language.add_argument("operation", choices=("list","get","set"), default="get", nargs="?")
@@ -125,6 +127,7 @@ def main(exe: str, args: list[str]) -> object:
                 output.add_argument("--editable", action="store_true", help="Save a working copy with a reference lock")
             if name=="build":
                 output.add_argument("--portable", action="store_true",help="Build a portable directory (default)")
+                output.add_argument("--verify",action="store_true")
                 output.add_argument("--zip",action="store_true",help="Also write a verified ZIP")
     for op in ("status", "capture", "stop", "call", "inspect", "batch", "read"):
         cmd = cmds.add_parser(op)
@@ -142,6 +145,7 @@ def main(exe: str, args: list[str]) -> object:
             cmd.add_argument("steps", nargs="+", help='Quoted "action key=value" commands, in order')
         if op == "inspect" and not packaged:
             select = cmd.add_mutually_exclusive_group()
+            select.add_argument("--api",action="store_true")
             select.add_argument("--views", action="store_true")
             select.add_argument("--view")
             cmd.add_argument("resource", nargs="?", help="Resource id, or omit to inspect a running app")
@@ -152,6 +156,10 @@ def main(exe: str, args: list[str]) -> object:
             cmd.add_argument("--view", default="dashboard")
             cmd.add_argument("--output", required=True, type=Path)
     options = parser.parse_args(args)
+    if options.op in ("new","doctor","check","ui","preview"):
+        from authoring import execute
+        SESSIONS.mkdir(parents=True,exist_ok=True)
+        return execute(options,exe,start,request)
     if options.op=="skill":
         from app_skill import manage
         return manage(options.operation,options.dest)
@@ -192,7 +200,11 @@ def main(exe: str, args: list[str]) -> object:
         entry = catalog.project_entry(options.entry)
         config = catalog.project_settings(entry.parent)
         name = config.get("app",{}).get("name",entry.parent.name)
-        return publish(options.output or Path("dist")/name, entry, options.zip)
+        result = publish(options.output or Path("dist")/name, entry, options.zip)
+        if options.verify:
+            from authoring import verify_product
+            result["verified"] = verify_product(result)
+        return result
     if options.op == "categories":
         from collections import Counter
         return dict(Counter(c for r in catalog.search("") for c in r["categories"]))
@@ -213,6 +225,13 @@ def main(exe: str, args: list[str]) -> object:
         if options.app:
             parser.error("Choose either a resource id or --app")
         info = catalog.describe(options.resource)
+        if options.api:
+            if options.resource=="curves":
+                info["stream_api"] = catalog.describe("waveform")["classes"]
+            from corig.ui import STYLE
+            info["placement_options"]=sorted(STYLE)
+            info["examples_command"] = "corig examples "+options.resource
+            return info
         if options.views:
             return info["views"]
         if options.view:

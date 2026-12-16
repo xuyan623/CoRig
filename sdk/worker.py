@@ -26,6 +26,13 @@ languages.PROJECT = script.parent
 languages.SETTING = appearance.get("language", "")
 runtime.project_theme = appearance.get("theme", "")
 runtime.project_title = config.get("app",{}).get("title","")
+# Preview is for trusted projects. Refuse accidental direct Python networking before import.
+# Native extensions and arbitrary user code are not isolated by this hook.
+if os.getenv("CORIG_PREVIEW")=="1":
+    def offline(event, args):
+        if event in ("socket.connect","socket.sendto","socket.bind","socket.getaddrinfo"):
+            raise PermissionError("Network unavailable in CoRig preview")
+    sys.addaudithook(offline)
 sys.argv = [str(script)]
 sys.path.insert(1, str(script.parent))
 runpy.run_path(str(script), run_name="__main__")

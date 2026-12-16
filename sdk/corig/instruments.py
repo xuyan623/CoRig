@@ -120,6 +120,7 @@ class Station:
     def __init__(self, title: str, *, theme: str = "", accent: str = "",
                  interpreter: Path | None = None, preview: bool = False, **devices: Instrument):
         self.theme, self.accent = theme, accent
+        preview = preview or os.getenv("CORIG_PREVIEW")=="1"
         # Only SDK workers use the selected scientific environment. The host stays isolated.
         self.interpreter = Path(interpreter or sys.executable).resolve(strict=True)
         if not self.interpreter.is_file():
