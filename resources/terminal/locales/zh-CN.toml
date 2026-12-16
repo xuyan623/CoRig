@@ -1,0 +1,4 @@
+[catalog]
+name = "串口终端"
+summary = "收发文本或十六进制字节"
+category = "终端与调试"

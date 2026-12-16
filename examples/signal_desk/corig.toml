@@ -1,0 +1,14 @@
+[app]
+name = "SignalDesk"
+title = "@tr:app:title"
+version = "1.0.0"
+description = "SignalDesk six-channel serial recorder"
+entry = "main.py"
+icon = "assets/signal.svg"
+
+[appearance]
+theme = "dark"
+language = "system"
+
+[build]
+include = ["src", "assets", "locales", "icons"]

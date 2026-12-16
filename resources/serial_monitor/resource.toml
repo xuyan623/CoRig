@@ -1,0 +1,9 @@
+name = "Serial Monitor"
+category = { id = "diagnostics", name = "终端与调试", icon = "›_", order = 4 }
+id = "serial_monitor"
+version = "0.2.0"
+description = "Serial connection, waveform and CSV recorder dashboard."
+tags = ["串口","波形","记录","示波器"]
+assets = []
+python = []
+views = { dashboard = { renderer = "page" } }

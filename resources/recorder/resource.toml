@@ -1,0 +1,8 @@
+name = "Recorder"
+category = { id = "recording", name = "记录与回放", icon = "◷", order = 6 }
+id = "recorder"
+version = "0.1.0"
+description = "Asynchronous CSV sample recording with queue statistics."
+tags = ["数据","记录","保存","csv"]
+assets = []
+python = []

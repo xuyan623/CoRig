@@ -1,0 +1,4 @@
+[catalog]
+name = "CSV记录器"
+summary = "按顺序记录采样到 CSV"
+category = "记录与回放"

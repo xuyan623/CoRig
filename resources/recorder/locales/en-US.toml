@@ -1,0 +1,4 @@
+[catalog]
+name = "CSV recorder"
+summary = "Write ordered samples to CSV."
+category = "Recording"

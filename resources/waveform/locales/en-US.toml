@@ -1,0 +1,4 @@
+[catalog]
+name = "Waveform"
+summary = "Plot multiple channels with hold and zoom."
+category = "Visualization"

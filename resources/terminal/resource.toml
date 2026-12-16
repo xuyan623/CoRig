@@ -1,0 +1,11 @@
+name = "Terminal"
+category = { id = "diagnostics", name = "终端与调试", icon = "›_", order = 4 }
+id = "terminal"
+version = "0.1.0"
+description = "Single and dual serial terminal with connection controls."
+tags = ["串口","终端","收发"]
+assets = ["terminal.html"]
+python = []
+views = { dashboard = { renderer = "page" } }
+
+examples = ["examples/single_serial.py", "examples/dual_serial.py"]

@@ -1,0 +1,8 @@
+name = "Float Decoder"
+category = { id = "protocol", name = "协议编解码", icon = "⌘", order = 3 }
+id = "float_decoder"
+version = "0.1.0"
+description = "Decode little-endian float32 frames from a byte stream."
+tags = ["浮点","解码","协议","解析"]
+assets = []
+python = []

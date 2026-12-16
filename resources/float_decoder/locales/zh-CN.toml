@@ -1,0 +1,4 @@
+[catalog]
+name = "浮点解码"
+summary = "解析多通道浮点数据"
+category = "协议编解码"

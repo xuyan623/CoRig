@@ -1,0 +1,4 @@
+[catalog]
+name = "波形"
+summary = "多通道波形、冻结和缩放"
+category = "数据可视化"

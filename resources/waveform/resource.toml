@@ -1,0 +1,22 @@
+name = "Waveform"
+category = { id = "visualization", name = "数据可视化", icon = "∿", order = 5 }
+id = "waveform"
+version = "0.2.0"
+description = "Interactive SampleStream curves, zoom, pan, channels, FFT, CSV, PNG and SVG."
+tags = ["波形","显示","示波器","plot"]
+assets = []
+python = []
+
+[views.plot]
+show_grid = true
+show_legend = true
+line_width = 2
+colors = []
+
+[views.compact]
+show_grid = false
+show_legend = false
+line_width = 2
+colors = []
+
+[views.statistics]

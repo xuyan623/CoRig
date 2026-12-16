@@ -1,0 +1,24 @@
+name = "Serial"
+category = { id = "communication", name = "通信连接", icon = "⇄", order = 2 }
+id = "serial"
+version = "0.1.0"
+description = "Windows serial communication with text and hexadecimal transfer."
+tags = ["串口","通信","uart","com"]
+assets = []
+python = ["pyserial==3.5"]
+
+[views.connection]
+show_baudrate = true
+show_refresh = true
+
+[views.compact]
+show_baudrate = false
+show_refresh = false
+
+[views.indicator]
+
+[views.statistics]
+
+[views.full]
+show_baudrate = true
+show_refresh = true

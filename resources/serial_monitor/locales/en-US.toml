@@ -1,0 +1,4 @@
+[catalog]
+name = "Serial monitor"
+summary = "Inspect live signals and record samples."
+category = "Diagnostics"

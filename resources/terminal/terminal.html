@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Serial Terminal</title>
+<style>
+:root{accent-color:var(--accent)}
+*{box-sizing:border-box}
+body{margin:0;color:var(--text);background:var(--background);font:14px "Segoe UI",sans-serif}
+header,main{max-width:1600px;margin:auto}
+header,.row,.config,.compose,.rail,.metrics,.counter{display:flex;align-items:center;gap:10px}
+header{height:76px;padding:0 24px}
+h1{font-size:22px;font-weight:650;letter-spacing:-.65px;margin:0}
+.logo{display:grid;place-items:center;background:var(--accent);border-radius:11px;color:var(--on_accent);width:38px;height:var(--control_height)}
+.brand{margin-left:auto;font-size:15px;font-weight:650;letter-spacing:-.4px;color:var(--muted)}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(375px,100%),1fr));gap:16px;padding:0 22px 22px}
+article{display:flex;flex-direction:column;gap:14px;border:1px solid var(--border);border-radius:16px;background:var(--surface);padding:18px;min-width:0;box-shadow:0 3px 8px #42558309}
+h2{margin:0;font-size:15px;font-weight:650}
+.id{font:bold 14px Consolas;color:var(--accent);background:var(--surface);padding:5px 9px;border-radius:6px}
+.status{margin-left:auto;display:flex;align-items:center;gap:7px;font-weight:600;font-size:12px;color:var(--muted)}
+.status:before{content:"";background:var(--muted);width:8px;height:8px;border-radius:50%}
+.live .status{color:var(--accent)}.live .status:before{background:var(--accent);box-shadow:0 0 0 4px var(--raised)}
+button,input,select{border:1px solid var(--border);background:var(--input);color:var(--text);font:inherit;border-radius:var(--radius);height:37px;padding:0 10px;min-width:0}
+button,select{cursor:pointer}button{font-weight:600}
+button:hover{background:var(--hover)}button:disabled{cursor:default;opacity:.42}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.primary{color:var(--on_accent);background:var(--accent);border-color:var(--accent);padding:0 18px}.primary:hover{background:var(--accent)}
+.live .connect{background:var(--surface);border-color:var(--danger);color:var(--danger)}
+.config{gap:8px}.config select,.config input{flex:1;width:0}
+.refresh{font-size:20px;line-height:1;width:37px;padding:0}
+.console{flex:1;display:flex;flex-direction:column;border-radius:11px;background:var(--background);color:var(--text);overflow:hidden}
+.rail{padding:9px 14px;border-bottom:1px solid var(--border)}
+.rail button{border:0;height:26px;font-size:12px;color:var(--muted);background:transparent;padding:0 8px}
+.rail button:hover,.rail button[aria-pressed=true]{background:var(--hover);color:var(--text)}
+.rail .clear{margin-left:auto}
+.mode{display:flex;gap:2px}.stream{padding:13px 15px;display:flex;flex-direction:column;gap:7px;min-height:0}
+.rx{flex:1}.tx{border-top:1px solid var(--border)}
+.counter{font:12px Consolas,monospace;color:var(--muted)}.counter strong{letter-spacing:1px;color:var(--accent)}
+.tx strong{color:var(--trace3)}
+pre{margin:0;font:14px/1.5 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;scrollbar-color:var(--muted) transparent}
+.rx pre{height:max(65px,calc(100vh - 500px));flex:auto}.tx pre{height:42px}
+pre:empty:after{content:attr(data-hint);color:var(--muted);font:13px 'Segoe UI'}
+.compose input{flex:1}.compose{gap:7px}
+.metrics{font-size:12px;color:var(--muted);justify-content:space-between}
+.error{color:var(--danger);overflow-wrap:anywhere}.error:empty{display:none}
+@media(max-width:840px){main{padding:0 12px 12px;gap:10px}header{padding:0 14px;height:66px}article{padding:12px}}
+@media(max-width:425px){.config{flex-wrap:wrap}.config .connect{width:100%}.primary{padding:0 10px}.brand{display:none}}
+</style>
+<header>
+<div class="logo"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 5 7 7-7 7M13 19h6"/></svg></div>
+<h1></h1><span class="brand">CoRig</span>
+</header>
+<main></main>
+<template>
+<article>
+  <div class="row"><span class="id"></span><h2></h2><span class="status"></span></div>
+  <div class="config">
+    <select></select>
+    <button class="refresh"></button>
+    <input type="number" required min="1" max="4000000" list="rates">
+    <button class="connect primary"></button>
+  </div>
+  <div class="console">
+    <div class="rail"><div class="mode"><button aria-pressed="true"></button><button>HEX</button></div>
+    <button class="clear"></button></div>
+    <div class="stream rx"><div class="counter"><strong>↓ RX</strong><span></span></div>
+    <pre></pre></div>
+    <div class="stream tx"><div class="counter"><strong>↑ TX</strong><span></span></div>
+    <pre></pre></div>
+  </div>
+  <div class="compose">
+    <select><option value="text"></option><option value="hex">HEX</option></select>
+    <input type="text">
+    <button class="primary"></button>
+  </div>
+  <div class="error" role="alert"></div>
+  <div class="metrics"><span>8N1 · No flow control</span><span>Last 2,048 bytes per direction</span></div>
+</article>
+</template>
+<datalist id="rates"><option>9600</option><option>57600</option><option>115200</option><option>460800</option><option>921600</option></datalist>
+<script>
+const bridge = window.chrome.webview
+const panels = new Map()
+const decoder = new TextDecoder('utf-8',{fatal:true})
+
+// Binary payloads must remain legible even in text mode.
+function formatBytes(pairs, hex) {
+  if (hex) return pairs.join(' ').toUpperCase()
+  const bytes = Uint8Array.from(pairs, b=>parseInt(b,16))
+  const escapeByte = b => '\\x'+b.toString(16).padStart(2,'0').toUpperCase()
+  try {
+    return decoder.decode(bytes).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g,c=>escapeByte(c.charCodeAt(0)))
+  } catch {
+    return Array.from(bytes,b=>b>=32 && b<127 ? String.fromCharCode(b) : escapeByte(b)).join('')
+  }
+}
+
+// Preserve edits, scroll position and display mode across receive updates.
+function createPanel(name) {
+  const card = document.querySelector('template').content.firstElementChild.cloneNode(true)
+  const get = selector => card.querySelector(selector)
+  const port = get('.config select'), rate = get('.config input'), connect = get('.connect')
+  const input = get('.compose input'), format = get('.compose select'), send = get('.compose button')
+  let current, hex = false
+  get('.id').textContent = name.toUpperCase()
+  card.setAttribute('aria-label', rigUI.t('port')+' '+name)
+  function call(method, args = {}) {
+    bridge.postMessage('action '+name+'.'+method+'?'+new URLSearchParams(args))
+  }
+  function display(direction, count, bytes) {
+    const log = get('.'+direction+' pre')
+    const end = log.scrollHeight - log.scrollTop - log.clientHeight < 4
+    const pairs = bytes.match(/../g) || []
+    const text = formatBytes(pairs, hex)
+    if (log.textContent !== text) {
+      log.textContent = text
+      if (end) log.scrollTop = log.scrollHeight
+    }
+    get('.'+direction+' .counter span').textContent = Number(count).toLocaleString('en-US')+' B'
+  }
+  function update(fields) {
+    const [,selected,baud,available,online,rx,tx,received,sent,error] = fields
+    const connected = online === '1'
+    if (!current || current[3] !== available || current[1] !== selected) {
+      const chosen = selected !== current?.[1] ? selected : port.value
+      const ports = new Set(available.split(',').filter(Boolean))
+      if (chosen) ports.add(chosen)
+      port.replaceChildren(new Option(rigUI.t('choose'),''), ...[...ports].map(p => new Option(p,p)))
+      port.value = chosen
+    }
+    if (!current || current[2] !== baud || connected) rate.value = baud
+    if (connected) port.value = selected
+    current = fields
+    card.classList.toggle('live',connected)
+    get('.status').textContent=rigUI.t(connected?'connected':'disconnected')
+    rigUI.action(get('.refresh'),'refresh-cw','@tr:scan')
+    rigUI.action(get('.clear'),'brush','@tr:clear')
+    rigUI.action(send,'send','@tr:send')
+    get('h2').textContent=rigUI.t('serial_port')
+    port.ariaLabel=rigUI.t('port');rate.ariaLabel=rigUI.t('baudrate')
+    if(port.options.length)port.options[0].text=rigUI.t('choose')
+    input.ariaLabel=rigUI.t('payload');format.ariaLabel=rigUI.t('format')
+    get('.mode button').textContent=format.options[0].text=rigUI.t('text')
+    get('.rx pre').dataset.hint=rigUI.t('rx_hint')
+    get('.tx pre').dataset.hint=rigUI.t('tx_hint')
+    if(format.value==='text')input.placeholder=rigUI.t('enter')
+    port.disabled = rate.disabled = connected
+    rigUI.action(connect,connected?'unplug':'plug',connected?'@tr:disconnect':'@tr:connect')
+    connect.disabled = !connected && !port.value
+    send.disabled = !connected
+    get('.error').textContent = error
+    display('rx',rx,received)
+    display('tx',tx,sent)
+  }
+  port.onchange = () => connect.disabled = !port.value
+  connect.onclick = () => {
+    if (current[4] === '1') call('close')
+    else if (rate.reportValidity() && rate.value) call('open',{port:port.value,baudrate:rate.value})
+  }
+  get('.refresh').onclick = () => call('scan')
+  get('.clear').onclick = () => call('clear')
+  format.onchange = () => input.placeholder = format.value === 'hex' ? 'AA 01 FF' : rigUI.t('enter')
+  send.onclick = () => call('send',{data:input.value,mode:format.value})
+  input.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) send.click() }
+  const buttons = card.querySelectorAll('.mode button')
+  buttons.forEach((button,i) => button.onclick = () => {
+    hex = i === 1
+    buttons.forEach(b => b.setAttribute('aria-pressed', String(b === button)))
+    update(current)
+  })
+  document.querySelector('main').append(card)
+  return update
+}
+bridge.addEventListener('message', event => {
+  const [title,...fields] = event.data.split('|').map(decodeURIComponent)
+  document.querySelector('h1').textContent = title
+  for (let i=0; i<fields.length; i+=10) {
+    const name = fields[i]
+    if (!panels.has(name)) panels.set(name,createPanel(name))
+    panels.get(name)(fields.slice(i,i+10))
+  }
+  requestAnimationFrame(() => requestAnimationFrame(() => bridge.postMessage('painted')))
+})
+bridge.postMessage('ready')
+</script>
+</html>

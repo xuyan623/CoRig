@@ -1,0 +1,4 @@
+[catalog]
+name = "串口"
+summary = "打开串口并收发字节"
+category = "通信连接"

@@ -1,0 +1,4 @@
+[catalog]
+name = "Serial terminal"
+summary = "View and send text or hexadecimal bytes."
+category = "Diagnostics"

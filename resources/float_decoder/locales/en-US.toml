@@ -1,0 +1,4 @@
+[catalog]
+name = "Float decoder"
+summary = "Decode aligned float32 channels."
+category = "Protocols"

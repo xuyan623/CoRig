@@ -1,0 +1,4 @@
+[catalog]
+name = "Serial port"
+summary = "Open a port and exchange bytes."
+category = "Connections"
