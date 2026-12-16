@@ -219,6 +219,11 @@ def verify():
             time.sleep(1)
             second, image2 = capture("live-updated")
             assert 0 < first["record"]["written"] < second["record"]["written"] < count
+            # The six traces repeat every 480 samples. Compare distinct phases even if
+            # two capture calls happen to land an exact number of periods apart.
+            if (second["wave"]["last"]-first["wave"]["last"])%480==0:
+                time.sleep(.113)
+                second,image2=capture("live-next-phase")
             assert ImageChops.difference(image.crop(region), image2.crop(region)).getbbox()
             finish = task.result(timeout=20)
         state = wait_for("record", "written", count)

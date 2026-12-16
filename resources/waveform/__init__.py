@@ -23,6 +23,8 @@ class Waveform:
             raise ValueError("Supply one unique name per channel")
         self.channels = source.channels
         self._lock = Lock()
+        self.session = ""
+        self.stale = False
         self._rows = deque(maxlen=4096)
         self._last = self._received = 0
         self._frozen = None
@@ -35,6 +37,8 @@ class Waveform:
 
     def _push(self, batch: Samples) -> None:
         with self._lock:
+            if self.stale:
+                return
             self._rows.extend(batch.rows)
             self._stamp = (time.time_ns() - (time.perf_counter_ns()-batch.received_ns))/1e6
             self._last = batch.first + len(batch.rows) - 1
@@ -67,6 +71,27 @@ class Waveform:
             self._frozen = None
             self._last = self._stamp = 0
 
+    @action
+    def begin_session(self, name: str):
+        """Start a new display epoch after the producer has switched sources."""
+        with self._lock:
+            self._rows.clear()
+            self._last = self._stamp = 0
+            self._frozen = None
+            self.session, self.stale = name, False
+
+    @action
+    def end_session(self, history: str = "clear"):
+        """Ignore late display samples. Recording subscriptions are independent."""
+        if history not in ("clear","hold"):
+            raise ValueError("Choose clear or hold")
+        with self._lock:
+            self.stale = True
+            if history=="clear":
+                self._rows.clear()
+                self._last = self._stamp = 0
+                self._frozen = None
+
     def view(self, variant="plot", *, name="wave", show_grid=None, show_legend=None,
              line_width=2, colors=(), **style):
         """Share sample history while choosing each plot's presentation independently."""
@@ -86,7 +111,7 @@ class Waveform:
         self._display = rows[-self.window:]
         displayed = len(self._display)
         latest = [v if isfinite(v) else None for v in rows[-1]] if rows else []
-        return dict(window=self.window, paused=self._frozen is not None, received=received,
+        return dict(session=self.session,stale=self.stale,window=self.window, paused=self._frozen is not None, received=received,
                     displayed=displayed, last=last, latest=latest, exported=self.exported,
                     export_request=self.export_request)
 

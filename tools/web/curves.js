@@ -46,7 +46,17 @@ export function plot(el,bar,s,call,index){
   const stats=add(bar,'span','scope-read')
   let state,raw,zoom=prefs.zoom,drag,mouse,keys='',rows=[],frame,rate=prefs.rate??+s.rate
   let fft=false,paused=false,span=512
+  // A lane changes its own Y range but shares time navigation and the cursor.
+  const lanes=el.closest('.lanes')
+  const sync=detail=>lanes?.dispatchEvent(new CustomEvent('scope-sync',{detail:{index,fft,...detail}}))
+  lanes?.addEventListener('scope-sync',({detail:q})=>{
+    if(q.index===index||q.fft!==fft||!state||!frame)return
+    if('cursor' in q)mouse=q.cursor==null?null:{x:frame.left+frame.width*q.cursor,y:-1}
+    if(q.range)zoom=q.range.follow?null:{...bounds(zoom||auto()),x_min:q.range.x_min,x_max:q.range.x_max}
+    draw()
+  })
   const adjust=q=>{
+    sync({range:q})
     zoom=q.follow?null:bounds(q)
     if(!fft)prefs.zoom=zoom
     save()
@@ -67,11 +77,15 @@ export function plot(el,bar,s,call,index){
   })
   const panel=icon('layers','channel_panel',()=>{prefs.hidden=!side.hidden;syncPanel();save()})
   function syncPanel(){
-    side.hidden=grip.hidden=s.view!=='statistics'&&(prefs.hidden??(stream&&s.show_legend!=='True'))
+    side.classList.toggle('float',s.legend==='floating')
+    side.hidden=grip.hidden=s.view!=='statistics'&&(prefs.hidden??(stream&&(
+      s.show_legend!=='True'||s.legend==='hidden'||(s.legend==='auto'&&body.clientWidth<580))))
+    if(s.legend==='floating')grip.hidden=true
     panel.ariaPressed=String(!side.hidden)
     side.style.width=(prefs.width||178)+'px'
   }
   syncPanel()
+  if(s.legend==='auto')new ResizeObserver(syncPanel).observe(body)
   grip.onpointerdown=e=>grip.setPointerCapture(e.pointerId)
   grip.onpointermove=e=>{
     if(grip.hasPointerCapture(e.pointerId)){
@@ -161,12 +175,20 @@ export function plot(el,bar,s,call,index){
     const x=state.channels[0]?.points||[],pad=(hi-lo)*.06||1
     return {x_min:x[0]??0,x_max:x.length>2?x.at(-2):(x[0]||0)+1,y_min:lo-pad,y_max:hi+pad}
   }
-  const ink=(c,i)=>state.colors?.[c.name]||s.palette?.[i]||rigTheme['trace'+(1+i%6)]
+  const ink=(c,i)=>state.colors?.[c.name]||s.palette?.[s.series?.[i]??i]||rigTheme['trace'+(1+(s.series?.[i]??i)%6)]
   function channels(){
     const sig=JSON.stringify(state.channels.map((c,i)=>[c.name,c.visible,ink(c,i)]))
     if(sig===keys)return
     keys=sig
     side.replaceChildren()
+    if(state.channels.length>6){
+      const filter=add(side,'input')
+      filter.type='search'
+      filter.placeholder=rigUI.t('filter_rows')
+      filter.oninput=()=>side.querySelectorAll('.channel').forEach((row,i)=>{
+        row.hidden=!state.channels[i].name.toLowerCase().includes(filter.value.toLowerCase())
+      })
+    }
     rows=state.channels.map((c,i)=>{
       const row=add(side,'div','channel')
       function change(type,value){
@@ -235,7 +257,7 @@ export function plot(el,bar,s,call,index){
     const axis=stream?(fft?(rate?'Hz':rigUI.t('cycles_sample')):(rate?'s':rigUI.t('sample'))):
       state.custom_x?state.x_label:rigUI.t(fft?'frequency':'time')
     const unit=stream?s.unit:state.custom_y?state.y_label:rigUI.t(fft?'amplitude':'value')
-    stats.textContent=(mouse?'X '+fmt(xv)+' ':'')+axis+(unit?' · '+unit:'')+(mouse?'   Y '+fmt(u-(mouse.y-top)*(u-l)/height):'')
+    stats.textContent=(mouse?'X '+fmt(xv)+' ':'')+axis+(unit?' · '+unit:'')+(mouse&&mouse.y>=0?'   Y '+fmt(u-(mouse.y-top)*(u-l)/height):'')
     ctx.save();ctx.beginPath();ctx.rect(left,top,width,height);ctx.clip()
     let empty=true
     state.channels.forEach((c,i)=>{
@@ -293,6 +315,7 @@ export function plot(el,bar,s,call,index){
   }
   canvas.onpointermove=e=>{
     mouse={x:e.offsetX,y:e.offsetY}
+    if(frame)sync({cursor:(mouse.x-frame.left)/frame.width})
     if(drag){
       const {x_min:a,x_max:b,y_min:c,y_max:d,width,height}=drag
       const dx=(drag.x-e.clientX)*(b-a)/width,dy=(e.clientY-drag.y)*(d-c)/height
@@ -300,7 +323,7 @@ export function plot(el,bar,s,call,index){
     }
     draw()
   }
-  canvas.onpointerleave=()=>{mouse=null;draw()}
+  canvas.onpointerleave=()=>{mouse=null;sync({cursor:null});draw()}
   canvas.onlostpointercapture=()=>{drag=null;if(zoom)adjust({follow:false,...zoom})}
   canvas.ondblclick=()=>adjust({follow:true})
   new ResizeObserver(()=>draw()).observe(canvas)
@@ -317,7 +340,7 @@ export function plot(el,bar,s,call,index){
       }
       return {name,points:fft?spectrum(points,rate):points,visible:prefs.visibility?.[name]??true}
     })
-    state={channels:list,colors:prefs.colors}
+    state={channels:s.series?.length?s.series.map(i=>list[i]):list,colors:prefs.colors}
     channels();draw()
   }
   if(stream){
