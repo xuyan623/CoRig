@@ -26,6 +26,12 @@ export function spectrum(values,rate){
   return points
 }
 
+// Axis ticks have a narrow gutter. Preserve small engineering scales, suppress round-off at zero.
+const tick=(x,span)=>{
+  if(Math.abs(x)<Math.abs(span)*1e-6)return '0'
+  const value=String(+x.toPrecision(4))
+  return value.length>7?x.toExponential(1):value
+}
 const fmt=x=>Number.isFinite(x)?String(+x.toPrecision(5)):'—'
 const escapeXml=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
 const bounds=({x_min,x_max,y_min,y_max})=>({x_min,x_max,y_min,y_max})
@@ -175,7 +181,12 @@ export function plot(el,bar,s,call,index){
     const x=state.channels[0]?.points||[],pad=(hi-lo)*.06||1
     return {x_min:x[0]??0,x_max:x.length>2?x.at(-2):(x[0]||0)+1,y_min:lo-pad,y_max:hi+pad}
   }
-  const ink=(c,i)=>state.colors?.[c.name]||s.palette?.[s.series?.[i]??i]||rigTheme['trace'+(1+(s.series?.[i]??i)%6)]
+  // Stable row colors survive selection and tab changes. References use a dash.
+  let selected='',pinned=false
+  const stride=+s.stride||1
+  const dashed=c=>['reference','target','command'].includes(s.roles?.[c.index%stride])
+  const ink=(c,i)=>state.colors?.[c.name]||s.palette?.[s.series?.[i]??i]||rigTheme['trace'+(1+Math.floor((c.index??s.series?.[i]??i)/stride)%6)]
+  let highlight=null
   function channels(){
     const sig=JSON.stringify(state.channels.map((c,i)=>[c.name,c.visible,ink(c,i)]))
     if(sig===keys)return
@@ -205,6 +216,9 @@ export function plot(el,bar,s,call,index){
       color.onchange=()=>change('colors',color.value)
       const name=add(row,'button')
       name.textContent=c.name
+      if(dashed(c))name.style.borderBottom='2px dashed '+ink(c,i)
+      name.onmouseenter=()=>{highlight=c.name;draw()}
+      name.onmouseleave=()=>{highlight=null;draw()}
       name.title=c.name
       name.onclick=()=>toggle.click()
       return add(row,'b')
@@ -243,12 +257,12 @@ export function plot(el,bar,s,call,index){
       const nx=Math.max(2,Math.min(12,Math.floor(width/86))),ny=Math.max(2,Math.min(10,Math.floor(height/50)))
       for(let i=0;i<=ny;i++){
         const y=top+height*i/ny
-        label(fmt(u-(u-l)*i/ny),left-9,y+4,'right')
+        label(tick(u-(u-l)*i/ny,u-l),left-9,y+4,'right')
         ctx.moveTo(left,y);ctx.lineTo(left+width,y)
       }
       for(let i=0;i<=nx;i++){
         const x=left+width*i/nx
-        label(fmt(a+(z-a)*i/nx),x,top+height+19,i===nx?'right':'center')
+        label(tick(a+(z-a)*i/nx,z-a),x,top+height+19,i===nx?'right':'center')
         ctx.moveTo(x,top);ctx.lineTo(x,top+height)
       }
       ctx.stroke()
@@ -274,6 +288,8 @@ export function plot(el,bar,s,call,index){
       if(rows[i].textContent!==text)rows[i].textContent=text
       if(!c.visible)return
       ctx.beginPath();ctx.strokeStyle=ink(c,i);ctx.lineWidth=prefs.line||+s.line_width||state.line_width||2
+      ctx.setLineDash(dashed(c)?[6,4]:[])
+      ctx.globalAlpha=highlight&&highlight!==c.name ? .25 :1
       let start=true,path=''
       for(let k=0;k<xy.length;k+=2){
         const x=left+width*(xy[k]-a)/(z-a||1),y=top+height*(u-xy[k+1])/(u-l||1)
@@ -285,7 +301,8 @@ export function plot(el,bar,s,call,index){
         start=false
       }
       ctx.stroke()
-      if(vectors)vectors.push('<path clip-path="url(#p)" fill="none" stroke="'+ctx.strokeStyle+'" stroke-width="'+ctx.lineWidth+'" d="'+path+'"/>')
+      ctx.setLineDash([]);ctx.globalAlpha=1
+      if(vectors)vectors.push('<path '+(dashed(c)?'stroke-dasharray="6 4" ':'')+'clip-path="url(#p)" fill="none" stroke="'+ctx.strokeStyle+'" stroke-width="'+ctx.lineWidth+'" d="'+path+'"/>')
     })
     if(mouse&&!drag&&!vectors){
       ctx.beginPath();ctx.strokeStyle=rigTheme.muted;ctx.lineWidth=1;ctx.setLineDash([3,4])
@@ -338,9 +355,10 @@ export function plot(el,bar,s,call,index){
         if(fft)points[j]=values[j*n+i]
         else{points[2*j]=(first+j-(rate?1:0))/(rate||1);points[2*j+1]=values[j*n+i]}
       }
-      return {name,points:fft?spectrum(points,rate):points,visible:prefs.visibility?.[name]??true}
+      return {name,index:i,points:fft?spectrum(points,rate):points,visible:prefs.visibility?.[name]??true}
     })
-    state={channels:s.series?.length?s.series.map(i=>list[i]):list,colors:prefs.colors}
+    const series=selected?selected.split(',').flatMap(row=>Array.from({length:stride},(_,k)=>Number(row)*stride+k)):s.series
+    state={channels:series?.length?series.map(i=>list[i]):list,colors:prefs.colors}
     channels();draw()
   }
   if(stream){
@@ -351,8 +369,20 @@ export function plot(el,bar,s,call,index){
       raw={names:s.names,values,first:new DataView(bytes).getFloat64(0,true)-values.length/s.names.length+1}
       updateStream()
     })
+    let pin,follow=''
     let lastExport=''
     return data=>{
+      if(data.has('selected')){
+        follow=data.get('selected')
+        if(!pin){
+          pin=add(bar,'button')
+          const refresh=()=>{pin.textContent=rigUI.t(pinned?'pin_locked':'pin_follow');pin.ariaPressed=String(pinned)}
+          pin.onclick=()=>{pinned=!pinned;refresh();if(!pinned){selected=follow;updateStream()}}
+          window.addEventListener('palettechange',refresh)
+          refresh()
+        }
+        if(!pinned&&selected!==follow){selected=follow;highlight=null;updateStream()}
+      }
       paused=data.get('paused')==='True';span=+data.get('window');draw()
       const request=data.get('request')
       if(request&&request!==lastExport&&!compact&&canvas.clientWidth){

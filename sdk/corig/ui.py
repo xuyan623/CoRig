@@ -3,10 +3,13 @@ from collections.abc import Callable
 from math import isfinite
 from pathlib import Path
 import re
+import time
 import json
 from urllib.parse import urlencode, parse_qsl
 
-from corig import action
+from corig import action as expose
+from corig.monitoring import Matrix, action, columns, matrix, plot, status
+from corig.signals import Group, Signal, scale
 
 
 class Control:
@@ -76,7 +79,7 @@ class button(Control):
         self._handlers.append(fn)
         return fn
 
-    @action
+    @expose
     def click(self) -> None:
         """Publish one click even for consecutive identical presses."""
         self.authorize()
@@ -86,6 +89,23 @@ class button(Control):
 
 
 class value(Control):
+    def __init__(self,label,**options):
+        self.signal=label if isinstance(label,Signal) else None
+        if self.signal:
+            label=self.signal.meta["label"]
+            options.setdefault("unit",self.signal.meta["unit"])
+            self.factor=scale(self.signal.meta["unit"],options["unit"])
+        super().__init__(label,**options)
+
+    def state(self):
+        data=super().state()
+        if self.signal:
+            v=self.signal.state()["value"]
+            if type(v) in (float,int) and self.factor!=1:
+                v=v*self.factor
+            data["value"]="—" if v is None else (round(v,self.signal.meta["precision"]) if type(v) is float else v)
+        return data
+
     def update(self, reading) -> None:
         """Publish a display reading from Python."""
         self.value = reading
@@ -100,7 +120,7 @@ class text(Control):
         self._handlers.append(fn)
         return fn
 
-    @action
+    @expose
     def set_value(self, value: str) -> None:
         """Validate a new input before publishing the change."""
         self.authorize()
@@ -255,8 +275,10 @@ def grid(*items, columns: int = 2, **style):
     return Layout("grid", items, columns=columns, **_style(style))
 
 
-def tabs(pages: dict, **style):
+def tabs(pages: dict=None, **style):
     """Use a mapping of tab captions to child layouts."""
+    if pages is None:
+        pages,style=style,{}
     return Layout("tabs", tuple(pages.values()), captions=list(pages), **_style(style))
 
 
@@ -337,6 +359,10 @@ class Form:
                 for child in item.children:
                     visit(child, index)
                 return
+            if isinstance(item,action):
+                if not isinstance(item.target,Group):
+                    raise ValueError("Supply a table.current target")
+                item=View(Matrix(item.target,[item],False,True),"matrix",name=item.name,standalone=True)
             if isinstance(item, Control):
                 item = item.view()
             if not isinstance(item, View):
@@ -362,6 +388,8 @@ class Form:
                 ancestor = int(parent_spec["parent"])
             if isinstance(widget,Control) and item.kind not in ("readout","indicator","table","log","level","events","progress"):
                 self.gates.setdefault(name,[]).append(gate)
+            if item.kind=="matrix":
+                self.gates.setdefault(name+".invoke",[]).append(gate)
             if item.kind=="command":
                 self.gates.setdefault(name+"."+item.options["method"],[]).append(gate)
             if isinstance(widget, Control):
@@ -409,10 +437,15 @@ class Form:
             elif item and item.kind in ("serial","timeline"):
                 value = urlencode(state, doseq=True)
             elif item and item.kind == "waveform":
-                value = urlencode(dict(stale=state.get("stale",False),channels=item.device.channels, paused=state["paused"], window=state["window"],
+                now=time.perf_counter_ns()
+                stale=state.get("stale",False) or any(f.expired(now) for f in getattr(item.device,"fields",()))
+                value = urlencode(dict(stale=stale,channels=item.device.channels, paused=state["paused"], window=state["window"],
                                        request=state.get("export_request",""),
                                        format=item.device.export_path.rpartition(".")[2].lower()))
-            if item and item.kind=="parameter_state":
+                group=getattr(item.device,"selection",None)
+                if group:
+                    value+="&"+urlencode({"selected":",".join(str(group.items.index(i)) for i in group.selected)})
+            if item and item.kind in ("parameter_state","matrix"):
                 value = json.dumps(state,ensure_ascii=False)
             if item and item.kind in ("log","events"):
                 value = value[-item.options["limit"]:]
@@ -459,11 +492,24 @@ def _area(content):
     return content
 
 
-def workbench(*,workspace,sidebar=None,metrics=(),toolbar=(),status=(),density="standard",
+def workbench(*,workspace=None,main=None,bottom=None,actions=(),statusbar=None,inspector=None,
+              sidebar=None,metrics=(),toolbar=(),status=(),density="standard",
               sidebar_width=340,**style):
     """Keep the action and status bands in view while each pane scrolls independently."""
     if density not in ("compact","standard","comfortable"):
         raise ValueError("Unknown density")
+    if main is not None:
+        if workspace is not None:
+            raise ValueError("Choose main or workspace")
+        workspace=main
+    if bottom is not None:
+        workspace=Layout("stacked",[_area(workspace),_area(bottom)])
+    if inspector is not None:
+        sidebar=inspector
+    if not isinstance(toolbar,(tuple,list)):
+        toolbar=[toolbar]
+    if actions:
+        toolbar=[*toolbar,*(actions if isinstance(actions,(tuple,list)) else [actions])]
     parts = []
     if toolbar:
         primary,secondary=[],[]
@@ -478,8 +524,10 @@ def workbench(*,workspace,sidebar=None,metrics=(),toolbar=(),status=(),density="
         parts.append(Layout("panes",[_area(sidebar),_area(workspace)],sidebar_width=int(sidebar_width)))
     else:
         parts.append(Layout("primary",[_area(workspace)]))
-    if status:
-        parts.append(statusbar(*status))
+    if statusbar is not None:
+        parts.append(statusbar)
+    elif status:
+        parts.append(Layout("strip",status))
     return Layout("bench",parts,density=density,**_style(style))
 
 
@@ -498,8 +546,10 @@ def analysis(*,workspace,filters=(),**options):
     return workbench(workspace=workspace,toolbar=filters,**options)
 
 
-def table(device,field,columns,*,name="",**style):
+def table(device,field=None,columns=None,*,name="",selection="single",**style):
     """Columns map stable row keys to display captions."""
+    if isinstance(device,Group):
+        return matrix(device,columns or list(device.fields),selection,name,style)
     return View(device,"table",name=name,field=field,keys=list(columns),headers=list(columns.values()),**_style(style))
 
 
@@ -573,9 +623,10 @@ class Parameters:
 
     def confirm(self,values):
         """Only device evidence advances the confirmed values."""
+        previous=self.pending
         self.confirmed = self.validate(values)
         self.pending = None
-        self.error = ""
+        self.error = "Readback mismatch" if previous and self.confirmed!=previous else ""
 
     def reject(self,reason):
         self.pending = None
@@ -591,25 +642,27 @@ class Parameters:
             self.fields[k].value = v
         self.error = ""
 
-    @action
+    @expose
     def reset(self):
         self.restore(self.confirmed or self.initial)
 
-    @action
+    @expose
     def refresh(self):
         if not self.read:
             raise ValueError("No read callback")
         self.confirm(self.read())
         self.restore(self.confirmed)
 
-    @action
-    def apply(self):
+    @expose
+    def apply(self,key=""):
+        if key and (self.confirmed is None or key not in self.fields):
+            raise ValueError("Read parameters before submitting one field")
         if self.pending is not None:
             raise ValueError("Awaiting device acknowledgment")
         for f in self.fields.values():
             f.authorize()
         self.error = ""
-        self.pending = self.validate(self.values())
+        self.pending = self.validate(self.values() if not key else {**self.confirmed,key:self.fields[key].value})
         try:
             reply = self.submit(self.pending.copy())
             if reply is not None:
@@ -618,14 +671,14 @@ class Parameters:
             self.reject(exc)
             raise
 
-    @action
+    @expose
     def load(self,path=""):
         from corig import choose_file
         path = path or choose_file("json")
         if path:
             self.restore(json.loads(Path(path).read_text("utf8")))
 
-    @action
+    @expose
     def export(self,path=""):
         from corig import choose_file
         path = path or choose_file("json",save=True)
@@ -646,7 +699,7 @@ class Parameters:
         self.pending = None
 
 
-def parameters(*fields,apply=None,read=None,name="parameters",title="",**style):
+def parameters(*fields,apply=None,read=None,categories=None,name="parameters",title="",**style):
     """Accept individual editors or a Parameters instance for asynchronous confirmation."""
     bank = fields[0] if len(fields)==1 and isinstance(fields[0],Parameters) else None
     if bank is None and apply is None:
@@ -657,7 +710,7 @@ def parameters(*fields,apply=None,read=None,name="parameters",title="",**style):
                (("refresh",) if bank.read else ())+("reset","apply")]
     io = menu(*(command(bank,k,"@tr:param_"+k,name=name) for k in ("load","export")))
     return group(title,*bank.fields.values(),actions(*buttons,io),
-                 View(bank,"parameter_state",name=name),**style)
+                 View(bank,"parameter_state",name=name,categories=json.dumps(categories or {})),**style)
 
 
 def scope(wave, *, units=(), group_by="unit", legend="auto", **style):

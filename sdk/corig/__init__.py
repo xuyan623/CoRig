@@ -81,7 +81,7 @@ class App:
     def show(self, heading, *items, value: Callable[[], object] | None = None) -> None:
         """Mount one dashboard, registering the same objects for both clients."""
         from corig import ui
-        if isinstance(heading, (ui.Control, ui.Layout, ui.View)):
+        if isinstance(heading, (ui.Control, ui.Layout, ui.View, ui.action)):
             heading = ui.Form(heading, *items, bindings=self.devices)
         elif items:
             raise ValueError("Pass controls, groups or one dashboard view")

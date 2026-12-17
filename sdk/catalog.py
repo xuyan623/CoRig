@@ -182,7 +182,16 @@ def describe(name: str) -> dict:
 def imports(path: Path) -> set[str]:
     """Collect literal resource imports, including ones inside functions."""
     names = set()
-    for node in ast.walk(ast.parse(path.read_text("utf-8-sig"), filename=str(path))):
+    tree=ast.parse(path.read_text("utf-8-sig"), filename=str(path))
+    aliases={a.asname or "ui" for node in ast.walk(tree) if isinstance(node,ast.ImportFrom)
+             and node.module=="corig" for a in node.names if a.name=="ui"}
+    aliases.update(a.asname or "corig.ui" for node in ast.walk(tree) if isinstance(node,ast.Import)
+                   for a in node.names if a.name=="corig.ui")
+    for node in ast.walk(tree):
+        if isinstance(node,ast.Call) and isinstance(node.func,ast.Attribute) and node.func.attr=="plot" and ast.unparse(node.func.value) in aliases:
+            names.add("waveform")
+        if isinstance(node,ast.ImportFrom) and node.module=="corig.ui" and any(a.name=="plot" for a in node.names):
+            names.add("waveform")
         if isinstance(node, ast.ImportFrom):
             if node.module == "corig.resources":
                 names.update(identifier(a.name) for a in node.names)
