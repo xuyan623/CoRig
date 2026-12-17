@@ -5,10 +5,10 @@ description: CoRig 上位机开发总入口，按用户显式选择的规格组�
 
 # CoRig 上位机
 
-使用指定的工具包，先核对 corig --version。Beta 3 使用以下规则。旧工具包按实际 --help 操作。
+使用指定的工具包，先核对 corig --version。Beta 4 使用以下规则。旧工具包按实际 --help 操作。
 
 1. 创建时执行 corig profile resolve。显式子技能指定的 profile 优先于个人默认，用户指定单项通过 --set 覆盖。未选择时缺省 Quick。禁止从自然语言措辞推测交付等级。维护时沿用工程配置和行为，只改要求的部分。单独授权前不执行 Git 操作。
-2. 先找已有协议、数据源和工程。按需用 suggest、inspect --api 和 examples。优先复用官方组合与布局，先安排主要操作、读数和异常恢复，再收纳次要参数。无需自绘 HTML。参考 [界面](references/interface-design.md)、[组合](references/composition.md)、[设备](references/device-integration.md)。
+2. 涉及设备时先查同仓库同类实现、共享协议与固件字段，确认实际缺口后再设计扩展。维护工程先用 project inspect，按[已有工程](references/existing-projects.md)分别核对业务和视图。按需用 suggest、inspect --api 和 examples。优先复用官方组合与布局，先安排主要操作、读数和异常恢复，再收纳次要参数。成组监视优先用[数据与联动](references/data-signals.md)，按需查[组合索引](references/workflow.md)。无需自绘 HTML。参考 [界面](references/interface-design.md)、[组合](references/composition.md)、[设备](references/device-integration.md)。
 3. new 提供可运行起点。替换与业务无关的示范逻辑，不附加用户未选的文档、测试文件、图标、翻译或发布包。快捷方式指向实际入口。单语言可直接写业务文案。多语言同步项目字典并检查缺项。配置启用独立交付时才运行 build。
-4. 先 check。只对可信工程执行 ui review 工程 --quick，使用 --output 新目录查看首屏，验证核心交互、禁用和错误恢复。标准规格追加窄屏和启用的主题语言。完整规格使用 --full，交付时 build --portable --verify，启用 archive 时追加 --zip。--changed 仅作迭代辅助。按需阅读 [验证](references/verification.md)、[交付](references/delivery.md)。
+4. 先 check。涉及共享依赖，用 check 工程 --runtime 验证可信离线入口。已声明场景可直接用 verify 工程 --scenario 名称 --output 新目录。只对可信工程执行 ui review 工程 --quick，使用 --output 新目录查看首屏，对照用户确认的方案逐项看实图，验证核心交互、禁用和错误恢复。Quick 保留同等交互能力。标准规格追加窄屏和启用的主题语言。完整规格使用 --full，交付时 build --portable --verify，启用 archive 时追加 --zip。--changed 仅作迭代辅助。按需阅读 [验证](references/verification.md)、[交付](references/delivery.md)。
 5. 未经明确授权不接入设备、不发送动作、不打断现有实例。隐藏窗口不是设备隔离。风险检查不因规格简化而省略。只关闭本轮启动的实例，区分静态、预览、回放、实机证据。交付实际入口、验证结果与未覆盖项。
