@@ -6,6 +6,8 @@
 
 从 Beta 3 开始，安装版支持在启动器中更新和回退。旧版迁移、便携版和命令行操作见[安装与更新](docs/USAGE.md#安装与更新)。
 
+Beta 4 支持用同一份数据生成分组表格和实时曲线。点击行即可切换观察对象，支持多选和固定。见[成组监视与离线验证](docs/USAGE.md#beta-4-成组监视)。
+
 ## 不接设备，先看一次回放
 
 1. 在 [发布页](https://github.com/xuyan623/CoRig/releases) 下载安装程序或 Windows x64 便携包。便携包需完整解压。两者都需要 WebView2，已自带 Python。

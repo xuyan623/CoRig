@@ -37,6 +37,10 @@ jobs:
           if ($LASTEXITCODE) { throw "Lifecycle test failed" }
           python -B tests/authoring.py dist/CoRig
           if ($LASTEXITCODE) { throw "Authoring test failed" }
+          python -B tests/signals.py
+          if ($LASTEXITCODE) { throw "Signal checks failed" }
+          python -B tests/monitoring.py dist/CoRig --matrix --portable
+          if ($LASTEXITCODE) { throw "Offline monitor checks failed" }
       - name: Verify draft attachments before publishing
         env:
           GH_TOKEN: ${{ github.token }}
