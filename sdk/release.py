@@ -32,6 +32,8 @@ def check_imports(python: Path, app: Path) -> None:
             elif isinstance(node, ast.ImportFrom) and not node.level:
                 modules.add(node.module.partition(".")[0])
     modules.difference_update(p.stem for p in app.iterdir() if p.is_dir() or p.suffix==".py")
+    if (app/"_corig_python").is_dir():
+        modules.difference_update(p.stem for p in (app/"_corig_python").iterdir())
     result = subprocess.run([python, "-I", "-B", "-c",
                              "import importlib.util as u, sys; "
                              "print(', '.join(m for m in sys.argv[1:] if u.find_spec(m) is None))",

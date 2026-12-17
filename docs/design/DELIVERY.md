@@ -97,3 +97,7 @@ include = ["src", "assets", "locales"]
 安装包由原生入口、便携 ZIP 和长度标记组成。安装时在独立目录展开，调用同一安装逻辑。安装版的 corig.exe 读取 current.json 中的版本名，定位 versions 下对应运行环境。便携工具包保留平铺结构。独立应用不注册管理命令。安装版以文件共享限制阻止清理仍在运行的版本，用户配置和项目记录继续使用用户目录。
 
 GitHub Releases 提供 update.json 和 core、resources、python、instruments 四个 ZIP。使用本地公钥验证清单的 ECDSA P-256 签名，随后核对归档大小、文件集和 SHA-256。相同运行库优先硬链接，其他未变内容复制。新版本先在临时目录执行 doctor，再替换入口、原子切换指针并检查实际入口。激活失败时恢复旧指针与入口，保留上一个成功版本。后续切换时重试清理仍被占用的版本，未登记和已修改文件保留。桌面设置、CLI 参数和旧版本迁移见[使用指南](../USAGE.md#安装与更新)。
+
+## 共享 Python 模块
+
+catalog.shared_python 生成源模块清单。worker 插入声明的导入目录，Package.pack 将同一清单用于可编辑插件。源码和便携副本从锁文件旁的 _corig_python 加载，不再沿原相对路径查找。内置的 ui.plot 依赖 waveform，静态打包会纳入该资源。范围和命令见[外部模块与离线验证](../USAGE.md#外部模块与离线验证)。

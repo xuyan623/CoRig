@@ -324,6 +324,38 @@ def project_settings(folder: Path) -> dict:
     return config
 
 
+def shared_python(root):
+    """Only direct modules and explicit Python packages, never sibling data or binaries."""
+    paths=project_settings(root).get("python",{}).get("paths",[])
+    if not isinstance(paths,list) or not all(isinstance(p,str) and p.strip() for p in paths):
+        raise ValueError("Expected python.paths as a list of module directories")
+    if paths and any((root/f).is_file() for f in ("corig.lock","corig.source.lock")):
+        paths=["_corig_python"]
+    files={}
+    def collect(folder,prefix=""):
+        for p in sorted(folder.iterdir()):
+            if p.is_symlink() or p.is_junction():
+                raise ValueError("Linked shared module: "+str(p))
+            if p.is_dir() and (p/"__init__.py").is_file() and p.name.isidentifier():
+                collect(p,prefix+p.name+"/")
+            elif p.is_file() and p.suffix==".py" and p.stem.isidentifier():
+                name=prefix+p.name
+                if name.casefold() in seen:
+                    raise ValueError("Duplicate shared module "+name)
+                seen.add(name.casefold())
+                files[name]=p
+    seen=set()
+    for path in paths:
+        folder=(root/path).resolve(strict=True)
+        if folder==folder.parent or folder==root.resolve():
+            raise ValueError("Choose a dedicated shared module directory")
+        before=len(files)
+        collect(folder)
+        if len(files)==before:
+            raise ValueError("No Python modules in "+str(folder))
+    return files
+
+
 def project_files(source: Path, output: Path) -> dict[str,Path]:
     """Use explicit project files. Never walk an arbitrary directory holding a loose script."""
     root = source.parent
@@ -363,6 +395,11 @@ def project_files(source: Path, output: Path) -> dict[str,Path]:
             result[relative] = local_file(root,relative)
     for name in dict.fromkeys(includes):
         visit(name)
+    for name,path in shared_python(root).items():
+        dest="_corig_python/"+name
+        if dest in result and result[dest]!=path:
+            raise ValueError("Reserved shared module destination")
+        result[dest]=path
     return result
 
 

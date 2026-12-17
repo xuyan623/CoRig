@@ -39,6 +39,8 @@ class Instrument:
 class Package(Instrument):
     """Load a trusted SDK package or editable plugin.json directory from project assets."""
 
+    project_modules = {}
+
     def __init__(self, source, kind=None, *, shared=(), **config):
         self.package = Path(source).resolve(strict=True)
         # A mapping also supports module trees reused at different package paths.
@@ -67,13 +69,17 @@ class Package(Instrument):
             names.add(node["code_file"])
             names.update(node.get("resource_files", []))
         manifest = copy.deepcopy(self.manifest)
-        extras = dict(self.shared)
+        extras = dict(self.project_modules)
+        for name,path in self.shared:
+            if name in extras and extras[name]!=path:
+                raise ValueError("Conflicting shared module: "+name)
+            extras[name]=path
         for name in extras:
             if chr(92) in name or any(part in ("", ".", "..") or os.path.isreserved(part)
                                       for part in name.split("/")):
                 raise ValueError("Invalid package destination: "+name)
         paths = [*names,"plugin.json",*extras]
-        if len(extras)!=len(self.shared) or len({n.casefold() for n in paths})!=len(paths):
+        if len(dict(self.shared))!=len(self.shared) or len({n.casefold() for n in paths})!=len(paths):
             raise ValueError("Duplicate package resource")
         for node in manifest["plugins"]:
             node.setdefault("resource_files", []).extend(extras)
