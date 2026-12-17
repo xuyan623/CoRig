@@ -53,6 +53,20 @@ class App:
         self.actions[fn.__name__] = fn
         return fn
 
+    def signal(self,label,*,name="",**options):
+        """Create a scalar channel with a stable CLI name."""
+        from corig.signals import Signal
+        field=Signal(label,**options)
+        self.add(name or f"signal_{len(self.devices)+1}",field)
+        return field
+
+    def group(self,name,*,items):
+        """Bind a named set of related rows."""
+        from corig.signals import Group
+        group=Group(items)
+        self.add(name,group)
+        return group
+
     def add(self, name: str, device: object) -> None:
         """Bind a named resource once, including for applications without a view."""
         if not name.isascii() or not name.isidentifier() or name in self.devices:
