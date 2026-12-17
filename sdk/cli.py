@@ -163,7 +163,7 @@ def main(exe: str, args: list[str]) -> object:
             cmd.add_argument("--view", default="dashboard")
             cmd.add_argument("--output", required=True, type=Path)
     options = parser.parse_args(args)
-    if options.op in ("new","doctor","check","ui","preview"):
+    if options.op in ("new","doctor","check","ui","preview","verify","project"):
         from authoring import execute
         SESSIONS.mkdir(parents=True,exist_ok=True)
         return execute(options,exe,start,request)

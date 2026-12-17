@@ -928,7 +928,7 @@ function dataView(parent,s,params){
 
 // Read rendered geometry after layout. Never change tabs during inspection.
 function model(){
-  const issues=[],controls=[],tabs=[]
+  const issues=[],controls=[],tabs=[],advice=[]
   const shown=e=>!!e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden'
   const rect=e=>{const r=e.getBoundingClientRect();return [r.x,r.y,r.width,r.height].map(Math.round)}
   const issue=(code,id,at)=>issues.push({code,id,at})
@@ -944,6 +944,12 @@ function model(){
     if(node.dataset.priority==='primary'&&(!w||!h||y<0||y+h>innerHeight))issue('primary_unreachable',id,rect(node))
     if(node.dataset.role==='events'&&h<76)issue('log_too_short',id,rect(node))
     if(!w||!h)return
+    const suggest=(code,tryView)=>advice.push({code,id,tryView})
+    if(node.classList.contains('serial')&&h>innerHeight*.18)suggest('large_connection','ui.connection in toolbar')
+    if(node.querySelectorAll('.channel input:checked').length>8)suggest('many_traces','ui.plot(selection=table.selection)')
+    if([...node.querySelectorAll('.channel button')].some(b=>/\.(fb|ref|cmd)$/.test(b.innerText)))suggest('raw_label','signal label')
+    const tab=node.closest('.tabs')?.querySelector('[aria-selected=true]')?.innerText
+    if(tab&&node.querySelector('h2')?.innerText===tab)suggest('duplicate_title','remove repeated heading')
     const covered=!input.contains(document.elementFromPoint(x+w/2,y+h/2))
     const locked=!!input.closest('[inert]')||!!input.disabled
     controls.push({id,kind:node.dataset.kind,rect:[x,y,w,h],locked,covered,reason:node.title,
@@ -975,12 +981,21 @@ function model(){
     }
   })
   if(document.documentElement.scrollWidth>innerWidth+2)issue('horizontal_scroll','page',[])
-  return {size:[innerWidth,innerHeight],controls,tabs,issues}
+  return {size:[innerWidth,innerHeight],controls,tabs,issues,advice}
 }
 async function automate(cmd){
   const paint=()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))
   try{
     await paint()
+    if(cmd.action==='select'&&cmd.value!=null){
+      const matches=nodes.filter(n=>n.dataset.name===cmd.target&&n.getClientRects().length)
+        .flatMap(n=>Array.from(n.querySelectorAll('tbody th button')).filter(b=>b.dataset.item===cmd.value))
+      if(matches.length!==1||matches[0].closest('[inert]'))throw Error('Specify one visible unlocked row')
+      scripted={}
+      matches[0].click()
+      if(!scripted.dispatch)throw Error('No row selected')
+      return {...scripted,ok:true}
+    }
     if(cmd.action==='select'){
       const found=model().tabs.filter(t=>t.id===cmd.target||t.label===cmd.target)
       if(found.length!==1)throw Error('Specify one visible tab id')

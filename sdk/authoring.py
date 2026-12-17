@@ -43,6 +43,16 @@ def commands(cmds, packaged):
     check = cmds.add_parser("check",help="Static syntax, API, locale and dependency checks")
     check.add_argument("entry",type=Path)
     check.add_argument("--portable",action="store_true")
+    check.add_argument("--runtime",action="store_true",help="Start a trusted hidden preview and inspect it")
+    project=cmds.add_parser("project",help="Inspect a project without executing it")
+    project.add_argument("action",choices=["inspect"])
+    project.add_argument("entry",type=Path)
+    verify=cmds.add_parser("verify",help="Check and review one or more explicit offline scenarios")
+    verify.add_argument("entry",type=Path)
+    verify.add_argument("--scenario",action="append")
+    verify.add_argument("--replay",type=Path)
+    verify.add_argument("--output",type=Path)
+    verify.add_argument("--size",default="1010x623")
     preview = cmds.add_parser("preview",help="Run trusted preview code with device actions disabled")
     preview.add_argument("entry",type=Path)
     preview.add_argument("--hidden",action="store_true")
@@ -244,7 +254,7 @@ def review(o,app,request):
             request(app,op="language",language=language)
         def walk(route):
             report=request(app,op="ui",action="tree",size=size if not route else None)
-            record=dict(size=report["size"],theme=theme,language=language,tabs=list(route),issues=report["issues"])
+            record=dict(size=report["size"],theme=theme,language=language,tabs=list(route),issues=report["issues"],advice=report.get("advice",[]))
             if o.output:
                 path=o.output/f"{len(results):03d}.png"
                 pic=request(app,op="capture",view="dashboard")
@@ -287,8 +297,31 @@ def review(o,app,request):
             '<style>body{background:#13161b;font:14px system-ui}a{display:inline-block;color:#eee;margin:12px}</style>'
             + "".join(crops+tiles),"utf8")
         (o.output/"report.json").write_text(json.dumps(results,ensure_ascii=False,indent=2),"utf8")
-    return dict(ok=not problems,pages=len(results),failed=len(problems),examples=problems[:3],
+    advice=[a for row in results for a in row["advice"]]
+    return dict(ok=not problems,advice=advice[:5],pages=len(results),failed=len(problems),examples=problems[:3],
                 output=str(o.output.resolve()) if o.output else None)
+
+
+def inventory(path):
+    """Report source evidence separately from suggestions requiring human review."""
+    entry=catalog.project_entry(path)
+    files=catalog.project_files(entry,entry.parent/"_review")
+    calls=set()
+    for p in {entry,*files.values()}:
+        if p.suffix==".py":
+            tree=ast.parse(p.read_text("utf-8-sig"))
+            calls.update(ast.unparse(n.func) for n in ast.walk(tree) if isinstance(n,ast.Call))
+    panels={}
+    for key,p in files.items():
+        if p.suffix.lower()==".qml":
+            code=p.read_text("utf-8-sig")
+            panels[key]=[hint for token,hint in (("Repeater","ui.table"),("TextField","ui.parameters"),
+                        ("TextArea","ui.log"),("Canvas","ui.plot")) if token in code]
+    return dict(entry=str(entry),resources=sorted(catalog.imports(entry)),
+                packages=[k for k in files if k.endswith((".crpl","plugin.json"))],
+                shared=list(catalog.shared_python(entry.parent)),native_panels=panels,
+                composition=sorted(c for c in calls if c.startswith("ui.") or c.endswith((".show",".view","Station","Package"))),
+                review=["Compare native actions, dialogs, exports and interlocks"] if panels else [])
 
 
 def execute(o,exe,start,request):
@@ -299,8 +332,38 @@ def execute(o,exe,start,request):
         return scaffold(o.folder,spec["layout"],spec,exe)
     if o.op=="doctor":
         return doctor()
-    if o.op=="check":
-        return check(o.entry,o.portable)
+    if o.op=="project":
+        return inventory(o.entry)
+    if o.op in ("check","verify"):
+        result=check(o.entry,getattr(o,"portable",False))
+        if not result["ok"]:
+            return result
+        if o.op=="check":
+            if o.runtime:
+                os.environ["CORIG_PREVIEW"]="1"
+                info=start(exe,o.entry,True,False)
+                try:
+                    details=request(info["app"],op="inspect")
+                    errors=details.get("display_errors",{})
+                    result["runtime"]=dict(preview=True,resources=list(details.get("resources",{})),
+                                           shared=list(catalog.shared_python(catalog.project_entry(o.entry).parent)))
+                    if errors:
+                        result["issues"].append(dict(display_errors=errors))
+                        result["ok"]=False
+                finally:
+                    request(info["app"],op="stop")
+            return result
+        if o.replay and o.scenario:
+            raise ValueError("Choose scenarios or replay")
+        from argparse import Namespace
+        reports=[]
+        for index,scenario in enumerate(o.scenario or [None]):
+            job=Namespace(op="ui",action="review",target=str(o.entry),app=None,packaged=False,
+                          changed=False,quick=False,full=False,matrix=None,all_pages=True,size=o.size,
+                          output=o.output/str(index) if o.output else None,scenario=scenario,replay=o.replay)
+            reports.append(dict(scenario=scenario or ("replay" if o.replay else "preview"),
+                                **execute(job,exe,start,request)))
+        return dict(ok=all(r["ok"] for r in reports),reports=reports)
     if o.op=="ui" and o.app:
         if o.action not in ("tree","click","set","select","check"):
             raise ValueError("Review a project path instead of an active window")
@@ -328,7 +391,8 @@ def execute(o,exe,start,request):
         for file in sorted({entry,*catalog.project_files(entry,entry.parent/"_review").values()}):
             digest.update(str(file).encode()+file.read_bytes())
         for base in (Path(__file__).resolve().parents[1],):
-            for child in ("VERSION","web/controls.html","sdk/corig/ui.py","sdk/runtime.py"):
+            for child in ("VERSION","web/controls.html","web/instruments.js","sdk/corig/ui.py",
+                          "sdk/corig/signals.py","sdk/corig/monitoring.py","sdk/runtime.py"):
                 digest.update((base/child).read_bytes())
         cache=storage.cache("reviews")
         cache.mkdir(parents=True,exist_ok=True)

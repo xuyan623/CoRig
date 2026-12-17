@@ -111,6 +111,22 @@ class App:
     def error(self, message):
         self.notify(message,level="error")
 
+    def replay(self,sink,*,format="bytes",chunk=4096):
+        """Connect a trusted offline input to the same decoder used for acquisition."""
+        if format not in ("bytes","csv","jsonl") or chunk<1 or "replay" in self.scenarios:
+            raise ValueError("Invalid or duplicate replay input")
+        @self.scenario("replay")
+        def inject(path):
+            import csv,json
+            if format=="bytes":
+                with path.open("rb") as stream:
+                    for block in iter(lambda:stream.read(chunk),b""):
+                        sink(block)
+            else:
+                with path.open(encoding="utf-8-sig",newline="") as stream:
+                    for row in csv.DictReader(stream) if format=="csv" else map(json.loads,stream):
+                        sink(row)
+
     def scenario(self, name):
         """Register explicit, offline-only setup for preview or replay."""
         def register(fn):

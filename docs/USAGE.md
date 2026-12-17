@@ -344,3 +344,47 @@ app.show(ui.parameters(bank, name="tuning"))
 submit 接受完整字典，同步返回设备确认值或返回 None 等待显式 bank.confirm(values) 或 bank.reject(reason)。read_device 返回完整设备值。参数状态由 Python 的 bank.state() 或 CLI 的 status tuning 读取。编辑、确认、待确认和拒绝分别呈现。JSON 导入仅更新草稿，导出不会覆盖已有文件。
 
 ui.scope(wave, units=["rad","N·m","°C"]) 将流式 Curves 按单位分行，独立纵轴、联动横轴和游标。group_by 支持 unit、channel、all，legend 支持 auto、right、floating、hidden。会话结束用 wave.end_session(history="hold") 保留并标记历史，默认 clear 清空显示。切换生产者后调用 wave.begin_session(name)。记录独立订阅，图形降采样和冻结不影响记录。
+
+## Beta 4 成组监视
+
+先创建数据和视图，再开始采样。以下代码可保存成 main.py 运行。它只显示两行初始值。实际使用时将 update 放在解码回调里。
+
+```python
+from corig import App, ui
+
+app = App("Monitor")
+axes = app.group("axes", items=["A", "B"])
+axes.signal("actual", label="反馈", unit="rad", role="feedback")
+axes.signal("ref", label="参考", unit="rad", role="reference")
+table = ui.table(axes, name="monitor", selection="multiple",
+                 columns=[ui.columns("位置", "actual", "ref", unit="°")])
+plot = ui.plot(axes, groups=[("位置", "actual", "ref")],
+               name="position", selection=table.selection, unit="°")
+app.show(ui.workbench(main=table, bottom=plot, density="compact"))
+axes.update(timestamp=1, actual=[0.2, 0.4], ref=[0.3, 0.5])
+app.run()
+```
+
+- 运行态可用 `corig ui select monitor A --app 实例` 点击可见行。单击行切换对象，Ctrl 或 Shift 加单击切换多选。图上的跟随按钮可以固定当前通道。图例可见性、曲线颜色和视口独立控制。面板名称来自 groups，字段名称来自 label。多种物理量可分别构造图放入 ui.tabs。没有指定 sample_rate_hz 时按样本序号展示，传入真实等间隔采样率后显示相对秒数。timestamp 作为原始时间保留在状态中，不对不规则采样自动重采样。
+- 每次 update 全量提供各列，长度等于行数。缺样使用 None。字段可设置 precision、source、stale_after 秒数。布尔在线状态用 ui.status("online")。订阅 signal 返回的采样流可以直接记录数值，缺样对应 NaN。标量使用 app.signal("电压", name="voltage", unit="V")、push 和 ui.value(channel, unit="mV")。输入可用 channel.to_raw(value, "mV") 转回原始单位，业务层检查量程。
+- 行内操作放入 columns，工具栏操作用 ui.action("校准", name="calibrate", target=table.current, handler=submit, enabled=guard, confirm="确认校准 {name}？") 放入 workbench 的 actions。guard(item) 返回 True 或禁止原因。submit(item) 应在执行时再次验证设备反馈。异步动作可返回操作对象的 wait(request_id, timeout=3)，按回执调用 finish(request_id, message)。使用 CLI 调用 invoke 时传 item，确认操作需读取 operations 对应的 prompt 后再传同一 item 和 token。不要自动确认实际设备操作。
+- ui.parameters(bank, categories={"kp":"控制"}) 提供搜索和修改项过滤。使用单项应用前先获取设备确认值。回调收到完整参数集，其余字段使用确认值，其他草稿保留。设备不允许整组写入时自行实现专用操作。已确认值、待确认值和草稿分别可查。
+
+### 外部模块与离线验证
+
+在 corig.toml 中声明共享目录。使用专用目录，工具会纳入其直属 Python 模块和包含 __init__.py 的 Python 包。核对清单后再交付，勿将敏感配置放在共享源码中。可编辑插件随包带入模块。已编译的外部插件不自动改写。
+
+```toml
+[python]
+paths = ["../shared"]
+```
+
+```powershell
+corig project inspect ./Lab
+corig inspect serial --views
+corig check ./Lab --runtime
+corig verify ./Lab --scenario monitor --scenario lost --output ./review
+corig verify ./Lab --replay ./frames.bin
+```
+
+project inspect 静态盘点已纳入工程的文件，候选面板需要逐项核对。check 默认只静态检查，--runtime 会额外执行可信入口的隐藏预览和检查。verify 复用同一预览流程检查各场景的可达页面。项目通过 @app.scenario("monitor") 等注册只在预览中使用的状态。app.replay(sink, format="bytes", chunk=4096) 向原解码函数注入字节块，csv 按含表头的字典行注入，jsonl 按行解析注入。也可沿用自定义 replay 场景，两种注册方式选一。预览禁止设备动作，但不能隔离任意用户代码。检查报告的 advice 是建议，交付前还要对照需求看实际画面。

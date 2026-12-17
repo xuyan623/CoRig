@@ -169,7 +169,11 @@ def describe(name: str) -> dict:
             views[key] = dict(renderer="web", standalone="qt", options=declaration, properties=schema.get("properties", {}))
     if info.get("ui"):
         views["default"] = dict(renderer="web", signature=info["ui_signature"])
-    for view in views.values():
+    for key,view in views.items():
+        view["compact"]=key in ("compact","indicator","statistics")
+        if view.get("standalone")=="qt":
+            view["migration"]="Check native actions, dialogs and exports before using Station.view"
+
         view.setdefault("renderer", "web")
         if view["renderer"] == "page":
             view["layouts"] = ["window"]
