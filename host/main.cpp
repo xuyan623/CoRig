@@ -36,6 +36,7 @@ struct Surface
     string pending, surfaceName = "dashboard";
     fs::path pagePath, themeScript;
     bool hidden = false;
+    int minWidth = 0, minHeight = 0, showMode = SW_SHOWNORMAL;
     bool closing = false;
     unsigned showCount = 0;
     unsigned activations = 0;
@@ -284,10 +285,29 @@ struct Surface
             else
                 send("viewport\n");
         }
+        // Initial placement precedes saved bounds. Never mutate a hidden review surface.
+        else if (line.starts_with("bounds ") && !hidden && !IsWindowVisible(window))
+        {
+            int width{}, height{}, maximize{}, fullscreen{};
+            istringstream args(line.substr(7));
+            args >> width >> height >> minWidth >> minHeight >> maximize >> fullscreen;
+            MONITORINFO info{sizeof(MONITORINFO)};
+            GetMonitorInfo(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &info);
+            const RECT area = fullscreen ? info.rcMonitor : info.rcWork;
+            const int dpi = GetDpiForWindow(window);
+            const int w = fullscreen ? area.right-area.left : min<int>(area.right-area.left, MulDiv(width,dpi,96));
+            const int h = fullscreen ? area.bottom-area.top : min<int>(area.bottom-area.top, MulDiv(height,dpi,96));
+            if (fullscreen)
+                SetWindowLongPtr(window, GWL_STYLE, WS_POPUP | WS_SYSMENU);
+            showMode = maximize && !fullscreen ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL;
+            SetWindowPos(window,nullptr,(area.left+area.right-w)/2,(area.top+area.bottom-h)/2,w,h,
+                         SWP_NOACTIVATE | SWP_NOZORDER | SWP_FRAMECHANGED);
+            send("configured\n");
+        }
         else if (line == "capture" && web)
             capture();
         else if (line == "show" && !hidden && !closing)
-            ShowWindow(window, SW_SHOWNORMAL);
+            ShowWindow(window, showMode);
         else if (line.starts_with("palette ") && web)
         {
             const BOOL dark = line.starts_with("palette mode=dark");
@@ -343,6 +363,25 @@ static LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM w, LPARAM l)
             if (w)
                 ++surface->showCount;
             break;
+        case WM_GETMINMAXINFO:
+            if (surface->minWidth)
+            {
+                auto bounds = reinterpret_cast<MINMAXINFO *>(l);
+                MONITORINFO info{sizeof(MONITORINFO)};
+                GetMonitorInfo(MonitorFromWindow(window,MONITOR_DEFAULTTONEAREST),&info);
+                const int dpi = GetDpiForWindow(window);
+                bounds->ptMinTrackSize = {min<LONG>(info.rcWork.right-info.rcWork.left,MulDiv(surface->minWidth,dpi,96)),
+                                          min<LONG>(info.rcWork.bottom-info.rcWork.top,MulDiv(surface->minHeight,dpi,96))};
+                return 0;
+            }
+            break;
+        case WM_DPICHANGED:
+            if (!surface->hidden)
+            {
+                const auto r = reinterpret_cast<RECT *>(l);
+                SetWindowPos(window,nullptr,r->left,r->top,r->right-r->left,r->bottom-r->top,SWP_NOZORDER|SWP_NOACTIVATE);
+            }
+            return 0;
         case WM_SIZE:
             surface->resize();
             return 0;

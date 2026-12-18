@@ -163,6 +163,12 @@ class select(text):
         return raw
 
 
+class segmented(select):
+    """Exclusive choices with stable keys and translated captions."""
+    def view(self,**style):
+        return View(self,"select",name=self.name,segmented=True,**{**self.style,**_style(style)})
+
+
 class number(text):
     def __init__(self, label: str, *, name: str = "", min: float = 0, max: float = 100,
                  value: float | None = None, step: float = 1, decimals: int = 2, unit: str = "", **style):
@@ -186,7 +192,7 @@ class slider(number):
 
 # Visual properties belong to placements. A shared control retains just one value and action set.
 STYLE = frozenset("width height min_width max_width min_height max_height size color background "
-                  "font_size font_weight radius padding align variant visible enabled gap priority grow density role overflow".split())
+                  "font_size font_weight radius padding align variant visible enabled gap priority grow shrink wrap sticky density role overflow".split())
 
 
 def _style(properties: dict) -> dict:
@@ -296,10 +302,13 @@ def stack(*items, **style):
     return Layout("stack", items, **_style(style))
 
 
-def canvas(*, width: int, height: int, items, **style):
+def canvas(*, width: int, height: int, items, scale="width", **style):
+    """Choose legacy width scaling, bounded fit or unscaled scrollable geometry."""
+    if scale not in ("width","fit","none"):
+        raise ValueError("Invalid canvas scale")
     if width <= 0 or height <= 0:
         raise ValueError("Canvas size must be positive")
-    return Layout("canvas", items, design_width=width, design_height=height, **_style(style))
+    return Layout("canvas", items, design_width=width, design_height=height, scale=scale, **_style(style))
 
 
 def place(item, *, x=0, y=0, anchor="top-left", z=0, **style):
@@ -307,7 +316,15 @@ def place(item, *, x=0, y=0, anchor="top-left", z=0, **style):
     return Layout("place", (item,), x=x, y=y, anchor=anchor, z=z, **_style(style))
 
 
-def window(name: str, *items, title="", width=800, height=560):
+def window(name: str = "", *items, title="", width=800, height=560, min_width=320,
+           min_height=200, remember=True, maximized=False, fullscreen=False):
+    """Unnamed options configure App's dashboard. Named windows remain separate views."""
+    if not name and not items:
+        if not (320<=min_width<=width<=16384 and 200<=min_height<=height<=16384):
+            raise ValueError("Invalid window bounds")
+        return dict(width=int(width),height=int(height),min_width=int(min_width),min_height=int(min_height),
+                    remember=remember,maximized=maximized,fullscreen=fullscreen)
+
     if not name.isascii() or not name.isidentifier() or name == "dashboard" or min(width,height)<160:
         raise ValueError("Expected a unique ASCII window name and size >= 160")
     return Layout("window", items, name=name, title=title or name, width=width, height=height)
@@ -385,9 +402,14 @@ class Form:
                 parent_spec = dict(parse_qsl(records[ancestor][0]))
                 rule = self.conditions.get((window_name,ancestor),{}).get("enabled")
                 gate.append(rule if rule else parent_spec.get("enabled")!="False")
+                if isinstance(widget,hold_button):
+                    gate.append(self.conditions.get((window_name,ancestor),{}).get("visible",parent_spec.get("visible")!="False"))
                 ancestor = int(parent_spec["parent"])
             if isinstance(widget,Control) and item.kind not in ("readout","indicator","table","log","level","events","progress"):
                 self.gates.setdefault(name,[]).append(gate)
+            if item.kind=="parameter_grid":
+                for method in ("edit","submit_row","write","read_rows","load","reset"):
+                    self.gates.setdefault(name+"."+method,[]).append(gate)
             if item.kind=="matrix":
                 self.gates.setdefault(name+".invoke",[]).append(gate)
             if item.kind=="command":
@@ -445,13 +467,15 @@ class Form:
                 group=getattr(item.device,"selection",None)
                 if group:
                     value+="&"+urlencode({"selected":",".join(str(group.items.index(i)) for i in group.selected)})
-            if item and item.kind in ("parameter_state","matrix"):
+            if item and item.kind in ("parameter_state","matrix","parameter_grid"):
                 value = json.dumps(state,ensure_ascii=False)
             if item and item.kind in ("log","events"):
                 value = value[-item.options["limit"]:]
             if item and item.kind in ("table","log","events"):
                 value = json.dumps(value, ensure_ascii=False, allow_nan=False)
             if item and isinstance(item.device, Control):
+                if "label" in state:
+                    spec += "&"+urlencode({"live_label":state["label"]})
                 spec += "&"+urlencode({k:state[k] for k in ("enabled","visible","readonly","reason") if k in state})
                 if item.kind=="button" and not state.get("enabled",True):
                     value = "disabled"
@@ -578,6 +602,15 @@ def log(device,field,*,limit=300,name="",**style):
 
 def events(device,field,*,limit=80,name="",**style):
     return View(device,"events",name=name,field=field,limit=max(1,int(limit)),**_style(style))
+
+
+def task(device,field,label,*,cancel=None,retry=None,maximum=100,**style):
+    """Progress and application-owned actions. The device checks whether each is allowed."""
+    parts=[progress(device,field,label,maximum=maximum)]
+    for method,caption in ((cancel,"@tr:task_cancel"),(retry,"@tr:task_retry")):
+        if method:
+            parts.append(command(device,method,caption))
+    return column(*parts,**style)
 
 
 def progress(device,field,label,*,maximum=100,name="",**style):
@@ -731,3 +764,187 @@ def scope(wave, *, units=(), group_by="unit", legend="auto", **style):
                             unit=units[indices[0]] if len(set(units[i] for i in indices))==1 else "")
         panes.append(view)
     return Layout("lanes",panes)
+
+
+class hold_button(Control):
+    """Momentary action. The owner must independently time out motion on link loss."""
+    def __init__(self,label,*,on_press,on_release,timeout_ms=1500,**options):
+        if not callable(on_press) or not callable(on_release) or not 100<=timeout_ms<=10000:
+            raise ValueError("Supply callbacks and a 100..10000 ms maximum hold")
+        super().__init__(label,value=False,**options)
+        self.start,self.stop,self.timeout_ms=on_press,on_release,timeout_ms
+        self.deadline=0
+        self.owner=""
+
+    def view(self,**style):
+        return View(self,"button",name=self.name,hold=True,**{**self.style,**_style(style)})
+
+    @expose
+    def press(self,ms:int=0,token=""):
+        """Start once. Repeated messages cannot extend the hard deadline."""
+        self.authorize()
+        if self.value or not self.flags()["visible"] or not 0<=ms<=self.timeout_ms:
+            raise ValueError("Hold busy, hidden or duration outside limits")
+        self.owner=token
+        self.deadline=time.monotonic()+(ms or self.timeout_ms)/1000
+        self.value=True
+        try:
+            self.start()
+        except Exception:
+            self.release()
+            raise
+
+    @expose
+    def release(self,token=""):
+        """Stop even after a lock. Ignore stale pointer-up events from other views."""
+        if self.value and (not token or token==self.owner):
+            self.value=False
+            self.stop()
+
+    def tick(self,form,name):
+        if not self.value:
+            return
+        try:
+            if form:
+                form.authorize(name+".press")
+            self.authorize()
+            if self.flags()["visible"] and time.monotonic()<self.deadline:
+                return
+        except Exception:
+            pass
+        self.release()
+
+    def close(self):
+        self.release()
+        super().close()
+
+
+def workspace(*,center,left=None,right=None,toolbar=None,bottom=None,breakpoints=(780,1120),
+              density="standard",**style):
+    """Keep center and primary controls mounted while side regions collapse."""
+    narrow,wide=breakpoints
+    if not 320<=narrow<wide or density not in ("compact","standard","comfortable"):
+        raise ValueError("Invalid workspace breakpoints or density")
+    regions=[]
+    for role,content in (("top",toolbar),("left",left),("center",center),("right",right),("bottom",bottom)):
+        if content is not None:
+            regions.append(Layout("region",(_area(content),),role=role))
+    if center is None:
+        raise ValueError("Supply workspace center")
+    return Layout("workspace",regions,narrow=narrow,wide=wide,density=density,**_style(style))
+
+
+def modes(pages,*,current,**style):
+    """Switch mounted regions from a business key, preserving drafts and streams."""
+    return Layout("modes",[Layout("mode",(_area(page),),visible=lambda key=key:current()==key,
+                                  enabled=lambda key=key:current()==key) for key,page in pages.items()],**_style(style))
+
+
+class ParameterGrid(Parameters):
+    """Keyed partial transactions. Only an explicit reply can confirm a device value."""
+    def __init__(self,fields,read,write):
+        super().__init__(*fields,apply=write,read=read)
+        self.actual={}
+        self.failures={}
+        self.edited=set()
+        if not all(isinstance(f,(number,text)) and not isinstance(f,(select,switch)) for f in fields):
+            raise TypeError("Use named numeric or text fields")
+
+    def keys_for(self,key):
+        if key and key not in self.fields:
+            raise ValueError("Unknown parameter")
+        return [key] if key else list(self.fields)
+
+    @expose
+    def edit(self,key,value):
+        """Draft only. No change callback or device write on an editor event."""
+        f=self.fields[key]
+        f.authorize()
+        f.set_state(value)
+        self.edited.add(key)
+        self.failures.pop(key,None)
+
+    @expose
+    def submit_row(self,key,value):
+        """Validate and commit the same submitted value in one dispatch."""
+        self.edit(key,value)
+        self.write(key)
+
+    def transact(self,keys,values=None):
+        """The adapter returns a mapping. Missing or invalid rows fail independently."""
+        if not keys:
+            raise ValueError("No changed writable parameters")
+        try:
+            reply=self.read(tuple(keys)) if values is None else self.submit(values.copy())
+            if not isinstance(reply,dict):
+                raise ValueError("Expected keyed readback")
+        except Exception as exc:
+            self.failures.update(dict.fromkeys(keys,str(exc)))
+            raise
+        for key in keys:
+            try:
+                if key not in reply:
+                    raise ValueError("Missing readback")
+                f=self.fields[key]
+                current=self.actual[key]=f.parse(reply[key])
+                if values is not None and current!=values[key]:
+                    raise ValueError("Readback mismatch")
+                if key not in self.edited or f.value==current:
+                    f.set_state(current)
+                    self.edited.discard(key)
+                self.failures.pop(key,None)
+            except (TypeError,ValueError) as exc:
+                self.failures[key]=str(exc)
+        if any(k in self.failures for k in keys):
+            raise ValueError("Readback failed: "+", ".join(k for k in keys if k in self.failures))
+
+    @expose
+    def read_rows(self,key=""):
+        self.transact(self.keys_for(key))
+
+    @expose
+    def write(self,key=""):
+        changed={k:self.fields[k].value for k in self.keys_for(key)
+                 if k in self.edited and self.actual.get(k)!=self.fields[k].value}
+        for k in changed:
+            self.fields[k].authorize()
+            if not self.fields[k].flags()["visible"]:
+                raise ValueError("Hidden parameter")
+        self.transact(list(changed),changed)
+
+    # Do not inherit the whole-bank CLI actions: this adapter uses keyed callbacks.
+    apply=refresh=None
+
+    def restore(self,values):
+        parsed=self.validate(values)
+        for k,f in self.fields.items():
+            if parsed[k]!=f.value:
+                f.authorize()
+        for k,f in self.fields.items():
+            if parsed[k]!=f.value:
+                self.edit(k,parsed[k])
+
+    @expose
+    def reset(self):
+        for key in self.edited:
+            self.fields[key].set_state(self.actual.get(key,self.initial[key]))
+        self.edited.clear()
+        self.failures.clear()
+
+    def state(self):
+        return dict(rows=[dict(key=k,label=f.label,unit=f.unit,value=f.value,current=self.actual.get(k),
+                               dirty=k in self.edited and f.value!=self.actual.get(k),
+                               error=self.failures.get(k,""),numeric=isinstance(f,number),**f.flags())
+                          for k,f in self.fields.items()])
+
+
+def parameter_table(*fields,read,write,name="parameters",**style):
+    """Batch read(keys) and write(changes) return mappings of actual device values."""
+    return View(ParameterGrid(fields,read,write),"parameter_grid",name=name,**_style(style))
+
+
+def parameter(label,*,name,read,apply,**options):
+    """One compact numeric draft with explicit scalar read and write callbacks."""
+    field=number(label,name=name,**options)
+    return parameter_table(field,read=lambda keys:{name:read()},write=lambda values:{name:apply(values[name])},
+                           name=name+"_parameter",role="single")

@@ -6,7 +6,7 @@
 <style>
 *{box-sizing:border-box}
 :root{--line:var(--border);--muted:var(--muted);--accent:var(--accent);--panel:var(--surface);background:var(--background);color:var(--text);font:var(--size) var(--family),"Microsoft YaHei UI",sans-serif}
-body{margin:0 auto;padding:0 clamp(16px,4vw,60px) 16px;max-width:1350px}
+body{margin:0 auto;padding:0 clamp(16px,4vw,60px) 16px;max-width:none}
 button,input,select{color:inherit;background:var(--input);font:inherit;border:1px solid var(--border);border-radius:7px;padding:0 12px;height:var(--control_height);min-width:0}
 button,select,input[type=checkbox],input[type=range]{cursor:pointer}
 button:hover,select:hover,input:hover{border-color:var(--accent)}
@@ -336,8 +336,88 @@ dialog button{margin-right:6px}
 .row:has(.parameter-reading){grid-template-columns:minmax(60px,1fr) minmax(100px,1fr) auto!important}
 .filters input[type=search]{width:min(138px,40%)}
 .filters select{width:auto}
+/* A workspace reflows whole regions. Resizing never remounts business controls. */
+body:has(main>.workspace){padding:0}
+.layout.workspace{--type:15px;--control_height:34px;--spacing:8px;display:grid;height:100dvh;min-width:0;gap:6px;padding:6px;grid-template-rows:auto minmax(0,1fr) auto;font-size:calc(var(--type)*var(--reading,1));font-variant-numeric:tabular-nums}
+.workspace[data-density=compact]{--type:14px;--control_height:30px}
+.workspace[data-density=comfortable]{--type:16px;--control_height:40px}
+.workspace .region{display:block;min-width:0;min-height:0;overflow:auto;scrollbar-width:thin;grid-row:2;background:var(--surface);border:1px solid var(--border);border-radius:7px;padding:10px}
+.workspace>.region[data-role=top],.workspace>.region[data-role=bottom]{grid-column:1/-1;grid-row:1;padding:0;border:0;overflow:visible;background:none}
+.workspace>.region[data-role=bottom]{grid-row:3}
+.workspace>.region[data-role=center]>.tabs{height:100%;display:flex;flex-direction:column;gap:6px}
+.workspace>.region[data-role=center]>.tabs>:not(.tabbar){flex:1;min-height:0;overflow:auto}
+.workspace .region[data-role=center]>.table,.workspace .region[data-role=center]>.waveform{height:100%}
+.workspace .row,.workspace .group>.row.button{min-height:0;padding:5px 0;gap:6px}
+.workspace .row :is(input,output,button,select,label),.workspace table,.workspace .unit{font-size:var(--user-font-size,1em)}
+.workspace .editor,.workspace .row,.workspace .layout{min-width:0}
+.workspace .row:has(>label:empty){grid-template-columns:minmax(0,1fr)}
+.workspace label:empty{display:none}
+.workspace .toolbar,.workspace .strip,.workspace .tools{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:3px}
+.workspace :is(.toolbar,.strip,.tools)>.row{display:flex;border:0;padding:0}
+.workspace .toolbar .editor{max-width:12em}
+.workspace .group{padding:6px 10px;border-radius:5px}
+.workspace h2{font-size:1.08em;padding:6px 0}
+.workspace .row.button button{min-height:var(--control_height);height:auto;padding:5px 10px}
+.workspace .row.button button[aria-pressed=true],.workspace .tools button[aria-expanded=true]{background:var(--accent);color:var(--on_accent)}
+.workspace .tools{min-height:38px}
+.workspace .region[hidden],.workspace .tabs>[hidden]{display:none!important}
+.workspace .drawer{padding:6px}
+.workspace .drawer summary{cursor:pointer;font-weight:600}
+.workspace .modes,.workspace .mode{display:block}
+.workspace .region[data-role=left],.workspace .region[data-role=right]{resize:horizontal;max-width:36vw}
+.held{touch-action:none;user-select:none}
+main>.canvas:only-child{margin-top:46px}
+.parameter_grid{display:flex;flex-direction:column;min-height:0;height:100%;gap:6px;overflow:auto}
+.parameter_grid .filters{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+.parameter_grid .filters input{flex:1;min-width:75px}
+.parameter_grid table{width:100%;text-align:left;border-collapse:collapse;font-size:inherit}
+.parameter_grid th{position:sticky;top:0;background:var(--raised);text-align:left;resize:horizontal;overflow:auto;cursor:pointer}
+.parameter_grid :is(th,td){padding:3px 6px;border-bottom:1px solid var(--border);white-space:nowrap}
+.parameter_grid td input{width:100%;min-width:84px;font:inherit;padding-inline:6px}
+.parameter_grid tr.changed input{border-color:var(--warning)}
+.parameter_grid .issue{color:var(--danger);white-space:normal}
+.parameter_grid button{padding-inline:8px}
+.parameter_grid[data-role=single]{height:auto}
+.parameter_grid[data-role=single] tr{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+.parameter_grid[data-role=single] td{padding:2px;border:0}
+.parameter_grid[data-role=single] td:first-child{font-weight:600}
+.parameter_grid[data-role=single] td:nth-child(2){flex:1;text-align:right;color:var(--muted)}
+.parameter_grid[data-role=single] td:nth-child(3){margin-left:0}
+.parameter_grid[data-role=single] tr:before{content:'';order:1;flex-basis:100%;height:0}
+.parameter_grid[data-role=single] td:nth-child(n+3){order:2}
+.parameter_grid[data-role=single] td:nth-child(5){margin-left:auto}
+.parameter_grid td button+button{margin-left:4px}
+.parameter_grid th:empty{resize:none}
+.parameter_grid th:not(:empty){resize:none;position:sticky}
+.parameter_grid th .column-grip{position:absolute;inset:0 0 0 auto;width:8px;cursor:col-resize;touch-action:none;border-right:1px solid var(--border)}
+.parameter_grid th .column-grip:hover{border-color:var(--accent)}
+.parameter_grid td input{text-align:right;font-variant-numeric:tabular-nums}
+.parameter_grid td:nth-child(2){text-align:right}
+.parameter_grid:not([data-role=single]) td:last-child{width:1%}
+.parameter_grid[data-role=single] :is(table,tbody){display:block;width:100%}
+.parameter_grid[data-role=single] td:nth-child(3){flex:1 1 84px}
+.parameter_grid[data-role=single] td:nth-child(5){display:flex;flex-wrap:wrap}
+.workspace .region:is([data-role=left],[data-role=right]) .readings{display:block}
+.workspace .region:is([data-role=left],[data-role=right]) .readings .row{display:flex;justify-content:space-between;border-left:none;padding:5px 0}
+.workspace .region:is([data-role=left],[data-role=right]) .readings .row output{font-size:1em;letter-spacing:normal}
+.parameter_grid td:nth-child(4){color:var(--muted)}
+.parameter_grid:not([data-role=single]) td:first-child{min-width:8em}
+.parameter_grid input::placeholder{color:var(--muted);opacity:1}
+.workspace .strip>.row{gap:10px;padding-right:14px}
+.workspace .strip>.row output{font-size:1em}
+.workspace .tools>.toolbar{border:none;padding-left:0}
+.parameter_grid[data-role=single] td:nth-child(3){width:100px}
+.row.segmented{display:flex;flex-wrap:wrap;justify-content:space-between}
+.segmented .editor{flex-wrap:wrap;gap:3px}
+.segmented button{padding-inline:8px}
+.segmented button[aria-pressed=true]{color:var(--accent);background:var(--hover);border-color:var(--accent)}
+.workspace .region[data-role=center]>.scope{height:100%;min-height:260px}
+.workspace .region[data-role=center]>.tabs>.scope{min-height:260px}
+main:not(:has(>.workspace)){font-size:calc(1rem * var(--reading,1))}
+.bench[data-density=compact]{font-size:calc(14px * var(--reading,1))}
 </style>
 <aside id="settings"><button></button><div popover class="rig-menu plot-menu">
+<label><span data-tr="text_scale"></span><select id="reading"><option value="1">100%</option><option value="1.1">110%</option><option value="1.25">125%</option><option value="1.5">150%</option></select></label>
 <label><span data-tr="theme"></span><select data-appearance></select></label>
 <label><span data-tr="language"></span><select data-language></select></label></div></aside>
 <main></main><button hidden id="notice" role="alert"></button>
@@ -355,11 +435,14 @@ const px=x=>Number.isFinite(Number(x))?x+'px':x
 const color=x=>x.startsWith('#')?x:'var(--'+x+')'
 function style(el,s){
   if(s.priority)el.dataset.priority=s.priority
-  if(s.grow)el.style.flexGrow=Number(s.grow)||1
+  if(s.grow)el.style.flexGrow=Number(s.grow)
+  if(s.shrink)el.style.flexShrink=Number(s.shrink)
+  if(s.wrap==='True')Object.assign(el.style,{display:'flex',flexWrap:'wrap'})
+  if(s.sticky==='True')Object.assign(el.style,{position:'sticky',top:0,zIndex:2,background:'var(--panel)'})
   if(s.role)el.dataset.role=s.role
   if(['auto','scroll','hidden'].includes(s.overflow))el.style.overflow=s.overflow
   for(const k of ['width','height','min_width','max_width','min_height','max_height','gap','padding','font_size']){
-    if(k in s)el.style.setProperty(k.replace('_','-'),px(s[k]))
+    if(k in s)el.style.setProperty(k.replace('_','-'),s[k]==='fill'?'100%':px(s[k]))
   }
   if(s.color){
     el.style.setProperty('--accent',s.color==='accent'?'var(--root-accent)':color(s.color))
@@ -402,6 +485,44 @@ function layout(parent,s,params){
   if(s.kind==='drawer'){
     el.open=remember(key)==='true'
     el.ontoggle=()=>remember(key,el.open)
+  }
+  if(s.kind==='workspace')el.finish=()=>{
+    const region=role=>el.querySelector(':scope > [data-role="'+role+'"]')
+    const left=region('left'),right=region('right'),center=region('center')
+    const tools=add(region('top')||el,'div','tools')
+    if(!region('top'))Object.assign(tools.style,{gridRow:1,gridColumn:'1/-1'})
+    else tools.prepend(region('top').firstElementChild)
+    let opened=''
+    const buttons={}
+    for(const side of ['left','right']){
+      if(!region(side))continue
+      const b=buttons[side]=add(tools,'button','',side==='left'?'@tr:panel_left':'@tr:panel_right')
+      b.onclick=()=>{opened=opened===side?'':side;arrange()}
+    }
+    const arrange=()=>{
+      const width=el.clientWidth/(parseFloat(getComputedStyle(el).getPropertyValue('--reading'))||1)
+      const small=width<+s.narrow,medium=width<+s.wide
+      if(!medium||(!small&&opened==='right'))opened=''
+      for(const [side,b] of Object.entries(buttons)){
+        b.hidden=side==='left'?!medium:!small
+        b.setAttribute('aria-expanded',String(opened===side))
+        const panel=region(side)
+        panel.hidden=!b.hidden&&opened!==side
+        panel.style.width=small?'auto':remember(key+side)|| (side==='left'?'234px':'286px')
+        panel.style.maxWidth=small?'none':'36vw'
+        panel.style.resize=small?'none':'horizontal'
+      }
+      center.hidden=!!opened
+      el.style.gridTemplateColumns=[left&&!left.hidden?(opened?'minmax(0,1fr)':'auto'):'',
+        center.hidden?'':'minmax(0,1fr)',right&&!right.hidden?(small?'minmax(0,1fr)':'auto'):''].join(' ')
+    }
+    for(const panel of [left,right].filter(Boolean)){
+      panel.addEventListener('pointerup',()=>{if(panel.style.resize!=='none')remember(key+panel.dataset.role,panel.style.width)})
+      panel.style.minWidth='190px'
+    }
+    el.reflow=arrange
+    new ResizeObserver(arrange).observe(el)
+    arrange()
   }
   if(s.sidebar_width){
     const set=value=>el.style.setProperty('--sidebar',px(value))
@@ -476,7 +597,9 @@ function layout(parent,s,params){
     const board=add(el,'div','artboard')
     Object.assign(board.style,{width:px(s.design_width),height:px(s.design_height)})
     new ResizeObserver(()=>{
-      const k=el.clientWidth/s.design_width
+      const ratio=el.clientWidth/s.design_width
+      const k=s.scale==='none'?1:s.scale==='fit'?Math.min(ratio,(innerHeight-52)/s.design_height):ratio
+      if(s.scale==='none')el.style.overflow='auto'
       board.style.transform='scale('+k+')'
       el.style.height=px(k*s.design_height)
     }).observe(el)
@@ -627,6 +750,39 @@ function timeline(parent,s){
   }]
 }
 
+// Release on every loss of ownership. A backend deadline also covers a lost renderer.
+function bindHold(input,name){
+  let owner=''
+  input.classList.add('held')
+  const release=()=>{
+    if(!owner)return
+    const token=owner
+    owner=''
+    send(name+'.release',{token})
+  }
+  const start=()=>{
+    if(owner||input.disabled)return
+    owner=Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-')
+    send(name+'.press',{token:owner})
+  }
+  input.onpointerdown=e=>{
+    if(e.button!==0||!e.isPrimary)return
+    input.setPointerCapture(e.pointerId)
+    start()
+  }
+  input.onpointermove=e=>{
+    const r=input.getBoundingClientRect()
+    if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)release()
+  }
+  input.onpointerup=input.onpointercancel=input.onlostpointercapture=input.onblur=release
+  input.onkeydown=e=>{if([' ','Enter'].includes(e.key)){e.preventDefault();if(!e.repeat)start()}}
+  input.onkeyup=e=>{if([' ','Enter'].includes(e.key))release()}
+  for(const event of ['blur','pagehide'])window.addEventListener(event,release)
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)release()})
+  new IntersectionObserver(entries=>{if(!entries[0].isIntersecting)release()}).observe(input)
+  new MutationObserver(()=>{if(input.disabled||input.closest('[inert]')||!input.getClientRects().length)release()})
+    .observe(document.querySelector('main'),{subtree:true,attributes:true,attributeFilter:['hidden','inert','disabled','class']})
+}
 function inputView(section,s,params,id){
   const {name,kind,label,unit='',min='',max='',step='',decimals:precision,placeholder:hint=''}=s
   const options=params.getAll('choices')
@@ -637,11 +793,28 @@ function inputView(section,s,params,id){
   input.id='input-'+id
   if(unit)add(editor,'span','unit',unit)
   const send=value=>postEdit(name+'.set_value',{value:String(value)})
+  if(s.segmented==='True'){
+    row.classList.add('segmented')
+    input.remove()
+    const captions=params.getAll('captions')
+    const buttons=options.map((option,i)=>{
+      const b=add(editor,'button','',captions[i]??option)
+      b.dataset.option=option
+      b.onclick=()=>send(option)
+      return b
+    })
+    const error=add(row,'div','error')
+    return [row,(value,message)=>{
+      error.textContent=message
+      buttons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.option===value)))
+    }]
+  }
   let range
   if(kind==='button'){
     if(s.icon)rigUI.action(input,s.icon,s.tooltip||label,label)
     else rigUI.bind(input,label)
-    input.onclick=()=>postEdit(name+'.'+(s.method||'click'))
+    if(s.hold==='True')bindHold(input,name)
+    else input.onclick=()=>postEdit(name+'.'+(s.method||'click'))
   }else if(kind==='switch'){
     input.type='checkbox'
     input.setAttribute('role','switch')
@@ -673,7 +846,10 @@ function inputView(section,s,params,id){
   function fill(){range.style.setProperty('--fill',100*(range.value-min)/(max-min)+'%')}
   return [row,(value,message)=>{
     error.textContent=rigUI.resolve(message)
-    if(kind==='button')input.disabled=value==='disabled'
+    if(kind==='button'){
+      input.disabled=value==='disabled'
+      if(s.hold==='True')input.setAttribute('aria-pressed',String(value==='True'))
+    }
     if(s.flag){
       const active=value.toLowerCase()==='true'
       input.value=(active?'● ':'○ ')+rigUI.t(String(active))
@@ -694,6 +870,15 @@ function postEdit(name,args={}){
   else send(name,args)
 }
 function policy(node,s){
+  // Late business translations must also reach already mounted views.
+  if(s.live_label!=null&&s.live_label!==(node.dataset.liveLabel??s.label)&&s.kind!=='readout'&&s.kind!=='indicator'){
+    const text=node.querySelector(':scope > label,:scope > .editor > button:not(.rig-action)')
+    if(text){
+      delete text.dataset.tr
+      rigUI.bind(text,s.live_label)
+      node.dataset.liveLabel=s.live_label
+    }
+  }
   if(s.visible!=null)node.classList.toggle('suppressed',s.visible==='False')
   if(s.enabled!=null||s.readonly!=null){
     const locked=s.enabled==='False'||s.readonly==='True'
@@ -834,6 +1019,84 @@ function matrix(parent,s){
     if(!popup.open){accept.disabled=false;popup.showModal();cancel.focus()}
   }]
 }
+// Keep drafts on the application side. Render a bounded row window for large banks.
+function parameterGrid(parent,s){
+  const box=add(parent,'div','parameter_grid'),single=s.role==='single'
+  const bar=add(box,'div','filters'),search=add(bar,'input')
+  rigUI.bind(search,'@tr:filter_rows','placeholder')
+  search.type='search'
+  bar.hidden=single
+  const call=(action,args={})=>send(s.name+'.'+action,args)
+  for(const action of ['read_rows','write','reset','load','export']){
+    const key=action==='write'?'grid_write':action==='read_rows'?'grid_read':'param_'+action
+    add(bar,'button','','@tr:'+key).onclick=()=>call(action)
+  }
+  const list=add(box,'div'),grid=add(list,'table'),head=add(add(grid,'thead'),'tr'),body=add(grid,'tbody')
+  list.style.overflow='auto'
+  head.hidden=single
+  let rows=[],order='key',direction=1,last='',start=-1
+  const cells=[['label','grid_name'],['current','grid_current'],['value','grid_draft'],['unit',''],['action','']]
+  for(const [key,title] of cells){
+    const th=add(head,'th')
+    if(title){
+      add(th,'span','','@tr:'+title)
+      const grip=add(th,'span','column-grip')
+      grip.onclick=e=>e.stopPropagation()
+      grip.onpointerdown=e=>{
+        const start=e.clientX,width=th.offsetWidth
+        grip.setPointerCapture(e.pointerId)
+        grip.onpointermove=event=>{
+          if(grip.hasPointerCapture(event.pointerId))th.style.width=th.style.minWidth=px(Math.max(72,width+event.clientX-start))
+        }
+      }
+      grip.ondblclick=()=>{th.style.width=th.style.minWidth=''}
+    }
+    if(title)th.onclick=()=>{direction=order===key?-direction:1;order=key;draw()}
+  }
+  function draw(scroll=false){
+    const match=search.value.toLowerCase()
+    const selected=rows.filter(r=>r.visible&&(r.key+' '+rigUI.resolve(r.label)).toLowerCase().includes(match))
+    if(order!=='key')selected.sort((a,b)=>direction*String(a[order]).localeCompare(String(b[order]),undefined,{numeric:true}))
+    const height=Number.parseFloat(getComputedStyle(box).getPropertyValue('--control_height'))+7||42
+    const first=selected.length>120?Math.max(0,Math.floor(list.scrollTop/height)-10):0
+    if(scroll&&first===start)return
+    const end=selected.length>120?first+Math.ceil(list.clientHeight/height)+24:selected.length
+    start=first
+    const spacer=n=>{if(n>0)add(body,'tr').style.height=n*height+'px'}
+    body.replaceChildren()
+    spacer(first)
+    for(const r of selected.slice(first,end)){
+      const tr=add(body,'tr',r.dirty?'changed':'')
+      add(tr,'td','',r.label).title=r.key
+      add(tr,'td').textContent=r.current??'—'
+      const edit=add(add(tr,'td'),'input')
+      edit.setAttribute('aria-label',rigUI.resolve(r.label))
+      edit.value=r.value
+      edit.disabled=!r.enabled||r.readonly
+      edit.onchange=()=>call('edit',{key:r.key,value:edit.value})
+      edit.onkeydown=e=>{if(e.key==='Enter'){if(single&&!edit.disabled)call('submit_row',{key:r.key,value:edit.value});else edit.blur()}}
+      add(tr,'td','',r.unit)
+      const actions=add(tr,'td')
+      for(const [action,glyph,title] of [['read_rows','↻','grid_read'],['write','↵','grid_write']]){
+        const b=add(actions,'button','',glyph)
+        b.title=rigUI.t(title)+' · '+rigUI.resolve(r.label)
+        b.disabled=action==='write'&&(edit.disabled||!r.dirty)
+        b.onclick=()=>call(action,{key:r.key})
+      }
+      if(r.error)add(actions,'span','issue').textContent=r.error
+    }
+    spacer(selected.length-end)
+  }
+  list.onscroll=()=>draw(true)
+  search.oninput=()=>{list.scrollTop=0;draw()}
+  new ResizeObserver(()=>{if(!box.contains(document.activeElement))draw()}).observe(list)
+  const error=add(box,'div','issue')
+  return [box,(raw,message)=>{
+    error.textContent=message||''
+    const id=raw+rigUI.t('grid_read')
+    if(last!==id||message){rows=JSON.parse(raw).rows;last=id;draw()}
+  }]
+}
 function dataView(parent,s,params){
   const box=add(parent,'div','data '+s.kind)
   if(s.kind==='level'||s.kind==='progress'){
@@ -894,11 +1157,29 @@ function dataView(parent,s,params){
   search.type='search'
   search.placeholder=rigUI.t('filter_rows')
   const list=add(box,'div','data-list')
+  let paused=false,level,latest=''
+  if(s.kind==='log'){
+    level=add(bar,'select')
+    const pause=add(bar,'button','','@tr:pause')
+    pause.onclick=()=>{
+      paused=!paused
+      rigUI.bind(pause,paused?'@tr:resume':'@tr:pause')
+      if(!paused){raw=latest;rows=JSON.parse(raw);draw()}
+    }
+    level.onchange=()=>draw()
+  }
   let raw='',rows=[],selected=[],order='',direction=1
   const keys=params.getAll('keys')
   function draw(){
     const query=search.value.toLowerCase()
-    selected=rows.filter(row=>JSON.stringify(row).toLowerCase().includes(query))
+    if(level){
+      const current=level.value
+      const levels=[...new Set(rows.map(r=>r?.level).filter(Boolean).map(String))]
+      level.replaceChildren(rigUI.bind(new Option('',''),'@tr:log_levels'),...levels.map(v=>new Option(v,v)))
+      level.hidden=!levels.length
+      level.value=levels.includes(current)?current:''
+    }
+    selected=rows.filter(row=>(!level?.value||String(row?.level)===level.value)&&JSON.stringify(row).toLowerCase().includes(query))
     if(order)selected.sort((a,b)=>direction*String(a[order]).localeCompare(String(b[order]),undefined,{numeric:true}))
     const top=list.scrollTop,follow=top+list.clientHeight>=list.scrollHeight-4
     list.replaceChildren()
@@ -923,13 +1204,101 @@ function dataView(parent,s,params){
     const data=csv.map(r=>r.map(x=>'"'+String(x??'').replace(/"/g,'""')+'"').join(',')).join('\r\n')
     send('_export',{extension:'csv',data})
   }
-  return [box,value=>{if(raw!==value){raw=value;rows=JSON.parse(value);draw()}}]
+  return [box,value=>{latest=value;if(raw!==value&&!paused){raw=value;rows=JSON.parse(value);draw()}}]
 }
 
+// CSS computed font size ignores transformed ancestors. Include the board transform
+// and measure in logical CSS pixels, independent of the capture's monitor DPI.
+function auditLayout(issues,advice,shown,rect){
+  const root=document.querySelector('main')
+  const warned=new Set()
+  const warn=(code,id,tryView)=>{
+    if(!warned.has(code+id))advice.push({code,id,tryView})
+    warned.add(code+id)
+  }
+  const strict='.artboard,.workspace'
+  const names=new Map()
+  for(const el of root.querySelectorAll('label,button,output,input,select,td,th,h2,summary,.unit')){
+    if(!shown(el)||el.matches('input[type=checkbox],input[type=range]')||(!el.innerText&&!el.matches('input,select')))continue
+    const at=rect(el),[x,y,w,h]=at
+    if(!w||!h)continue
+    const board=el.closest('.artboard')
+    const scale=board?board.getBoundingClientRect().width/board.offsetWidth:1
+    const css=getComputedStyle(el),font=parseFloat(css.fontSize)*scale
+    const id=el.closest('[data-name]')?.dataset.name||el.closest('[data-role]')?.dataset.role||el.tagName
+    if(font>=11.95&&font<13.95&&el.closest('.workspace')&&el.matches('label,input,td,select'))
+      warn('small_body_text',id,'Use 14px or larger for body text')
+    if(font<11.95){
+      const problem={code:'text_too_small',id,at,actual_px:+font.toFixed(1),minimum_px:12,
+        cause:scale<1?'scaled_canvas':'font_size',suggestion:'Use ui.workspace or increase font_size'}
+      if(el.closest(strict))issues.push(problem)
+      else warn(problem.code,id,problem.suggestion)
+    }
+    if(el.matches('button,input:not([type=checkbox]),select')&&h<24)warn('small_hit_target',id,'Use a taller editor')
+    if(el.matches('button')&&el.innerText==='>>'&&!el.title)warn('ambiguous_action',id,'Add an action label')
+    if(document.documentElement.lang==='en-US'&&el.matches('button,label,h2,th')&&/[一-龥]/.test(el.innerText))
+      warn('locale_incomplete',id,'Check application language bindings')
+    if(!el.closest(strict))continue
+    // Audit text on actual panel and canvas backgrounds, including custom colors.
+    if(!el.closest('[inert],:disabled,input[type=checkbox],input[type=range]')&&el.matches('h2,summary,td,th,input,select,label,output')&&!el.children.length){
+      const luminance=color=>{
+        const rgb=color.match(/[.0-9]+/g)?.map(Number)
+        if(!rgb||rgb.length<3||rgb[3]<1)return null
+        return [.2126,.7152,.0722].reduce((sum,k,i)=>{
+          const x=rgb[i]/255
+          return sum+k*(x<=.04045?x/12.92:((x+.055)/1.055)**2.4)
+        },0)
+      }
+      const fg=luminance(css.color)
+      let bg=null
+      for(let p=el;p&&bg===null;p=p.parentElement)bg=luminance(getComputedStyle(p).backgroundColor)
+      if(fg!==null&&bg!==null){
+        const ratio=(Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05)
+        if(ratio<3)issues.push({code:'low_contrast',id,at,ratio:+ratio.toFixed(2)})
+        else if(ratio<4.5&&font<18)warn('low_contrast',id,'Use a higher contrast theme color')
+      }
+    }
+    if(el.scrollHeight>el.clientHeight+3&&el.clientHeight&&el.matches('button,label,output,th')){
+      issues.push({code:'text_clipped',id,at})
+    }
+    if(el.matches('input,select,button,output')){
+      for(let p=el.parentElement;p&&p!==root;p=p.parentElement){
+        const [a,b,c,d]=rect(p),style=getComputedStyle(p)
+        if(['auto','scroll'].includes(style.overflowY))break
+        if((style.overflowY==='hidden'&&(y<b-2||y+h>b+d+2))||
+           (style.overflowX==='hidden'&&(x<a-2||x+w>a+c+2))){
+          issues.push({code:'control_clipped',id,at});break
+        }
+      }
+      if(board){
+        for(const [other,[a,b,c,d]] of names){
+          if(other!==id&&Math.min(x+w,a+c)-Math.max(x,a)>3&&Math.min(y+h,b+d)-Math.max(y,b)>3)
+            issues.push({code:'control_overlap',id,other,at})
+        }
+        names.set(id,at)
+      }
+    }
+  }
+  for(const single of root.querySelectorAll('.parameter_grid[data-role=single]')){
+    if(!shown(single))continue
+    const list=single.querySelector('table').parentElement
+    if(list.scrollWidth>list.clientWidth+2||single.scrollWidth>single.clientWidth+2)
+      issues.push({code:'parameter_overflow',id:single.dataset.name,at:rect(single)})
+  }
+  for(const board of root.querySelectorAll('.artboard')){
+    if(!shown(board))continue
+    if(board.getBoundingClientRect().width<board.offsetWidth*.95)warn('canvas_scale','canvas','Use workspace for forms')
+    if(board.closest('main>.canvas')&&board.getBoundingClientRect().bottom<innerHeight*.75)
+      warn('unused_viewport','canvas','Let the central view fill available height')
+  }
+  const content=root.firstElementChild
+  if(content&&root.children.length===1&&content.clientWidth<innerWidth*.55)
+    warn('excessive_whitespace','page','Check max_width and layout')
+}
 // Read rendered geometry after layout. Never change tabs during inspection.
 function model(){
   const issues=[],controls=[],tabs=[],advice=[]
-  const shown=e=>!!e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden'
+  const shown=e=>!!e.getClientRects().length&&e.checkVisibility({visibilityProperty:true})
   const rect=e=>{const r=e.getBoundingClientRect();return [r.x,r.y,r.width,r.height].map(Math.round)}
   const issue=(code,id,at)=>issues.push({code,id,at})
   nodes.forEach((node,i)=>{
@@ -951,12 +1320,15 @@ function model(){
     const tab=node.closest('.tabs')?.querySelector('[aria-selected=true]')?.innerText
     if(tab&&node.querySelector('h2')?.innerText===tab)suggest('duplicate_title','remove repeated heading')
     const covered=!input.contains(document.elementFromPoint(x+w/2,y+h/2))
+    const pane=input.closest('.workspace>.region')
+    const offPane=pane&&!['bottom','top'].includes(pane.dataset.role)&&
+      (y+h/2>pane.getBoundingClientRect().bottom||y+h/2<pane.getBoundingClientRect().top)
     const locked=!!input.closest('[inert]')||!!input.disabled
     controls.push({id,kind:node.dataset.kind,rect:[x,y,w,h],locked,covered,reason:node.title,
                    value:input.type==='checkbox'?input.checked:input.value})
-    if(node.classList.contains('button')&&(x<0||x+w>innerWidth+1||y+h>innerHeight+1||y<0))
+    if(!offPane&&node.classList.contains('button')&&(x<0||x+w>innerWidth+1||y+h>innerHeight+1||y<0))
       issue('action_offscreen',id,rect(input))
-    if(covered&&!locked&&input!==node)issue('obscured',id,rect(input))
+    if(covered&&!offPane&&!locked&&input!==node)issue('obscured',id,rect(input))
     if(input.type==='number'&&w<86)issue('input_too_narrow',id,rect(input))
     if(node.classList.contains('scope')&&node.querySelector('canvas')?.clientWidth<220)issue('small_plot',id,rect(node))
     for(const el of node.querySelectorAll('label,button,output,.unit,input[type=number]')){
@@ -980,8 +1352,9 @@ function model(){
       if(/\[[\w.-]+:[\w.-]+\]|@tr:/.test(el.innerText))issue('missing_translation',id,rect(el))
     }
   })
+  auditLayout(issues,advice,shown,rect)
   if(document.documentElement.scrollWidth>innerWidth+2)issue('horizontal_scroll','page',[])
-  return {size:[innerWidth,innerHeight],controls,tabs,issues,advice}
+  return {size:[innerWidth,innerHeight],locale:document.documentElement.lang,pixel_ratio:devicePixelRatio,controls,tabs,issues,advice}
 }
 async function automate(cmd){
   const paint=()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))
@@ -1005,7 +1378,9 @@ async function automate(cmd){
     }
     if(['click','set'].includes(cmd.action)){
       const candidates=nodes.filter(n=>n.dataset.name===cmd.target&&n.getClientRects().length)
-        .map(n=>n.querySelector(cmd.action==='click'?'.editor button':'.editor input,.editor select')).filter(Boolean)
+        .map(n=>n.classList.contains('segmented')?
+          [...n.querySelectorAll('[data-option]')].find(b=>cmd.action==='set'&&b.dataset.option===cmd.value):
+          n.querySelector(cmd.action==='click'?'.editor button':'.editor input,.editor select')).filter(Boolean)
       if(candidates.length!==1)throw Error('Specify one visible editable control')
       const el=candidates[0]
       if(el.disabled||el.closest('[inert]'))throw Error('Control locked')
@@ -1013,7 +1388,7 @@ async function automate(cmd){
       const r=el.getBoundingClientRect()
       if(!el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)))throw Error('Obscured control')
       scripted={}
-      if(cmd.action==='click')el.click()
+      if(cmd.action==='click'||el.hasAttribute('data-option'))el.click()
       else{
         if(el.type==='checkbox'){
           if(!/^(true|false|0|1)$/i.test(cmd.value))throw Error('Invalid boolean')
@@ -1050,7 +1425,7 @@ function mount(spec,index){
   if(s.kind==='indicator'){s.flag=true;s.kind='value'}
   if(s.kind==='readout')s.kind='value'
   if(s.kind==='command')s.kind='button'
-  const create=({matrix,table:dataView,events:dataView,log:dataView,level:dataView,progress:dataView,parameter_state:dataView,serial,waveform,timeline,instrument:instrumentPanel})[s.kind]||inputView
+  const create=({parameter_grid:parameterGrid,matrix,table:dataView,events:dataView,log:dataView,level:dataView,progress:dataView,parameter_state:dataView,serial,waveform,timeline,instrument:instrumentPanel})[s.kind]||inputView
   const [node,update]=create(parent,s,params,index)
   style(node,s)
   nodes[index]=node
@@ -1073,6 +1448,14 @@ bridge.addEventListener('message',async event=>{
     if(options.get('preview')!=='1')memoryKey='corig:'+options.get('project')+':'
     if(options.get('theme_switch')==='False')document.querySelector('[data-appearance]').parentElement.hidden=true
     for(let i=0;i<fields.length;i+=3)mount(fields[i],i/3)
+    const reading=document.getElementById('reading')
+    reading.value=remember('reading')||'1'
+    const applyReading=()=>{
+      document.documentElement.style.setProperty('--reading',reading.value)
+      document.querySelector('main>.workspace')?.reflow?.()
+    }
+    reading.onchange=()=>{remember('reading',reading.value);applyReading()}
+    applyReading()
     const settings=document.getElementById('settings')
     const trigger=rigUI.action(settings.firstElementChild,'settings','@tr:appearance')
     trigger.popoverTargetElement=settings.lastElementChild
@@ -1089,6 +1472,7 @@ bridge.addEventListener('message',async event=>{
         el.classList.add('readings')
       if(el.classList.contains('group')&&el.children.length>=5&&!el.querySelector('h2')&&el.querySelector('.waveform'))el.classList.add('auto')
       if(el.finish)el.finish()
+      if(el.classList.contains('workspace'))el.querySelector('.tools').append(settings)
     }
   }
   await Promise.all(updates.map((update,i)=>update(fields[3*i+1],fields[3*i+2])))

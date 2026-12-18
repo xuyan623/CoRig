@@ -100,6 +100,8 @@ def serve(app: App, cleanup: ExitStack) -> None:
             return result
         raise SystemExit(f"Unexpected host response during {expected}: {str(result)[:80]}")
 
+    from corig.ui import hold_button
+    holds = [(name,d) for name,d in app.devices.items() if isinstance(d,hold_button)]
     last_notice = None
     last_snapshot = None
     errors = {}
@@ -432,7 +434,12 @@ def serve(app: App, cleanup: ExitStack) -> None:
     if app.heading is not None:
         output.write(("title " + " ".join(("CoRig" if app.title.startswith("@tr:") else app.title).splitlines()) + "\n").encode())
         if os.getenv("CORIG_HIDDEN")=="0" and app.page.name=="controls.html":
-            placement = view_settings.Placement(int(exchange("state","state").split()[1]))
+            if app.window:
+                bounds = " ".join(str(int(app.window[k])) for k in
+                                  ("width","height","min_width","min_height","maximized","fullscreen"))
+                exchange("bounds "+bounds,"configured")
+            if app.window.get("remember",True) and not app.window.get("fullscreen"):
+                placement = view_settings.Placement(int(exchange("state","state").split()[1]))
         exchange("init " + str(app.page), "ready")
         for key, spec in windows.items():
             exchange(f"window {key} {spec['width']} {spec['height']}", "created")
@@ -468,6 +475,13 @@ def serve(app: App, cleanup: ExitStack) -> None:
         token.replace(session)
         try:
             while True:
+                # Stop expired actions on the application thread even with a busy input queue.
+                for name,held in holds:
+                    try:
+                        held.tick(app.view,name)
+                    except Exception as exc:
+                        errors[name]=str(exc)
+                        app.error(str(exc))
                 if time.monotonic() >= next_check:
                     if placement:
                         placement.remember()
@@ -475,7 +489,9 @@ def serve(app: App, cleanup: ExitStack) -> None:
                         frame(str(app.value()), snapshot())
                 # Reader threads drain independently. Coalesce changes for the view.
                 try:
-                    client, command = requests.get(timeout=refresh)
+                    # A short CLI hold must not wait for the next display refresh.
+                    delay=min((max(0,h.deadline-time.monotonic()) for _,h in holds if h.value),default=refresh)
+                    client, command = requests.get(timeout=min(refresh,delay))
                 except Empty:
                     if station:
                         if station.process.poll() is not None or (

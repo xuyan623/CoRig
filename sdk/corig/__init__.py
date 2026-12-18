@@ -33,7 +33,8 @@ def action(fn: Callable) -> Callable:
 
 
 class App:
-    def __init__(self, title: str, *, theme: str = "", accent: str = "", language="", theme_switch=True):
+    def __init__(self, title: str, *, theme: str = "", accent: str = "", language="", theme_switch=True, window=None):
+        self.window = window or {}
         self.language,self.theme_switch=language,theme_switch
         self.theme, self.accent = theme, accent
         self.notifications = []
@@ -142,6 +143,10 @@ class App:
         """Bind CLI and Web inputs against the real method before performing I/O."""
         if name not in self.actions:
             raise ValueError("Unknown action: " + name)
+        # A disabled group must never block a held control's stop path.
+        from corig.ui import hold_button
+        if isinstance(self.devices.get(name.partition(".")[0]),hold_button) and name.endswith(".release"):
+            return self.actions[name](**params)
         if hasattr(self.view,"authorize"):
             self.view.authorize(name)
         fn = self.actions[name]
@@ -157,4 +162,9 @@ class App:
         with ExitStack() as cleanup:
             for device in self.devices.values():
                 cleanup.callback(device.close)
+            # Stop active holds before closing transports, regardless of registration order.
+            from corig.ui import hold_button
+            for device in self.devices.values():
+                if isinstance(device,hold_button):
+                    cleanup.callback(device.release)
             serve(self, cleanup)
