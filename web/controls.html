@@ -1178,7 +1178,10 @@ function customPanel(parent,s){
     ready()
     frame.onload=null
   }
-  frame.srcdoc=`<script>
+  frame.srcdoc=`<style>
+    :where(html){background:var(--surface);color:var(--text);font:var(--size) var(--family),sans-serif}
+    :where(input,select,textarea,button){font:inherit}
+  </style><script>
     let port
     window.corig={call(method,args){port.postMessage({method,args})}}
     addEventListener('message',e=>{
@@ -1186,6 +1189,7 @@ function customPanel(parent,s){
       port=e.ports[0]
       port.onmessage=({data})=>{
         for(const [k,v] of Object.entries(data.colors))document.documentElement.style.setProperty('--'+k,v)
+        document.documentElement.style.colorScheme=data.mode
         document.documentElement.lang=data.locale
         dispatchEvent(new CustomEvent('corig',{detail:data}))
       }
@@ -1194,9 +1198,9 @@ function customPanel(parent,s){
   let state
   function publish(){
     if(state===undefined)return
-    const colors=Object.fromEntries(['accent','text','surface','background','border','muted','success','warning','danger']
+    const colors=Object.fromEntries(['accent','text','surface','background','border','muted','success','warning','danger','size','family']
       .map(k=>[k,getComputedStyle(root).getPropertyValue('--'+k)]))
-    channel.port1.postMessage({state,colors,locale:document.documentElement.lang,width:root.clientWidth,height:root.clientHeight})
+    channel.port1.postMessage({state,colors,mode:document.documentElement.style.colorScheme,locale:document.documentElement.lang,width:root.clientWidth,height:root.clientHeight})
   }
   new ResizeObserver(publish).observe(root)
   return [root,async raw=>{await loaded;state=JSON.parse(raw).data;publish()}]

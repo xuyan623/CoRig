@@ -39,12 +39,18 @@ finally:
     run("stop","--app",app)
 print("Live frame and offline interaction assertions passed")
 # Exercise keyed editors, a sandboxed HTML action and theme-aware structural elements.
-(out/"panel.html").write_text("""<body style="color:var(--text)">
+(out/"panel.html").write_text("""<body>
 <strong id="result"></strong><script>
-let sent=false
+let sent
 addEventListener('corig',e=>{
   document.getElementById('result').textContent=e.detail.state
-  if(!sent){sent=true;corig.call("ready",{message:"loaded"})}
+  const css=getComputedStyle(document.documentElement)
+  const red=color=>Number(color.match(/[0-9]+/)[0])
+  const readable=Math.abs(red(css.backgroundColor)-red(css.color))>100
+  if(readable && sent!==css.colorScheme){
+    sent=css.colorScheme
+    corig.call("ready",{message:sent})
+  }
 })
 </script>""","utf8")
 entry.write_text("""from corig import App,ui
@@ -66,7 +72,14 @@ app=run("run",entry,"--hidden")["app"]
 try:
     def status(k):
         return run("status",k,"--app",app)[k]
-    assert status("ready.value")=="loaded"
+    for mode in ("dark","light","dark"):
+        run("theme","set",mode,"--app",app)
+        for _ in range(12):
+            if status("ready.value")==mode:
+                break
+            time.sleep(.1)
+        else:
+            raise AssertionError("Custom theme failed "+mode)
     run("call","rows.invoke","key=a","target=edit.set_value",'payload={"value":"saved"}',"--app",app)
     run("ui","click","reverse","--app",app)
     records=status("rows.rows")
