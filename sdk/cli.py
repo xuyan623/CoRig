@@ -39,6 +39,9 @@ def start(exe: str, script: Path, hidden: bool, full: bool) -> dict:
     script = catalog.project_entry(script)
     if not script.is_file() or script.suffix.lower() != ".py":
         raise ValueError("Expected a Python entry file")
+    from versions import select
+    if not script.is_relative_to(storage.KIT):
+        exe=str(select(script) or exe)
     app = secrets.token_hex(8)
     storage.DIR["logs"].mkdir(parents=True,exist_ok=True)
     log = storage.DIR["logs"] / (app + ".log")
@@ -102,6 +105,8 @@ def main(exe: str, args: list[str]) -> object:
     if not packaged:
         import lifecycle
         lifecycle.commands(cmds)
+        import versions
+        versions.commands(cmds)
         storage.commands(cmds)
         import profiles
         profiles.commands(cmds)
@@ -163,6 +168,20 @@ def main(exe: str, args: list[str]) -> object:
             cmd.add_argument("--view", default="dashboard")
             cmd.add_argument("--output", required=True, type=Path)
     options = parser.parse_args(args)
+    if not packaged:
+        if options.op=="runtime": return versions.manage(options)
+        if options.op=="migrate":
+            from migration import migrate
+            return migrate(options)
+        if options.op in ("build","bundle","check","verify","preview","run"):
+            entry=catalog.project_entry(options.script if options.op=="run" else options.entry)
+            if not entry.is_relative_to(storage.KIT):
+                target=versions.select(entry)
+                if target:
+                    result=subprocess.run([target,*args],capture_output=True)
+                    if result.returncode:
+                        raise ValueError(result.stderr.decode("utf8","replace"))
+                    return json.loads(result.stdout)
     if options.op in ("new","doctor","check","ui","preview","verify","project","capabilities"):
         from authoring import execute
         SESSIONS.mkdir(parents=True,exist_ok=True)

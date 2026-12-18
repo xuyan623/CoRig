@@ -101,6 +101,8 @@ def scaffold(folder,layout,spec,exe):
             shutil.copyfile(source,folder/"icons"/source.name)
             body+="icon = "+json.dumps("icons/"+source.name)+"\n"
         body+="\n[appearance]\n"+"".join(k+" = "+json.dumps(v)+"\n" for k,v in props.items())
+        from versions import CURRENT
+        body+="\n[corig]\nruntime = "+json.dumps(CURRENT)+"\n"
         body+="\n[creation]\n"+"".join(k+" = "+json.dumps(v)+"\n" for k,v in spec.items())
         (folder/"corig.toml").write_text(body,"utf8")
     code = '''"""CSV scope. Replace the stream producer with the application device when ready."""

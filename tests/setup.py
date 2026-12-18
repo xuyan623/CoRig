@@ -93,6 +93,27 @@ def exercise(tmp,dist):
         assert exe.read_bytes()==(kit/"corig.exe").read_bytes()
         assert skill.read_text()=="Beta 4 skill"
         assert run(exe,"status","--app",session)["pid"]
+        # Redirect one project without changing the machine-wide active pointer.
+        archive=tmp/"archived"
+        prior="1.0.0-beta.2"
+        feed(kit,archive,key,prior)
+        assert run(exe,"runtime","fetch",prior,"--source",archive)["current"]=="1.0.0-beta.4"
+        sample=tmp/"pin.py"
+        sample.write_text("from corig import App,ui\nfrom versions import CURRENT\n"
+                          "app=App('Pinned')\napp.show(ui.value('Version',value=CURRENT))\napp.run()")
+        assert run(exe,"runtime","pin",sample,"--version",prior)["version"]==prior
+        assert not run(exe,"runtime","clean")["removed"]
+        assert run(exe,"runtime","unpin",sample)["unpinned"]==prior
+        assert run(exe,"runtime","clean")["removed"]==[prior]
+        assert run(exe,"runtime","pin",sample,"--version",old.name)["version"]==old.name
+        held=run(exe,"run",sample,"--hidden")["app"]
+        try:
+            assert run(exe,"status","version.value","--app",held)["version.value"]==old.name
+            assert run(exe,"doctor")["version"]=="1.0.0-beta.4"
+            assert not run(exe,"runtime","clean")["removed"]
+        finally:
+            run(exe,"stop","--app",held)
+        assert run(exe,"runtime","unpin",sample)["unpinned"]==old.name
         for cycle in range(3):
             if cycle:
                 assert run(exe,*args)["skill"]=="current"

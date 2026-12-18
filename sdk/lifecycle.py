@@ -130,6 +130,7 @@ def retire(folder,key):
 
 def collect(root,state,keep):
     """Retry delayed removal on the next successful lifecycle operation."""
+    keep=set(keep).union(state.get("projects",{}).values())
     for name in list(state["versions"]):
         if name not in keep:
             folder=directory(root,name)

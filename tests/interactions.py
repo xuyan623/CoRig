@@ -88,3 +88,18 @@ try:
 finally:
     run("stop","--app",app)
 print("Custom action, keyed row, layout primitives passed")
+
+# Migration must be independent of the original shared module search path.
+source=out/"original"
+source.mkdir()
+shared=out/"shared"
+shared.mkdir()
+(shared/"meter.py").write_text('title = "Meter"')
+(source/"corig.toml").write_text('[app]\nname="Meter"\n[python]\npaths=["../shared"]\n')
+(source/"main.py").write_text('from meter import title\nfrom corig import App,ui\napp=App(title)\napp.show(ui.value("Voltage"))\napp.run()')
+copy=out/"next"
+assert run("migrate","preview",source)["diff"] and not copy.exists()
+assert run("migrate","apply",source,"--output",copy)["checked"]=="static"
+shared.rename(out/"unavailable")
+assert run("check",copy,"--runtime")["ok"]
+print("Independent migration with shared Python modules passed")
