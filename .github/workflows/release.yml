@@ -31,14 +31,18 @@ jobs:
       - name: Validate distribution
         run: |
           ./dev.ps1 check
+          python -B tests/public_docs.py
+          if ($LASTEXITCODE) { throw 'Public documentation check failed' }
           python -B tests/profiles.py
           if ($LASTEXITCODE) { throw 'Profile test failed' }
           python -B tests/setup.py
           if ($LASTEXITCODE) { throw "Lifecycle test failed" }
           python -B tests/authoring.py dist/CoRig
+          if ($LASTEXITCODE) { throw 'Authoring test failed' }
           python -B tests/jobs.py
+          if ($LASTEXITCODE) { throw 'Worker test failed' }
           python -B tests/interactions.py dist/CoRig/corig.exe
-          if ($LASTEXITCODE) { throw "Authoring test failed" }
+          if ($LASTEXITCODE) { throw "Interaction test failed" }
           python -B tests/responsive.py dist/CoRig --matrix
           if ($LASTEXITCODE) { throw "Adaptive workspace test failed" }
           python -B tests/signals.py

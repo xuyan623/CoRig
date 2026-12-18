@@ -163,6 +163,7 @@ def smoke(kit, work, package=None):
 
 def publish(directory):
     """Stage on the same volume. Replacement is restricted to unchanged managed outputs."""
+    check_public_sources()
     directory=directory.absolute()
     if directory!=DIST and directory.exists():
         raise ValueError("Choose a new staging directory")
@@ -177,6 +178,8 @@ def publish(directory):
         kit = stage/"CoRig"
         key = installer.signing_key()
         release.publish(kit,None)
+        from public_docs import example
+        example(work,kit=kit)
         (kit/"update.pub").write_text(installer.public(key),"ascii")
         installer.components(kit,stage,key)
         shutil.copyfile(stage/"update.json",kit/"update.json")
@@ -235,8 +238,13 @@ def publish(directory):
     print(f"Published {directory}")
 
 
-def check_docs():
+def check_public_sources():
+    """Check the public link graph without depending on ignored local files."""
+    from public_docs import private, check_public
+    check_public()
     for file in [*ROOT.glob("*.md"),*(ROOT/"docs").rglob("*.md")]:
+        if private(file.relative_to(ROOT).as_posix()):
+            continue
         content=file.read_text("utf8")
         if content.count(chr(96)*3)%2:
             raise ValueError(f"Unclosed example in {file}")
@@ -245,12 +253,19 @@ def check_docs():
                 continue
             target,_,anchor=link.partition("#")
             path=file.parent/target if target else file
+            resolved = path.resolve()
+            if not resolved.is_relative_to(ROOT) or private(resolved.relative_to(ROOT).as_posix()):
+                raise ValueError(f"{file}: non-public link {link}")
             if not path.exists():
                 raise ValueError(f"{file}: broken link {link}")
             if anchor:
                 titles=re.findall("^#+ (.+)$",path.read_text("utf8"),re.M)
                 if anchor not in [re.sub(r"[^\w\s-]","",s).lower().replace(" ","-") for s in titles]:
                     raise ValueError(f"{file}: missing heading {anchor}")
+
+
+def check_docs():
+    check_public_sources()
     import languages
     for base in [ROOT,*(ROOT/"resources").iterdir(),*(ROOT/"examples").iterdir()]:
         if not (base/"locales").exists():
@@ -339,6 +354,8 @@ if __name__=="__main__":
         check_docs()
         verify_distribution(DIST)
         with scratch("check-") as temp:
+            from public_docs import example
+            example(temp)
             smoke(DIST/"CoRig",Path(temp))
         sizes()
         print("Documentation, locales, distribution and hidden launches passed.")
