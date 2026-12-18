@@ -39,6 +39,7 @@ class App:
         self.theme, self.accent = theme, accent
         self.notifications = []
         self.scenarios = {}
+        self.exercises = {}
         self.styles={}
         from queue import SimpleQueue
         self._posted=SimpleQueue()
@@ -184,6 +185,12 @@ class App:
             job.cancel.set()
         for job in self._jobs:
             job.close()
+
+    def exercise(self,name,*steps):
+        """Declare a trusted offline sequence of (action, target[, value]) steps."""
+        if not steps or name in self.exercises:
+            raise ValueError("Empty or duplicate exercise")
+        self.exercises[name]=steps
 
     def scenario(self, name):
         """Register explicit, offline-only setup for preview or replay."""

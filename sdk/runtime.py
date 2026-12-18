@@ -173,7 +173,7 @@ def serve(app: App, cleanup: ExitStack) -> None:
         current = colors
         return True
 
-    def perform(name: str, params: dict):
+    def perform(name: str, params: dict, *, exercise=False):
         nonlocal override, language_override
         if name == "_preferences":
             view_settings.save(params["key"], params["value"])
@@ -209,7 +209,7 @@ def serve(app: App, cleanup: ExitStack) -> None:
             if apply_theme() and app.heading is not None:
                 frame(str(app.value()), snapshot())
             return
-        if preview and name!="_appearance" and name not in ("runtime.tab","runtime.log") and not name.endswith(".view.read"):
+        if preview and not exercise and name!="_appearance" and name not in ("runtime.tab","runtime.log") and not name.endswith(".view.read"):
             raise ValueError("Preview has no device actions")
         if name == "_appearance" and app.heading is not None:
             if getattr(app.view, "global_settings", False):
@@ -287,10 +287,33 @@ def serve(app: App, cleanup: ExitStack) -> None:
                 return dict(data=chunk, next=start+len(chunk), gap=since<first, first=first)
         raise ValueError("Use a readable console, curve, terminal or port.rx/port.tx")
 
-    def dispatch(cmd: dict) -> dict:
+    def dispatch(cmd: dict, *, exercise=False) -> dict:
         """Filter at the producer so routine actions do not transport device histories."""
         op = cmd["op"]
         full = cmd.get("full", False)
+        if op=="exercise":
+            # Only a named sequence already declared by this offline project can act.
+            if not exercise_name or not preview or os.getenv("CORIG_HIDDEN")!="1":
+                raise ValueError("Requires verify --exercise in a hidden preview")
+            if not pending_steps:
+                return {"done":True}
+            index,step=pending_steps.pop(0)
+            action,target,*values=step
+            if action in ("click","set","select"):
+                dispatch(dict(op="ui",action=action,target=target,value=values[0] if values else None),exercise=True)
+            elif action in ("visible","hidden","locked","enabled","value"):
+                rows=dispatch(dict(op="ui",action="tree"))["controls"]
+                matches=[r for r in rows if r["id"]==target]
+                ok=not matches if action=="hidden" else len(matches)==1
+                if ok and action in ("locked","enabled"):
+                    ok=matches[0]["locked"]==(action=="locked")
+                if ok and action=="value":
+                    ok=str(matches[0].get("value"))==str(values[0])
+                if not ok:
+                    raise ValueError(f"Exercise step {index}: expected {action} {target}, found {matches}")
+            else:
+                raise ValueError("Unknown exercise step "+action)
+            return dict(step=index,action=action,target=target)
         if op == "ui":
             if station or not app.heading or app.page.name!="controls.html":
                 raise ValueError("Requires a Web form. Use runtime.tab for Station.")
@@ -306,7 +329,7 @@ def serve(app: App, cleanup: ExitStack) -> None:
                 raise ValueError(report["failure"])
             if "dispatch" in report:
                 name,values = report.pop("dispatch")
-                perform(name,values)
+                perform(name,values,exercise=exercise)
             return report
         if op == "language":
             if cmd["language"]:
@@ -409,6 +432,8 @@ def serve(app: App, cleanup: ExitStack) -> None:
         return info
 
     preview = os.getenv("CORIG_PREVIEW")=="1"
+    exercise_name=os.getenv("CORIG_EXERCISE") if preview else None
+    pending_steps=list(enumerate(app.exercises[exercise_name],1)) if exercise_name else []
     scenario = os.getenv("CORIG_SCENARIO")
     if preview and scenario:
         if scenario not in app.scenarios:

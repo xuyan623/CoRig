@@ -63,6 +63,7 @@ def commands(cmds, packaged):
     project.add_argument("entry",type=Path)
     verify=cmds.add_parser("verify",help="Check and review one or more explicit offline scenarios")
     verify.add_argument("entry",type=Path)
+    verify.add_argument("--exercise",help="Run a trusted project-defined offline interaction sequence")
     verify.add_argument("--full",action="store_true")
     verify.add_argument("--responsive",action="store_true")
     u.add_argument("--responsive",action="store_true")
@@ -356,7 +357,7 @@ def execute(o,exe,start,request):
         catalog_ui={k:v for k,v in vars(ui).items() if not k.startswith("_") and (k[0].islower() or k=="Style")
                     and callable(v) and getattr(v,"__module__","") in ("corig.ui","corig.monitoring")}
         if o.op=="capabilities":
-            return dict(version=(Path(__file__).resolve().parents[1]/"VERSION").read_text().strip(),ui=sorted(catalog_ui),review=["quick","changed","full","responsive","scenario","replay"])
+            return dict(version=(Path(__file__).resolve().parents[1]/"VERSION").read_text().strip(),ui=sorted(catalog_ui),review=["quick","changed","full","responsive","scenario","replay","exercise"])
         if o.action=="catalog":
             return sorted(catalog_ui)
         if o.target not in catalog_ui:
@@ -398,7 +399,7 @@ def execute(o,exe,start,request):
         from argparse import Namespace
         reports=[]
         for index,scenario in enumerate(o.scenario or [None]):
-            job=Namespace(op="ui",action="review",target=str(o.entry),app=None,packaged=False,
+            job=Namespace(exercise=o.exercise,op="ui",action="review",target=str(o.entry),app=None,packaged=False,
                           changed=False,quick=False,full=o.full,responsive=o.responsive,matrix=None,all_pages=True,size=o.size,
                           output=o.output/str(index) if o.output else None,scenario=scenario,replay=o.replay)
             reports.append(dict(scenario=scenario or ("replay" if o.replay else "preview"),
@@ -447,11 +448,24 @@ def execute(o,exe,start,request):
         cache_key=cache/(digest.hexdigest()+".json")
         if cache_key.is_file():
             return dict(json.loads(cache_key.read_bytes()),reused=True)
+    exercise=getattr(o,"exercise",None)
+    if exercise:
+        os.environ["CORIG_EXERCISE"]=exercise
     info=start(exe,project,o.op=="ui" or o.hidden,False)
     if o.op=="preview":
         return info
     try:
+        steps=[]
+        if exercise:
+            request(info["app"],op="ui",action="tree",size=o.size)
+            while True:
+                result=request(info["app"],op="exercise")
+                if result.get("done"):
+                    break
+                steps.append(result)
         result=review(o,info["app"],request)
+        if exercise:
+            result["steps"]=steps
         if cache_key and result["ok"]:
             from lifecycle import atomic
             atomic(cache_key,result)
