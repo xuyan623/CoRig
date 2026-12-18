@@ -163,7 +163,7 @@ def main(exe: str, args: list[str]) -> object:
             cmd.add_argument("--view", default="dashboard")
             cmd.add_argument("--output", required=True, type=Path)
     options = parser.parse_args(args)
-    if options.op in ("new","doctor","check","ui","preview","verify","project"):
+    if options.op in ("new","doctor","check","ui","preview","verify","project","capabilities"):
         from authoring import execute
         SESSIONS.mkdir(parents=True,exist_ok=True)
         return execute(options,exe,start,request)
@@ -218,7 +218,10 @@ def main(exe: str, args: list[str]) -> object:
         entry = catalog.project_entry(options.entry)
         config = catalog.project_settings(entry.parent)
         name = config.get("app",{}).get("name",entry.parent.name)
-        spec=profiles.resolve(options.profile) if options.profile else {}
+        # Use the saved resolved creation settings, not today's personal defaults.
+        saved=config.get("creation",{})
+        spec=profiles.resolve(options.profile) if options.profile else {
+            "archive":saved.get("archive") is True, "verification":saved.get("verification")}
         if not options.output and spec.get("output"): options.output=Path(spec["output"])/name
         options.zip=options.zip or spec.get("archive",False)
         options.verify=options.verify or spec.get("verification") in ("delivery","full")

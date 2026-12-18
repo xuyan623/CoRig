@@ -12,13 +12,22 @@ from zipfile import ZipFile
 import catalog
 
 SIZES = ("960x540","1010x623","1280x720","1440x900","1920x1080")
-LAYOUTS = ("instrument","workbench","monitor","experiment","analysis")
+LAYOUTS = ("instrument","workbench","monitor","experiment","analysis","workspace","tuning","acquisition","calibration","maintenance")
+
+
+EXAMPLES = {
+    "workspace":'ui.workspace(center=ui.value("Speed"), left=ui.button("Reset"))',
+    "hold_button":'ui.hold_button("JOG", name="jog", on_press=start, on_release=stop)',
+    "parameter_table":'ui.parameter_table(ui.number("Speed", name="speed"), read=read, write=write)',
+    "parameter":'ui.parameter("Gain", name="gain", read=read_gain, apply=set_gain)',
+    "modes":'ui.modes({"idle":ui.value("Ready")}, current=lambda:mode.value)',
+}
 
 
 def commands(cmds, packaged):
     """Packaged applications only expose live control inspection."""
     u = cmds.add_parser("ui",help="Inspect Web controls, or review a trusted project offline")
-    u.add_argument("action",choices=("tree","click","set","select","check","capture","review"))
+    u.add_argument("action",choices=("tree","click","set","select","check","capture","review","catalog","describe"))
     u.add_argument("target",nargs="?")
     u.add_argument("value",nargs="?")
     u.add_argument("--app")
@@ -34,6 +43,7 @@ def commands(cmds, packaged):
     u.set_defaults(packaged=packaged)
     if packaged:
         return
+    cmds.add_parser("capabilities",help="List available UI factories and offline review modes")
     cmds.add_parser("doctor",help="Verify runtime and toolchain")
     new = cmds.add_parser("new",help="Create an editable offline-ready starter")
     new.add_argument("folder",type=Path)
@@ -49,6 +59,9 @@ def commands(cmds, packaged):
     project.add_argument("entry",type=Path)
     verify=cmds.add_parser("verify",help="Check and review one or more explicit offline scenarios")
     verify.add_argument("entry",type=Path)
+    verify.add_argument("--full",action="store_true")
+    verify.add_argument("--responsive",action="store_true")
+    u.add_argument("--responsive",action="store_true")
     verify.add_argument("--scenario",action="append")
     verify.add_argument("--replay",type=Path)
     verify.add_argument("--output",type=Path)
@@ -62,7 +75,12 @@ def commands(cmds, packaged):
 
 def scaffold(folder,layout,spec,exe):
     """An actual offline CSV scope. No generated data or implicit hardware startup."""
-    views = dict(instrument="ui.instrument(workspace=plot,status=[count])",
+    views = dict(workspace="ui.workspace(center=plot,toolbar=ui.toolbar(hold,resume),bottom=ui.statusbar(count))",
+                 tuning="ui.workspace(center=plot,right=ui.column(controls,count))",
+                 acquisition="ui.workspace(center=plot,toolbar=ui.toolbar(hold,resume,count))",
+                 calibration="ui.workspace(center=plot,left=ui.column(controls,count))",
+                 maintenance="ui.workspace(center=plot,left=controls,bottom=ui.statusbar(count))",
+                 instrument="ui.instrument(workspace=plot,status=[count])",
                  workbench='ui.workbench(sidebar=[controls],workspace=plot,status=[count])',
                  monitor="ui.monitor(workspace=plot,metrics=[count])",
                  experiment='ui.experiment(steps=[controls],workspace=plot,status=[count])',
@@ -248,13 +266,16 @@ def review(o,app,request):
     if o.quick: profiles=[(o.size or "1010x623",None,None)]
     if o.matrix or o.full:
         profiles=[(s,t,l) for s in SIZES for t in ("dark","light") for l in ("zh-CN","en-US")]
+    if getattr(o,"responsive",False):
+        profiles += [(s,None,None) for s in ("960x540","1280x720","1920x1080","2560x1440","1024x768","960x540")]
     for size,theme,language in profiles:
         if theme:
             request(app,op="theme",theme=theme)
             request(app,op="language",language=language)
         def walk(route):
             report=request(app,op="ui",action="tree",size=size if not route else None)
-            record=dict(size=report["size"],theme=theme,language=language,tabs=list(route),issues=report["issues"],advice=report.get("advice",[]))
+            record=dict(size=report["size"],theme=theme,language=language,locale=report.get("locale"),
+                        pixel_ratio=report.get("pixel_ratio"),tabs=list(route),issues=report["issues"],advice=report.get("advice",[]))
             if o.output:
                 path=o.output/f"{len(results):03d}.png"
                 pic=request(app,op="capture",view="dashboard")
@@ -297,7 +318,7 @@ def review(o,app,request):
             '<style>body{background:#13161b;font:14px system-ui}a{display:inline-block;color:#eee;margin:12px}</style>'
             + "".join(crops+tiles),"utf8")
         (o.output/"report.json").write_text(json.dumps(results,ensure_ascii=False,indent=2),"utf8")
-    advice=[a for row in results for a in row["advice"]]
+    advice=list({(a["code"],a["id"]):a for row in results for a in row["advice"]}.values())
     return dict(ok=not problems,advice=advice[:5],pages=len(results),failed=len(problems),examples=problems[:3],
                 output=str(o.output.resolve()) if o.output else None)
 
@@ -325,6 +346,21 @@ def inventory(path):
 
 
 def execute(o,exe,start,request):
+    if o.op=="capabilities" or (o.op=="ui" and o.action in ("catalog","describe")):
+        from corig import ui
+        import inspect
+        catalog_ui={k:v for k,v in vars(ui).items() if not k.startswith("_") and k[0].islower()
+                    and callable(v) and getattr(v,"__module__","") in ("corig.ui","corig.monitoring")}
+        if o.op=="capabilities":
+            return dict(version=(Path(__file__).resolve().parents[1]/"VERSION").read_text().strip(),ui=sorted(catalog_ui),review=["quick","changed","full","responsive","scenario","replay"])
+        if o.action=="catalog":
+            return sorted(catalog_ui)
+        if o.target not in catalog_ui:
+            raise ValueError("Unknown component. See ui catalog")
+        fn=catalog_ui[o.target]
+        events=[k for k,v in inspect.getmembers(fn) if getattr(v,"__corig_action__",False) or k.startswith("on_")]
+        return dict(name=o.target,signature=str(inspect.signature(fn)),events=events,
+                    help=inspect.getdoc(fn) or "",example=EXAMPLES.get(o.target,""))
     if o.op=="new":
         from profiles import resolve,overrides
         spec=resolve(o.profile,overrides(o.set))
@@ -359,7 +395,7 @@ def execute(o,exe,start,request):
         reports=[]
         for index,scenario in enumerate(o.scenario or [None]):
             job=Namespace(op="ui",action="review",target=str(o.entry),app=None,packaged=False,
-                          changed=False,quick=False,full=False,matrix=None,all_pages=True,size=o.size,
+                          changed=False,quick=False,full=o.full,responsive=o.responsive,matrix=None,all_pages=True,size=o.size,
                           output=o.output/str(index) if o.output else None,scenario=scenario,replay=o.replay)
             reports.append(dict(scenario=scenario or ("replay" if o.replay else "preview"),
                                 **execute(job,exe,start,request)))
@@ -384,7 +420,7 @@ def execute(o,exe,start,request):
     project=o.entry if o.op=="preview" else Path(o.target)
     # Reuse only successful, unchanged offline reviews. Dynamic scenarios always run.
     cache_key=None
-    if o.op=="ui" and o.changed and not o.scenario and not o.replay and not o.output:
+    if o.op=="ui" and o.changed and not o.responsive and not o.scenario and not o.replay and not o.output:
         import storage,hashlib
         entry=catalog.project_entry(project)
         digest=hashlib.sha256(str((entry,o.size,o.action)).encode())

@@ -30,3 +30,7 @@ Beta 2 使用 `python -B tests/authoring.py dist/CoRig` 核验五种工程骨架
 ## Beta 4 回归
 
 执行 `python -B tests/signals.py` 与 `python -B tests/monitoring.py dist/CoRig --matrix --portable`。后者在独立临时目录创建七轴工程，使用数学输入和本地回放，检查带共享模块的可编辑交付、选择、动作确认与五种尺寸两种主题两种语言的三个页面。图像保留在 build/verification/monitoring/latest 下，不连接设备。
+
+## Beta 5 布局回归
+
+运行 `python -B tests/responsive.py dist/CoRig --matrix`。离线工程覆盖 148 行参数、读写、持续按压、模式和布局切换，额外验证缩小画布能触发字号和裁切错误。证据位于 build/verification/responsive/latest。tests/authoring.py 现覆盖十种布局。真实显示器、驱动、设备断链和人工交互另验。

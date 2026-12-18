@@ -28,7 +28,7 @@ assert not cli("check",bad)["ok"]
 assert "stream_api" in cli("inspect","curves","--api")
 csv = out/"input.csv"
 csv.write_text("0\n1\n-1\n")
-for layout in ("workbench","analysis","instrument","monitor","experiment"):
+for layout in ("workbench","analysis","instrument","monitor","experiment","workspace","tuning","acquisition","calibration","maintenance"):
     folder=out/layout
     cli("new",folder,"--layout",layout)
     assert cli("check",folder,"--portable")["ok"]

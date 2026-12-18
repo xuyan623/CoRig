@@ -388,3 +388,30 @@ corig verify ./Lab --replay ./frames.bin
 ```
 
 project inspect 静态盘点已纳入工程的文件，候选面板需要逐项核对。check 默认只静态检查，--runtime 会额外执行可信入口的隐藏预览和检查。verify 复用同一预览流程检查各场景的可达页面。项目通过 @app.scenario("monitor") 等注册只在预览中使用的状态。app.replay(sink, format="bytes", chunk=4096) 向原解码函数注入字节块，csv 按含表头的字典行注入，jsonl 按行解析注入。也可沿用自定义 replay 场景，两种注册方式选一。预览禁止设备动作，但不能隔离任意用户代码。检查报告的 advice 是建议，交付前还要对照需求看实际画面。
+
+## Beta 5 自适应组建
+
+先用 `corig capabilities` 核对实际版本，`corig ui catalog` 列出工厂，`corig ui describe workspace` 读取签名。创建时可用 `corig new Motor --layout tuning --profile tool`。workspace、tuning、acquisition、calibration、maintenance 提供不同区域组合，起点都能离线回放 CSV。业务逻辑和设备授权由工程提供。
+
+```python
+from corig import App, ui
+
+app = App("Monitor", window=ui.window(width=1440, height=900, min_width=820, min_height=480))
+mode = ui.segmented("Mode", ["Speed", "Current"], name="mode")
+app.show(ui.workspace(
+    toolbar=ui.toolbar(mode),
+    left=ui.drawer("Device", ui.value("ID", value=1)),
+    center=ui.modes({"Speed": ui.value("Speed", unit="rad/s"),
+                     "Current": ui.value("Current", unit="A")}, current=lambda: mode.value),
+    bottom=ui.statusbar(ui.value("Source", value="Offline")),
+))
+app.run()
+```
+
+工作区按可用宽度折叠侧栏。把停止和关键联锁放在顶部工具栏。齿轮菜单调整文字比例，拖动侧栏右下角改变宽度。普通表单纵向排列用 column，stack 让子项重叠。画布仅用于有明确空间关系的内容，旧画布须按区域迁移才能重排。
+
+`ui.parameter_table(*fields, read=read, write=write)` 接收命名的 number 或 text。read(keys) 接收键元组，write(changes) 接收修改字典，返回实际回读字典。回读不符、缺项或超时需检查失败行，其他成功行独立确认。适配器负责超时并抛出原因。异步确认使用 ui.Parameters。表格按列排序、筛选，支持草稿 JSON 导入导出。单项用 `ui.parameter("Gain", name="gain", read=get_gain, apply=set_gain)`，两个回调返回标量。单项回车提交，多行回车只编辑草稿。
+
+`ui.hold_button("JOG", name="jog", on_press=start, on_release=stop, timeout_ms=1500)` 在松开、失焦、锁定、隐藏或达到时限时结束。可信离线实例可用 `corig call jog.press ms=200 --app ID`、`corig call jog.release --app ID`。回调应快速返回，设备端独立限制持续时间。进程退出、阻塞和断链可能阻止停止指令送达。
+
+`corig verify . --full --responsive --output review` 在可信离线实例中依次检查标准矩阵和连续改变尺寸。按需传入多次 --scenario，每个场景独立运行。只验证尺寸变化可省略 --full。report.json 区分逻辑尺寸、像素比和实际界面语言。检查 index.html、关键实图与 advice，再验证业务联锁，不能把自动通过当作实机结果。

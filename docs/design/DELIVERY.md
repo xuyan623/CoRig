@@ -101,3 +101,7 @@ GitHub Releases 提供 update.json 和 core、resources、python、instruments �
 ## 共享 Python 模块
 
 catalog.shared_python 生成源模块清单。worker 插入声明的导入目录，Package.pack 将同一清单用于可编辑插件。源码和便携副本从锁文件旁的 _corig_python 加载，不再沿原相对路径查找。内置的 ui.plot 依赖 waveform，静态打包会纳入该资源。范围和命令见[外部模块与离线验证](../USAGE.md#外部模块与离线验证)。
+
+## Beta 5 构建规格
+
+build 显式 --profile 优先，否则采用工程 [creation] 中已保存的 archive 和 verification。显式 --zip、--verify 仍能单独开启。未指定输出时不自动采用工程文件中的外部位置。便携解压验证与界面矩阵分别执行。

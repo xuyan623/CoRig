@@ -19,7 +19,7 @@ BUILTINS={
     "product":dict(extends="portable",theme_switch=True,test_files=True,verification="full")
 }
 CHOICES=dict(language=["zh-CN","en-US","system"],theme=["dark","graphite","light","system"],
-             density=["compact","standard","comfortable"],layout=["instrument","workbench","monitor","experiment","analysis"],
+             density=["compact","standard","comfortable"],layout=["instrument","workbench","monitor","experiment","analysis","workspace","tuning","acquisition","calibration","maintenance"],
              verification=["essential","standard","delivery","full"])
 
 

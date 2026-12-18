@@ -8,6 +8,8 @@
 
 Beta 4 支持用同一份数据生成分组表格和实时曲线。点击行即可切换观察对象，支持多选和固定。见[成组监视与离线验证](docs/USAGE.md#beta-4-成组监视)。
 
+Beta 5 增加自适应工作区、参数表、持续按压和窗口重排检查。见[自适应组建](docs/USAGE.md#beta-5-自适应组建)。
+
 ## 不接设备，先看一次回放
 
 1. 在 [发布页](https://github.com/xuyan623/CoRig/releases) 下载安装程序或 Windows x64 便携包。便携包需完整解压。两者都需要 WebView2，已自带 Python。
