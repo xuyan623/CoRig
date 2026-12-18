@@ -17,11 +17,11 @@
 - [上位机开发 Skill](../../skills/corig-app/SKILL.md) 随工具包发布。用法见[使用指南](../USAGE.md#配套上位机-skill)。修改后运行 `python -B tests/app_skill.py dist/CoRig`。
 - `python -B tests/curve_ui.py dist/CoRig` 使用 Node 验证频谱，再向可见测试窗口发送鼠标消息。运行期间保持该窗口无遮挡。虚拟串口记录、交付和外观分别见 tests/scope.py、tests/project_delivery.py 和 tests/appearance.py。
 
-Beta 2 使用 `python -B tests/authoring.py dist/CoRig` 核验五种工程骨架、隐藏 Web 操作、只读预览、参数回滚、采样会话和多视口截图检查。用 `python -B tests/setup.py` 验证临时安装与卸载。
+Beta 2 使用 `python -B tests/authoring.py dist/CoRig` 核验工程骨架、隐藏 Web 操作、只读预览、参数回滚、采样会话和多视口截图检查。用 `python -B tests/setup.py` 验证临时安装与卸载。
 
 ## Beta 3 交付验证
 
-先执行 build 和 instruments，再执行 release、check 与 `python -B tests/setup.py`。可选 `python -B tests/migration.py D:\Software\Apps\CoRig` 只读取指定 Beta 2 安装，使用临时副本和独立的当前用户卸载登记，避免触碰原安装。测试使用临时用户目录，独立签名下一版本，检查拒绝错误签名、损坏归档、运行中升级、版本切换、技能保护和卸载。
+先执行 build 和 instruments，再执行 release、check 与 `python -B tests/setup.py`。可选 `python -B tests/migration.py $Beta2Path` 只读取指定 Beta 2 安装，使用临时副本和独立的当前用户卸载登记，避免触碰原安装。测试使用临时用户目录，独立签名下一版本，检查拒绝错误签名、损坏归档、运行中升级、版本切换、技能保护和卸载。
 
 本地未配置 CORIG_SIGNING_KEY 时每次构建使用新临时密钥，仅用于隔离验证，不要分发。需要跨版本验证时使用同一受保护的测试私钥。正式签名使用独立的 P-256 私钥标量，十六进制存入 release 环境 Secret CORIG_SIGNING_KEY。环境变量 CORIG_UPDATE_PUBLIC 使用公钥 X 和 Y 各 32 字节的大端小写十六进制拼接，配置为同名 GitHub 环境变量。公钥改变时旧安装拒绝更新，需独立迁移信任。禁止提交私钥。
 
@@ -41,7 +41,4 @@ Beta 2 使用 `python -B tests/authoring.py dist/CoRig` 核验五种工程骨架
 python -B tests/jobs.py
 python -B tests/interactions.py dist/CoRig/corig.exe
 python -B tests/setup.py
-python -B tests/desk_copy.py dist/CoRig/corig.exe $DeskSource
 ```
-
-最后一项为本机可选验证。DeskSource 指向已审查的 LingZu-Native 源目录。只运行工作区内的副本，去掉副本中首次强制显示的绕行逻辑，核对两次示波器切入、参数页、运动页、锁定、隐藏截图和零收发，比较原目录文件摘要。无需将工程提交到仓库。

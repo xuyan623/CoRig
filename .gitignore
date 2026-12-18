@@ -13,3 +13,10 @@ __pycache__/
 .env
 .env.*
 node_modules/
+
+# Local assistant instructions, handoffs and personal planning
+/AGENTS.md
+.agent/
+/docs/REQUIREMENTS.md
+/docs/development/CURRENT.md
+/docs/local/

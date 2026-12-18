@@ -1,6 +1,6 @@
 # CoRig 技术架构
 
-[产品要求](REQUIREMENTS.md) · [界面](design/UI.md) · [资源](design/RESOURCES.md) · [工程与交付](design/DELIVERY.md) · [仪表对照](INSTRUMENTS.md)
+[使用指南](USAGE.md) · [界面](design/UI.md) · [资源](design/RESOURCES.md) · [工程与交付](design/DELIVERY.md) · [仪表对照](INSTRUMENTS.md)
 
 ## 入口与生命周期
 
