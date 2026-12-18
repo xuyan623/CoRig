@@ -380,7 +380,7 @@ def project_files(source: Path, output: Path) -> dict[str,Path]:
     if not isinstance(includes,list) or not all(isinstance(i,str) for i in includes):
         raise ValueError("Expected an array of project paths")
     includes = [*includes, "corig.toml"]
-    for folder in ("src","assets","locales","icons"):
+    for folder in ("src","assets","locales","icons","views"):
         if (root/folder).is_dir():
             includes.append(folder)
     if icon := config.get("app",{}).get("icon"):

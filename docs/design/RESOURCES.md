@@ -33,3 +33,9 @@ Curves 无数据源时绑定原包，Station 负责接线、采样、视口查�
 ## 如何验证一次扩展
 
 在平台目录外准备有实际用途的资源和新分类，通过正式入口安装。检查搜索、静态接口、页面分类、独立调用、多个实例、重复放置同一实例、关闭和释放。涉及语言或图标时再检查另一语言、缺译文、同名键与深浅主题。发布到新目录，脱离原资源目录重开，核对依赖、图标、译文和操作。移除测试资源后检查分类变化及其他资源不受影响。按变更选取相关步骤。
+
+## 工程内扩展
+
+ui.repeat(items, key=str, render=render_row, name="rows") 按稳定且唯一的非空键缓存行，顺序变化时保留编辑状态，删除行时释放。render 在新键出现时调用，实时数据应从当前模型读取。适合普通表单，持续按压和流式视图放在行外。
+
+ui.custom("views/meter.html", state=read, actions={"reset": reset}, name="meter") 加载自包含的本地 HTML。面板在隔离的 iframe 内监听 corig 事件，读取 event.detail.state，通过 corig.call("reset", {}) 调用已声明动作。参数为 JSON 对象。工程使用 corig.toml 时按默认材料规则包含 views 目录，独立交付前复查资源。只加载可信工程。

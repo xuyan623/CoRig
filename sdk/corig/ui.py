@@ -12,6 +12,11 @@ from corig.monitoring import Matrix, action, columns, matrix, plot, status
 from corig.signals import Group, Signal, scale
 
 
+def _resolve(value):
+    """Evaluate presentation bindings on the application thread."""
+    return value() if callable(value) else value
+
+
 class Control:
     """The label is visual. Pass a stable name for scripting or non-ASCII labels."""
 
@@ -22,7 +27,7 @@ class Control:
         self.disabled_reason = style.pop("disabled_reason", "")
         self.style = _style(style)
         self.label = label
-        self.name = name or re.sub("[^a-z0-9_]+", "_", label.lower()).strip("_")
+        self.name = name or re.sub("[^a-z0-9_]+", "_", str(_resolve(label)).lower()).strip("_")
         self.unit = unit
         self.value = value
         self._handlers = []
@@ -48,7 +53,16 @@ class Control:
             raise ValueError(flags["reason"] or "Action unavailable in current state")
 
     def state(self) -> dict:
-        return dict(value=self.value, label=self.label, unit=self.unit, type=type(self).__name__, **self.flags())
+        data=dict(value=_resolve(self.value),label=_resolve(self.label),unit=_resolve(self.unit),
+                  type=type(self).__name__,**self.flags())
+        if isinstance(self,select):
+            keys,captions=self.options()
+            data.update(choices=keys,captions=captions)
+            if data["value"] not in keys:
+                data["value"]=""
+        if isinstance(self,number):
+            data.update(self.bounds())
+        return data
 
     def close(self) -> None:
         self._handlers.clear()
@@ -151,14 +165,23 @@ class switch(text):
 
 class select(text):
     def __init__(self, label: str, choices, *, name: str = "", value: str | None = None, **style):
-        self.captions = tuple(map(str, choices.values())) if isinstance(choices, dict) else ()
-        self.choices = tuple(map(str, choices))
-        if not self.choices:
-            raise ValueError("Provide at least one choice")
-        super().__init__(label, name=name, value=self.parse(self.choices[0] if value is None else value), **style)
+        self.choices=choices if callable(choices) else tuple(map(str,choices))
+        self.captions=tuple(map(str,choices.values())) if isinstance(choices,dict) else ()
+        keys,_=self.options()
+        initial=(keys[0] if keys else "") if value is None else self.parse(value)
+        super().__init__(label,name=name,value=initial,**style)
+
+    def options(self):
+        """Choice identity is independent of the displayed translation."""
+        source=_resolve(self.choices)
+        keys=tuple(map(str,source))
+        captions=tuple(map(str,source.values())) if isinstance(source,dict) else tuple(_resolve(self.captions))
+        if len(set(keys))!=len(keys) or (captions and len(captions)!=len(keys)):
+            raise ValueError("Expected unique choices and matching captions")
+        return keys,captions
 
     def parse(self, raw):
-        if raw not in self.choices:
+        if raw not in self.options()[0]:
             raise ValueError("Select an available option")
         return raw
 
@@ -172,18 +195,22 @@ class segmented(select):
 class number(text):
     def __init__(self, label: str, *, name: str = "", min: float = 0, max: float = 100,
                  value: float | None = None, step: float = 1, decimals: int = 2, unit: str = "", **style):
-        if (not all(map(isfinite, (min, max, step))) or min >= max or step <= 0
-                or not isinstance(decimals, int) or not 0 <= decimals <= 12):
-            raise ValueError("Invalid range, step or decimal precision")
         self.min, self.max, self.step, self.decimals = min, max, step, decimals
-        super().__init__(label, name=name, value=self.parse(min if value is None else value), **style)
+        super().__init__(label, name=name, value=self.parse(_resolve(min) if value is None else value), **style)
         self.unit = unit
+
+    def bounds(self):
+        low,high,step,digits=map(_resolve,(self.min,self.max,self.step,self.decimals))
+        if not all(map(isfinite,(low,high,step))) or low>=high or step<=0 or not isinstance(digits,int) or not 0<=digits<=12:
+            raise ValueError("Invalid range, step or decimal precision")
+        return dict(min=low,max=high,step=step,decimals=digits)
 
     def parse(self, raw):
         v = float(raw)
-        if not self.min <= v <= self.max:
-            raise ValueError(f"Expected {self.min} through {self.max}")
-        return max(self.min, min(self.max, round(v, self.decimals)))
+        b=self.bounds()
+        if not b["min"] <= v <= b["max"]:
+            raise ValueError(f"Expected {b['min']} through {b['max']}")
+        return max(b["min"], min(b["max"], round(v,b["decimals"])))
 
 
 class slider(number):
@@ -192,7 +219,7 @@ class slider(number):
 
 # Visual properties belong to placements. A shared control retains just one value and action set.
 STYLE = frozenset("width height min_width max_width min_height max_height size color background "
-                  "font_size font_weight radius padding align variant visible enabled gap priority grow shrink wrap sticky density role overflow".split())
+                  "font_size font_weight radius padding align variant visible enabled gap priority grow shrink wrap sticky density role overflow margin border border_width border_style border_side opacity font_family line_height hover focus pressed disabled".split())
 
 
 def _style(properties: dict) -> dict:
@@ -202,11 +229,17 @@ def _style(properties: dict) -> dict:
     return properties
 
 
+class Style(dict):
+    """A reusable set of placement options. Pass it using **style."""
+    def __init__(self,**properties):
+        super().__init__(_style(properties))
+
+
 class Layout:
     """An ordered layout tree. Only leaf views register devices."""
 
     def __init__(self, kind, children, **options):
-        if not children:
+        if not children and kind!="decor":
             raise ValueError("Empty layout: "+kind)
         self.kind, self.children, self.options = kind, children, options
 
@@ -335,7 +368,8 @@ class Form:
     page = Path(__file__).resolve().parents[2] / "web/controls.html"
     refresh_seconds = .08
 
-    def __init__(self, *items, bindings=None):
+    def __init__(self, *items, bindings=None,styles=None):
+        self.styles=styles or {}
         self.devices = {}
         self.bindings = bindings or {}
         self.windows = {}
@@ -367,8 +401,8 @@ class Form:
                 if item.kind == "window":
                     raise ValueError("Use window at the top level")
                 static = dict(parent=parent, kind=item.kind)
-                for key, prop in item.options.items():
-                    if callable(prop) and key in ("enabled","visible"):
+                for key, prop in {**self.styles.get(item.kind,{}),**item.options}.items():
+                    if callable(prop):
                         self.conditions.setdefault((window_name,index),{})[key] = prop
                     else:
                         static[key] = prop
@@ -394,7 +428,7 @@ class Form:
             if name in self.bindings and widget is not self.bindings[name]:
                 raise ValueError("Conflicting device: "+name)
             self.devices[name] = widget
-            spec = dict(parent=parent, kind=item.kind, name=name, **item.options)
+            spec = dict(parent=parent, kind=item.kind, name=name, **{**self.styles.get(item.kind,{}),**item.options})
             # Shared views are eligible if any of their placements is enabled.
             gate = []
             ancestor = parent
@@ -410,15 +444,18 @@ class Form:
             if item.kind=="parameter_grid":
                 for method in ("edit","submit_row","write","read_rows","load","reset"):
                     self.gates.setdefault(name+"."+method,[]).append(gate)
-            if item.kind=="matrix":
+            if item.kind in ("matrix","custom","repeat"):
                 self.gates.setdefault(name+".invoke",[]).append(gate)
             if item.kind=="command":
                 self.gates.setdefault(name+"."+item.options["method"],[]).append(gate)
             if isinstance(widget, Control):
-                spec.update(label=widget.label, unit=widget.unit)
-                for k in ("min","max","step","decimals","placeholder","choices","captions"):
-                    if hasattr(widget,k):
-                        spec[k] = getattr(widget,k)
+                for key in ("label","unit","placeholder"):
+                    if hasattr(widget,key):
+                        spec[key]=_resolve(getattr(widget,key))
+            for k,v in tuple(spec.items()):
+                if callable(v):
+                    self.conditions.setdefault((window_name,index),{})[k]=v
+                    del spec[k]
             if item.kind == "instrument":
                 self.native[name] = widget
                 panel = widget._panels[item.options["target"]]
@@ -467,20 +504,20 @@ class Form:
                 group=getattr(item.device,"selection",None)
                 if group:
                     value+="&"+urlencode({"selected":",".join(str(group.items.index(i)) for i in group.selected)})
-            if item and item.kind in ("parameter_state","matrix","parameter_grid"):
+            if item and item.kind in ("parameter_state","matrix","parameter_grid","custom","repeat"):
                 value = json.dumps(state,ensure_ascii=False)
             if item and item.kind in ("log","events"):
                 value = value[-item.options["limit"]:]
             if item and item.kind in ("table","log","events"):
                 value = json.dumps(value, ensure_ascii=False, allow_nan=False)
             if item and isinstance(item.device, Control):
-                if "label" in state:
-                    spec += "&"+urlencode({"live_label":state["label"]})
+                props={k:state[k] for k in ("label","unit","choices","captions","min","max","step","decimals") if k in state}
+                spec+="&"+urlencode(props,doseq=True)
                 spec += "&"+urlencode({k:state[k] for k in ("enabled","visible","readonly","reason") if k in state})
                 if item.kind=="button" and not state.get("enabled",True):
                     value = "disabled"
             if (window_name,index) in self.conditions:
-                spec += "&"+urlencode({k:bool(fn()) for k,fn in self.conditions[window_name,index].items()})
+                spec += "&"+urlencode({k:fn() for k,fn in self.conditions[window_name,index].items()})
             fields.extend([spec, str(value), state.get("action_error","")])
         return fields
 
@@ -948,3 +985,88 @@ def parameter(label,*,name,read,apply,**options):
     field=number(label,name=name,**options)
     return parameter_table(field,read=lambda keys:{name:read()},write=lambda values:{name:apply(values[name])},
                            name=name+"_parameter",role="single")
+
+
+def section(title,*items,appearance="divided",tools=(),**style):
+    """Group related controls with an optional heading toolbar."""
+    if appearance not in ("plain","divided","outlined","filled","inset","raised","collapsible"):
+        raise ValueError("Unknown section appearance")
+    if appearance=="collapsible":
+        return drawer(title,*tools,*items,**style)
+    header=toolbar(heading(title),*tools) if tools else heading(title)
+    return Layout("section",(header,*items),appearance=appearance,**_style(style))
+
+
+def box(*items,**style):
+    """Neutral layout with optional border, spacing and inherited typography."""
+    return Layout("box",items,**_style(style))
+
+
+def frame(*items,**style):
+    return box(*items,**{"border":"border","padding":10,"radius":6,**style})
+
+
+def overlay(*items,**style):
+    return Layout("stack",items,**_style(style))
+
+
+def dialog(title,*items,**style):
+    """An explicit local modal with a keyboard-accessible close action."""
+    return Layout("dialog",items,title=title,**_style(style))
+
+
+def popover(title,*items,**style):
+    return Layout("popover",items,title=title,**_style(style))
+
+
+def divider(*,vertical=False,**style):
+    return Layout("decor",(),element="divider",vertical=vertical,**_style(style))
+
+
+def spacer(size=None,**style):
+    defaults={"grow":1} if size is None else {"min_height":size,"min_width":size}
+    return Layout("decor",(),element="spacer",**_style({**defaults,**style}))
+
+
+def text_label(text,**style):
+    return Layout("decor",(),element="label",text=text,**_style(style))
+
+
+def heading(text,*,level=2,**style):
+    if level not in range(1,7):
+        raise ValueError("Use a heading level from 1 to 6")
+    return Layout("decor",(),element="h"+str(level),text=text,**_style(style))
+
+
+def caption(text,**style):
+    return Layout("decor",(),element="caption",text=text,**_style(style))
+
+
+def badge(text,**style):
+    return Layout("decor",(),element="badge",text=text,**_style(style))
+
+
+def icon(name,*,title="",**style):
+    return Layout("decor",(),element="icon",glyph=name,title=title,**_style(style))
+
+
+def image(source,*,alt="",**style):
+    import base64,mimetypes
+    mime=mimetypes.guess_type(str(source))[0]
+    if not mime or not mime.startswith("image/"):
+        raise ValueError("Expected a local image")
+    data=base64.b64encode(Path(source).read_bytes()).decode("ascii")
+    return Layout("decor",(),element="image",src=f"data:{mime};base64,{data}",title=alt,**_style(style))
+
+
+def custom(source,*,state=None,actions=None,name="",**style):
+    """Mount a self-contained local HTML panel with named actions and JSON state."""
+    from corig.components import Panel
+    panel=Panel(source,state,actions)
+    return View(panel,"custom",name=name,html=panel.html,**_style(style))
+
+
+def repeat(items,*,key,render,name="",**style):
+    """Repeat a control group by stable key. Bind changing fields to live data."""
+    from corig.components import Repeater
+    return View(Repeater(items,key,render),"repeat",name=name,**_style(style))

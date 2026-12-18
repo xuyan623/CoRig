@@ -16,6 +16,10 @@ LAYOUTS = ("instrument","workbench","monitor","experiment","analysis","workspace
 
 
 EXAMPLES = {
+    "section":'ui.section("Output", ui.value("Current"), appearance="outlined")',
+    "Style":'ui.button("Reset", **ui.Style(radius=6, border="border"))',
+    "custom":'ui.custom("views/meter.html", state=read, actions={"reset": reset}, name="meter")',
+    "repeat":'ui.repeat(lambda: keys, key=str, render=lambda k: ui.text(k,name="edit"), name="rows")',
     "workspace":'ui.workspace(center=ui.value("Speed"), left=ui.button("Reset"))',
     "hold_button":'ui.hold_button("JOG", name="jog", on_press=start, on_release=stop)',
     "parameter_table":'ui.parameter_table(ui.number("Speed", name="speed"), read=read, write=write)',
@@ -349,7 +353,7 @@ def execute(o,exe,start,request):
     if o.op=="capabilities" or (o.op=="ui" and o.action in ("catalog","describe")):
         from corig import ui
         import inspect
-        catalog_ui={k:v for k,v in vars(ui).items() if not k.startswith("_") and k[0].islower()
+        catalog_ui={k:v for k,v in vars(ui).items() if not k.startswith("_") and (k[0].islower() or k=="Style")
                     and callable(v) and getattr(v,"__module__","") in ("corig.ui","corig.monitoring")}
         if o.op=="capabilities":
             return dict(version=(Path(__file__).resolve().parents[1]/"VERSION").read_text().strip(),ui=sorted(catalog_ui),review=["quick","changed","full","responsive","scenario","replay"])

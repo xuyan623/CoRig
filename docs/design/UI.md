@@ -98,3 +98,9 @@ workspace 使用 CSS Grid，ResizeObserver 根据容器宽度和文字比例决�
 窗口配置由宿主在首帧显示前应用。已记忆且标题区域可达的普通窗口位置优先。remember=False 关闭恢复与保存，maximized 和 fullscreen 控制启动状态。隐藏检查使用独立视口，不套用桌面位置。
 
 审查按 CSS 像素计算画布变换后的字号，工作区与画布低于 12 px 报错。裁切、画布编辑控件交叠和低对比度给出定位。留白、疑似未翻译文案和小点击区域给出建议。滚动区外的项目与折叠内容不当作遮挡。自定义模式、滚动后的行、按压行为需要独立场景验证。
+
+## 视觉分区和属性更新
+
+section 将标题、tools 和内容放在一起。appearance 可选 plain、divided、outlined、filled、inset、raised、collapsible。box、frame、divider、spacer 用于局部分隔，heading、caption、badge、icon、image 用于引导。dialog、popover 与 overlay 按需使用。app.style 设置控件类型默认值，局部传入 **ui.Style 或直接给属性覆盖。预设可以拆分组合。
+
+挂载和后续帧共用可见性与可用性判断。初始隐藏的子树也建立绑定，重新显示时同步标签、选项、单位、范围与值。通过 verify --exercise 检查状态往返，几何与对比度再用响应式审查。

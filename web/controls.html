@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src 'self' about:; img-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
 <title>CoRig</title>
 <style>
 *{box-sizing:border-box}
@@ -415,6 +415,30 @@ main>.canvas:only-child{margin-top:46px}
 .workspace .region[data-role=center]>.tabs>.scope{min-height:260px}
 main:not(:has(>.workspace)){font-size:calc(1rem * var(--reading,1))}
 .bench[data-density=compact]{font-size:calc(14px * var(--reading,1))}
+.layout.section,.layout.box{display:flex;flex-direction:column;gap:var(--spacing,8px);min-width:0}
+.section>.decor:first-child,.section>.toolbar:first-child{padding-block:5px}
+.section.divided>:first-child{border-bottom:1px solid var(--border);padding-bottom:8px}
+.section:is(.outlined,.filled,.inset,.raised){padding:10px 12px;border-radius:var(--radius)}
+.section.outlined{border:1px solid var(--border)}
+.section.filled{background:var(--surface)}
+.section.inset{background:var(--input);box-shadow:inset 0 1px 3px #0002}
+.section.raised{background:var(--raised);box-shadow:0 2px 7px #0002}
+.decor{display:block}
+.decor :is(h1,h2,h3,h4,h5,h6){padding:0;margin:0;font-weight:600}
+.decor h1{font-size:1.35em}.decor h2{font-size:1.12em}
+.decor.caption{font-size:max(12px,.9em);color:var(--muted)}
+.decor.badge{padding:3px 8px;background:var(--hover);border-radius:5px;width:fit-content}
+.decor.divider{height:1px;background:var(--border);align-self:stretch}
+.decor.divider.vertical{width:1px;height:auto;min-height:1.2em}
+.decor img{max-width:100%;max-height:100%;object-fit:contain}
+.layout.dialog,.layout.popover{padding:14px;color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:8px;max-width:95vw}
+.layout.dialog:not([open]),.layout.popover:not(:popover-open){display:none}
+.custom iframe{display:block;border:0;width:100%;height:100%}
+.repeat{display:grid;gap:var(--spacing)}
+[data-styled]:hover{background:var(--ui-hover)}
+[data-focused]:focus-within{outline:2px solid var(--ui-focus)}
+[data-pressed]:active{background:var(--ui-pressed)}
+[data-disabled]:is([data-locked],[inert]){background:var(--ui-disabled)}
 </style>
 <aside id="settings"><button></button><div popover class="rig-menu plot-menu">
 <label><span data-tr="text_scale"></span><select id="reading"><option value="1">100%</option><option value="1.1">110%</option><option value="1.25">125%</option><option value="1.5">150%</option></select></label>
@@ -434,6 +458,17 @@ const send=(name,args={})=>bridge.postMessage('action '+name+'?'+new URLSearchPa
 const px=x=>Number.isFinite(Number(x))?x+'px':x
 const color=x=>x.startsWith('#')?x:'var(--'+x+')'
 function style(el,s){
+  if(s.border){
+    const side=['left','right','top','bottom'].includes(s.border_side)?'-'+s.border_side:''
+    el.style.setProperty('border'+side,[px(s.border_width??1),s.border_style||'solid',color(s.border)].join(' '))
+  }
+  for(const [k,attr] of Object.entries({hover:'styled',focus:'focused',pressed:'pressed',disabled:'disabled'})){
+    if(s[k]){el.dataset[attr]='';el.style.setProperty('--ui-'+k,color(s[k]))}
+  }
+  if(s.font_family)el.style.fontFamily=s.font_family
+  if(s.opacity)el.style.opacity=s.opacity
+  if(s.margin)el.style.margin=px(s.margin)
+  if(s.line_height)el.style.lineHeight=s.line_height
   if(s.priority)el.dataset.priority=s.priority
   if(s.grow)el.style.flexGrow=Number(s.grow)
   if(s.shrink)el.style.flexShrink=Number(s.shrink)
@@ -454,11 +489,6 @@ function style(el,s){
   if(s.font_size)el.style.setProperty('--user-font-size',px(s.font_size))
   if(s.font_weight)el.style.setProperty('--user-font-weight',s.font_weight)
   if(s.align)Object.assign(el.style,{textAlign:s.align,justifyContent:s.align})
-  if(s.visible==='False')el.hidden=true
-  if(s.enabled==='False'){
-    el.inert=true
-    el.querySelectorAll('input,select,button').forEach(e=>e.disabled=true)
-  }
   if(s.variant)el.classList.add(s.variant)
   if(s.size){
     el.classList.add(s.size)
@@ -478,7 +508,33 @@ function style(el,s){
   }
 }
 function layout(parent,s,params){
+  if(s.kind==='dialog'||s.kind==='popover'){
+    const open=add(parent,'button','',s.title)
+    const modal=s.kind==='dialog'
+    const panel=add(parent,modal?'dialog':'div','layout '+s.kind)
+    if(!modal)panel.popover='auto'
+    open.onclick=()=>modal?panel.showModal():panel.showPopover()
+    const close=add(panel,'button','','×')
+    close.ariaLabel=rigUI.resolve(s.title)
+    close.onclick=()=>modal?panel.close():panel.hidePopover()
+    style(panel,s)
+    panel.trigger=open
+    return panel
+  }
   const el=add(parent,s.kind==='drawer'?'details':s.kind==='group'?'section':'div','layout '+s.kind)
+  if(s.kind==='section')el.classList.add(s.appearance)
+  if(s.kind==='decor'){
+    el.classList.add(s.element)
+    if(s.vertical==='True')el.classList.add('vertical')
+    if(s.element==='image'){
+      const img=add(el,'img');img.src=s.src;img.alt=s.title
+    }else if(s.element==='icon'){
+      const icon=rigUI.glyph(s.glyph)
+      if(icon)el.append(icon)
+      el.title=s.title
+    }else if(s.element==='divider')el.role='separator'
+    else if(s.element!=='spacer')el.caption=add(el,/^h[1-6]$/.test(s.element)?s.element:'span','',s.text)
+  }
   if(s.kind==='drawer')add(el,'summary','',s.title)
   if(s.density)el.dataset.density=s.density
   const key='layout:'+nodes.length+':'+s.kind
@@ -783,38 +839,82 @@ function bindHold(input,name){
   new MutationObserver(()=>{if(input.disabled||input.closest('[inert]')||!input.getClientRects().length)release()})
     .observe(document.querySelector('main'),{subtree:true,attributes:true,attributeFilter:['hidden','inert','disabled','class']})
 }
-function inputView(section,s,params,id){
-  const {name,kind,label,unit='',min='',max='',step='',decimals:precision,placeholder:hint=''}=s
-  const options=params.getAll('choices')
+function inputView(section,s,params,id,edit=postEdit){
+  let {name,kind,label,unit='',min='',max='',step='',decimals:precision,placeholder:hint=''}=s
+  let options=params.getAll('choices')
   const row=add(section,'div','row '+kind)
   if(kind!=='button')add(row,'label','',label).htmlFor='input-'+id
   const editor=add(row,'div','editor')
   const input=add(editor,({select:'select',button:'button',value:'output'})[kind]||'input')
   input.id='input-'+id
-  if(unit)add(editor,'span','unit',unit)
-  const send=value=>postEdit(name+'.set_value',{value:String(value)})
-  if(s.segmented==='True'){
-    row.classList.add('segmented')
-    input.remove()
-    const captions=params.getAll('captions')
-    const buttons=options.map((option,i)=>{
+  const unitNode=kind==='button'?null:add(editor,'span','unit',unit)
+  if(unitNode)unitNode.hidden=!unit
+  let optionKey='',appearance=''
+  // Patch existing editors without triggering business actions or losing input focus.
+  row.bindFrame=(p,data)=>{
+    if(label!==p.label){
+      label=p.label
+      const title=kind==='button'?input:row.querySelector('label')
+      if(!p.icon){delete title.dataset.tr;rigUI.bind(title,label)}
+    }
+    if(p.icon)rigUI.action(input,p.icon,p.tooltip||label,label)
+    if(unitNode&&unit!==p.unit){
+      unit=p.unit
+      delete unitNode.dataset.tr
+      unitNode.hidden=!unit
+      rigUI.bind(unitNode,unit||'')
+    }
+    if(p.min!=null){
+      min=p.min;max=p.max;step=p.step;precision=p.decimals
+      Object.assign(input,{min,max,step})
+      if(range){
+        Object.assign(range,{min,max,step})
+        row.querySelectorAll('.limits span').forEach((el,i)=>el.textContent=i?max:min)
+      }
+    }
+    if(kind==='select'){
+      const keys=data.getAll('choices'),captions=data.getAll('captions')
+      const hash=JSON.stringify([keys,captions])
+      if(hash!==optionKey){
+        optionKey=hash
+        options=keys
+        if(p.segmented==='True')rebuild(captions)
+        else input.replaceChildren(...keys.map((v,i)=>rigUI.bind(new Option('',v),captions[i]??v)))
+      }
+    }
+    const signature=JSON.stringify([p.color,p.background,p.width,p.height,p.font_size,p.radius,p.variant])
+    if(appearance!==signature){
+      if(row.dataset.variant)row.classList.remove(row.dataset.variant)
+      row.dataset.variant=p.variant||''
+      style(row,p)
+      appearance=signature
+    }
+  }
+  const send=value=>edit(name+'.set_value',{value:String(value)})
+  let range,buttons=[]
+  function rebuild(captions){
+    editor.replaceChildren()
+    buttons=options.map((option,i)=>{
       const b=add(editor,'button','',captions[i]??option)
       b.dataset.option=option
       b.onclick=()=>send(option)
       return b
     })
+  }
+  if(s.segmented==='True'){
+    row.classList.add('segmented')
+    input.remove()
     const error=add(row,'div','error')
     return [row,(value,message)=>{
       error.textContent=message
       buttons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.option===value)))
     }]
   }
-  let range
   if(kind==='button'){
     if(s.icon)rigUI.action(input,s.icon,s.tooltip||label,label)
     else rigUI.bind(input,label)
     if(s.hold==='True')bindHold(input,name)
-    else input.onclick=()=>postEdit(name+'.'+(s.method||'click'))
+    else input.onclick=()=>edit(name+'.'+(s.method||'click'))
   }else if(kind==='switch'){
     input.type='checkbox'
     input.setAttribute('role','switch')
@@ -870,22 +970,25 @@ function postEdit(name,args={}){
   else send(name,args)
 }
 function policy(node,s){
-  // Late business translations must also reach already mounted views.
-  if(s.live_label!=null&&s.live_label!==(node.dataset.liveLabel??s.label)&&s.kind!=='readout'&&s.kind!=='indicator'){
-    const text=node.querySelector(':scope > label,:scope > .editor > button:not(.rig-action)')
-    if(text){
-      delete text.dataset.tr
-      rigUI.bind(text,s.live_label)
-      node.dataset.liveLabel=s.live_label
-    }
+  if(node.trigger){
+    node.trigger.hidden=s.visible==='False'
+    node.trigger.disabled=s.enabled==='False'
   }
-  if(s.visible!=null)node.classList.toggle('suppressed',s.visible==='False')
+  if(node.caption&&node.caption.innerText!==rigUI.resolve(s.text)){
+    delete node.caption.dataset.tr
+    rigUI.bind(node.caption,s.text)
+  }
+  if(!s.name&&s.kind!=='canvas')style(node,s)
+  if(s.visible!=null){
+    node.dataset.declared=s.visible
+    node.classList.toggle('suppressed',s.visible==='False')
+  }
   if(s.enabled!=null||s.readonly!=null){
     const locked=s.enabled==='False'||s.readonly==='True'
     if(s.name)node.toggleAttribute('data-locked',locked)
     else node.inert=locked
     if(s.name)node.querySelectorAll('input,select,button').forEach(e=>e.disabled=locked)
-    node.title=locked?rigUI.resolve(s.reason||''):''
+    node.title=rigUI.resolve((locked&&s.reason)||s.tooltip||'')
     if(s.name&&locked)node.querySelectorAll('[data-editing]').forEach(input=>delete input.dataset.editing)
     node.classList.toggle('locked',locked)
   }
@@ -1020,6 +1123,85 @@ function matrix(parent,s){
   }]
 }
 // Keep drafts on the application side. Render a bounded row window for large banks.
+function repeatPanel(parent,s,params,id){
+  const root=add(parent,'div','repeat'),cache=new Map()
+  let serial=0
+  return [root,raw=>{
+    const rows=JSON.parse(raw).rows,live=new Set(rows.map(r=>r.key))
+    for(const [key,item] of cache)if(!live.has(key)){
+      item.host.remove();cache.delete(key)
+    }
+    rows.forEach(({key,fields},order)=>{
+      let entry=cache.get(key)
+      if(!entry){
+        const host=add(root,'div'),parts=[]
+        host.dataset.key=key
+        const edit=(target,args={})=>postEdit(s.name+'.invoke',{key,target,payload:JSON.stringify(args)})
+        for(let i=0;i<fields.length;i+=3){
+          const p=new URLSearchParams(fields[i]),spec=Object.fromEntries(p)
+          const parent=+spec.parent<0?host:parts[+spec.parent][0]
+          const pair=spec.name?inputView(parent,spec,p,'repeat-'+id+'-'+serial++,edit):[layout(parent,spec,p)]
+          if(spec.name){style(pair[0],spec);pair[0].dataset.name=spec.name}
+          parts.push(pair)
+        }
+        for(const [node] of parts)node.finish?.()
+        entry={host,parts};cache.set(key,entry)
+      }
+      if(root.children[order]!==entry.host){
+        const at=root.children[order]||null
+        if(root.moveBefore&&entry.host.isConnected)root.moveBefore(entry.host,at)
+        else root.insertBefore(entry.host,at)
+      }
+      entry.parts.forEach(([node,update],i)=>{
+        const p=new URLSearchParams(fields[3*i]),spec=Object.fromEntries(p)
+        node.bindFrame?.(spec,p)
+        update?.(fields[3*i+1],fields[3*i+2])
+        policy(node,spec)
+      })
+    })
+  }]
+}
+
+// Sandboxed, opaque-origin HTML. The one transferred port is the only action bridge.
+function customPanel(parent,s){
+  const root=add(parent,'div','custom'),frame=add(root,'iframe')
+  frame.title=s.name
+  frame.sandbox='allow-scripts'
+  const channel=new MessageChannel()
+  channel.port1.onmessage=({data})=>{
+    if(typeof data?.method==='string')send(s.name+'.invoke',{method:data.method,payload:JSON.stringify(data.args||{})})
+  }
+  let ready
+  const loaded=new Promise(resolve=>ready=resolve)
+  frame.onload=()=>{
+    frame.contentWindow.postMessage('corig-init','*',[channel.port2])
+    ready()
+    frame.onload=null
+  }
+  frame.srcdoc=`<script>
+    let port
+    window.corig={call(method,args){port.postMessage({method,args})}}
+    addEventListener('message',e=>{
+      if(e.source!==parent||!e.ports.length||port)return
+      port=e.ports[0]
+      port.onmessage=({data})=>{
+        for(const [k,v] of Object.entries(data.colors))document.documentElement.style.setProperty('--'+k,v)
+        document.documentElement.lang=data.locale
+        dispatchEvent(new CustomEvent('corig',{detail:data}))
+      }
+    })
+  <\/script>`+s.html
+  let state
+  function publish(){
+    if(state===undefined)return
+    const colors=Object.fromEntries(['accent','text','surface','background','border','muted','success','warning','danger']
+      .map(k=>[k,getComputedStyle(root).getPropertyValue('--'+k)]))
+    channel.port1.postMessage({state,colors,locale:document.documentElement.lang,width:root.clientWidth,height:root.clientHeight})
+  }
+  new ResizeObserver(publish).observe(root)
+  return [root,async raw=>{await loaded;state=JSON.parse(raw).data;publish()}]
+}
+
 function parameterGrid(parent,s){
   const box=add(parent,'div','parameter_grid'),single=s.role==='single'
   const bar=add(box,'div','filters'),search=add(bar,'input')
@@ -1303,7 +1485,11 @@ function model(){
   const issue=(code,id,at)=>issues.push({code,id,at})
   nodes.forEach((node,i)=>{
     const id=node.dataset.name||String(i)
-    if(!shown(node))return
+    if(!shown(node)){
+      if(node.dataset.name&&!node.closest('[hidden],.suppressed,details:not([open])')&&node.dataset.declared==='True')
+        issue('visibility_mismatch',id,rect(node))
+      return
+    }
     if(node.classList.contains('tabs')){
       Array.from(node.firstChild.children).forEach((b,k)=>tabs.push({id:i+'.'+k,label:b.innerText,active:b.ariaSelected==='true'}))
     }
@@ -1325,7 +1511,9 @@ function model(){
       (y+h/2>pane.getBoundingClientRect().bottom||y+h/2<pane.getBoundingClientRect().top)
     const locked=!!input.closest('[inert]')||!!input.disabled
     controls.push({id,kind:node.dataset.kind,rect:[x,y,w,h],locked,covered,reason:node.title,
-                   value:input.type==='checkbox'?input.checked:input.value})
+                   label:node.querySelector(':scope > label')?.innerText||input.innerText?.slice(0,80),
+                   choices:input.options?[...input.options].map(o=>[o.value,o.text]):undefined,
+                   value:node.querySelector('[data-option][aria-pressed=true]')?.dataset.option??(input.type==='checkbox'?input.checked:input.value)})
     if(!offPane&&node.classList.contains('button')&&(x<0||x+w>innerWidth+1||y+h>innerHeight+1||y<0))
       issue('action_offscreen',id,rect(input))
     if(covered&&!offPane&&!locked&&input!==node)issue('obscured',id,rect(input))
@@ -1425,7 +1613,7 @@ function mount(spec,index){
   if(s.kind==='indicator'){s.flag=true;s.kind='value'}
   if(s.kind==='readout')s.kind='value'
   if(s.kind==='command')s.kind='button'
-  const create=({parameter_grid:parameterGrid,matrix,table:dataView,events:dataView,log:dataView,level:dataView,progress:dataView,parameter_state:dataView,serial,waveform,timeline,instrument:instrumentPanel})[s.kind]||inputView
+  const create=({custom:customPanel,repeat:repeatPanel,parameter_grid:parameterGrid,matrix,table:dataView,events:dataView,log:dataView,level:dataView,progress:dataView,parameter_state:dataView,serial,waveform,timeline,instrument:instrumentPanel})[s.kind]||inputView
   const [node,update]=create(parent,s,params,index)
   style(node,s)
   nodes[index]=node
@@ -1475,8 +1663,13 @@ bridge.addEventListener('message',async event=>{
       if(el.classList.contains('workspace'))el.querySelector('.tools').append(settings)
     }
   }
+  const frame=nodes.map((node,i)=>{
+    const params=new URLSearchParams(fields[3*i]),spec=Object.fromEntries(params)
+    node.bindFrame?.(spec,params)
+    return spec
+  })
   await Promise.all(updates.map((update,i)=>update(fields[3*i+1],fields[3*i+2])))
-  nodes.forEach((node,i)=>policy(node,Object.fromEntries(new URLSearchParams(fields[3*i]))))
+  nodes.forEach((node,i)=>policy(node,frame[i]))
   requestAnimationFrame(()=>requestAnimationFrame(()=>bridge.postMessage('painted')))
 })
 bridge.postMessage('ready')

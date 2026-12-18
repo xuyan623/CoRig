@@ -39,6 +39,7 @@ class App:
         self.theme, self.accent = theme, accent
         self.notifications = []
         self.scenarios = {}
+        self.styles={}
         from queue import SimpleQueue
         self._posted=SimpleQueue()
         self._jobs=[]
@@ -83,11 +84,16 @@ class App:
             if getattr(fn, "__corig_action__", False):
                 self.actions[f"{name}.{method}"] = getattr(device, method)
 
+    def style(self,**rules):
+        """Set per-kind application defaults before mounting a form."""
+        from corig.ui import Style
+        self.styles.update({k:Style(**v) for k,v in rules.items()})
+
     def show(self, heading, *items, value: Callable[[], object] | None = None) -> None:
         """Mount one dashboard, registering the same objects for both clients."""
         from corig import ui
         if isinstance(heading, (ui.Control, ui.Layout, ui.View, ui.action)):
-            heading = ui.Form(heading, *items, bindings=self.devices)
+            heading = ui.Form(heading, *items, bindings=self.devices,styles=self.styles)
         elif items:
             raise ValueError("Pass controls, groups or one dashboard view")
         if isinstance(heading, str):
