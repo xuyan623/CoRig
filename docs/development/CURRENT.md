@@ -1,5 +1,7 @@
 # 当前工作
 
+Beta 5 的自适应工作区见 build/verification/responsive/latest。DSH 只验证工程副本，证据见 build/verification/desk_copy/latest。旧整页画布仍需按区域改造。待验证实际多屏 DPI 切换、物理按压与断链、外部 AI 组建效率及公开更新通道。
+
 Beta 4 七轴独立离线工程已通过 60 个画面、目标失效、回放和便携副本验证，见 build/verification/monitoring/latest。用户将另开会话评估实际 AI 组建效率。未在 H7 或 DSH 工程验收。
 
 Beta 3 起采用本机 Windows 当前用户保护的持久签名密钥，不要用临时密钥覆盖发布。需另行验证干净系统的可见安装界面、实际后继版本在线切换与外部 AI 创建耗时。自动发布运行器未配置，见[发布构建](BUILD.md#beta-3-交付验证)。

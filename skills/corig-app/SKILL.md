@@ -13,3 +13,7 @@ description: CoRig 上位机开发总入口，按用户显式选择的规格组�
 4. new 提供可运行起点。替换与业务无关的示范逻辑，不附加用户未选的文档、测试文件、图标、翻译或发布包。快捷方式指向实际入口。单语言可直接写业务文案。多语言同步项目字典并检查缺项。配置启用独立交付时才运行 build。
 5. 先 check。涉及共享依赖，用 check 工程 --runtime 验证可信离线入口。已声明场景可直接用 verify 工程 --scenario 名称 --output 新目录。只对可信工程执行 ui review 工程 --quick，使用 --output 新目录查看首屏，对照用户确认的方案逐项看实图，验证核心交互、禁用和错误恢复。Quick 保留同等交互能力。标准规格追加窄屏和启用的主题语言。完整规格使用 --full，交付时 build --portable --verify，启用 archive 时追加 --zip。--changed 仅作迭代辅助。按需阅读 [验证](references/verification.md)、[交付](references/delivery.md)。
 6. 未经明确授权不接入设备、不发送动作、不打断现有实例。隐藏窗口不是设备隔离。风险检查不因规格简化而省略。只关闭本轮启动的实例，区分静态、预览、回放、实机证据。交付实际入口、验证结果与未覆盖项。
+
+## 按需组合
+
+先查目标运行时的 `ui catalog` 和 `runtime describe`。默认组合可以拆换。允许直接使用 Python、资源和自定义视图，无需迁就模板。相邻主次区域优先用 section、divider、frame 建立层级，避免等权平铺。可切换状态用同一实例的 verify --exercise 验证往返。旧工程先查版本和迁移预览，勿原地改写。

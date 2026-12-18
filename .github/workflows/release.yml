@@ -36,6 +36,8 @@ jobs:
           python -B tests/setup.py
           if ($LASTEXITCODE) { throw "Lifecycle test failed" }
           python -B tests/authoring.py dist/CoRig
+          python -B tests/jobs.py
+          python -B tests/interactions.py dist/CoRig/corig.exe
           if ($LASTEXITCODE) { throw "Authoring test failed" }
           python -B tests/responsive.py dist/CoRig --matrix
           if ($LASTEXITCODE) { throw "Adaptive workspace test failed" }

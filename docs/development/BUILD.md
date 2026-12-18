@@ -34,3 +34,14 @@ Beta 2 使用 `python -B tests/authoring.py dist/CoRig` 核验五种工程骨架
 ## Beta 5 布局回归
 
 运行 `python -B tests/responsive.py dist/CoRig --matrix`。离线工程覆盖 148 行参数、读写、持续按压、模式和布局切换，额外验证缩小画布能触发字号和裁切错误。证据位于 build/verification/responsive/latest。tests/authoring.py 现覆盖十种布局。真实显示器、驱动、设备断链和人工交互另验。
+
+## 交互与运行时回归
+
+```powershell
+python -B tests/jobs.py
+python -B tests/interactions.py dist/CoRig/corig.exe
+python -B tests/setup.py
+python -B tests/desk_copy.py dist/CoRig/corig.exe $DeskSource
+```
+
+最后一项为本机可选验证。DeskSource 指向已审查的 LingZu-Native 源目录。只运行工作区内的副本，去掉副本中首次强制显示的绕行逻辑，核对两次示波器切入、参数页、运动页、锁定、隐藏截图和零收发，比较原目录文件摘要。无需将工程提交到仓库。

@@ -415,3 +415,45 @@ app.run()
 `ui.hold_button("JOG", name="jog", on_press=start, on_release=stop, timeout_ms=1500)` 在松开、失焦、锁定、隐藏或达到时限时结束。可信离线实例可用 `corig call jog.press ms=200 --app ID`、`corig call jog.release --app ID`。回调应快速返回，设备端独立限制持续时间。进程退出、阻塞和断链可能阻止停止指令送达。
 
 `corig verify . --full --responsive --output review` 在可信离线实例中依次检查标准矩阵和连续改变尺寸。按需传入多次 --scenario，每个场景独立运行。只验证尺寸变化可省略 --full。report.json 区分逻辑尺寸、像素比和实际界面语言。检查 index.html、关键实图与 advice，再验证业务联锁，不能把自动通过当作实机结果。
+
+## 交互验证与版本管理
+
+用同一个窗口反复切换，检查显示、锁定和值是否同步。以下工程可直接保存为 main.py。
+
+```python
+from corig import App, ui
+
+app = App("Output")
+show = ui.switch("Edit", name="edit")
+gain = ui.number("Gain", name="gain", visible=lambda: show.value)
+app.style(number={"radius": 5})
+app.show(ui.section("Output", show, gain, appearance="outlined"))
+app.exercise("toggle", ("hidden", "gain"), ("set", "edit", "true"),
+             ("enabled", "gain"), ("set", "gain", "2"),
+             ("set", "edit", "false"), ("hidden", "gain"),
+             ("set", "edit", "true"), ("value", "gain", "2.00"))
+app.run()
+```
+
+执行 `corig verify main.py --exercise toggle`。操作有 click、set、select，断言有 visible、hidden、locked、enabled、value。value 对照渲染后的字符串。只验证可信工程，预览会执行 Python 和已登记的交互回调。用离线数据隔离设备。用 `corig ui describe section` 查询组合签名，`corig runtime describe` 查询任务与事件接口。
+
+### 保留工程运行环境
+
+安装版可用以下命令。按实际需要选择，版本号仅作示例。
+
+```powershell
+corig runtime list
+corig runtime usage
+corig runtime fetch 1.0.0-beta.4 --source D:\kits\beta4
+corig runtime pin .\desk --version 1.0.0-beta.4
+corig migrate inspect .\desk
+corig migrate preview .\desk
+corig migrate apply .\desk --output .\desk-next
+corig check .\desk-next
+corig runtime unpin .\desk
+corig runtime clean
+```
+
+fetch 默认从对应 GitHub Release 获取签名清单，离线目录需包含 update.json 和所需组件。pin 只写本机安装记录。移走工程后可用原入口文件的绝对路径解除固定。unpin 释放本机记录，工程声明仍然生效，下次运行会重新登记。clean 保留当前、上一个、已登记和占用中的运行时。usage 按文件逻辑大小统计，硬链接可能共享磁盘空间。
+
+迁移只复制入口、清单约定的材料、依赖资源和共享模块，更新运行时声明并静态检查。选择源目录之外的新目录。另行核对动态导入、数据路径、设备协议和画布排版。保留原件直到副本验证完成。只有单文件时，应先确认是否还依赖未声明的同目录文件。
