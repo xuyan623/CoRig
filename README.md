@@ -1,34 +1,84 @@
 # CoRig
 
-用 Python 和现成的控件、串口、实时曲线与记录器，快速搭建 Windows 上位机。你可以让 AI 组装应用，也可以自己写几行代码。CoRig 负责布局和状态同步，生成的应用可以独立交给别人使用。
+**用 Python 和 AI 快速搭建 Windows 上位机。** 组合串口、解码器、波形和记录器，就能从一段离线数据开始调试。界面和命令行共用同一个 `corig.exe`，应用可打包给没有 Python、CoRig 或 AI 的同事使用。
 
-[下载 CoRig](https://github.com/xuyan623/CoRig/releases) · [使用指南](docs/USAGE.md) · [示例工程](examples/) · [开发扩展](#开发自己的资源)
+<!-- downloads -->
+**[CoRig 1.0.0 Beta 5](https://github.com/xuyan623/CoRig/releases/tag/v1.0.0-beta.5)** · [Windows x64 安装包](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.5/CoRig-1.0.0-beta.5-win-x64-Setup.exe) · [便携 ZIP](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.5/CoRig-1.0.0-beta.5-win-x64.zip) · [扩展资源](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.5/CoRig-resources-1.0.0-beta.5.zip) · [SHA-256](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.5/SHA256SUMS.txt)
+<!-- /downloads -->
 
-从 Beta 3 开始，安装版支持在启动器中更新和回退。旧版迁移、便携版和命令行操作见[安装与更新](docs/USAGE.md#安装与更新)。
+![SignalDesk 用内置 CSV 回放六通道波形，右侧显示各通道当前值](docs/images/signal-dark.png)
 
-Beta 4 支持用同一份数据生成分组表格和实时曲线。点击行即可切换观察对象，支持多选和固定。见[成组监视与离线验证](docs/USAGE.md#beta-4-成组监视)。
+**SignalDesk · 六通道记录器**　图中暂停在第 1,024 帧。选通道、拖动时间轴、缩放波形，或导出选定的数据段。上方的串口处于断开状态。
 
-Beta 5 增加自适应分区、参数表、持续按压和窗口重排检查。可用 [交互验证与版本管理](docs/USAGE.md#交互验证与版本管理) 复查切页行为、固定运行时或迁移工程副本。见[自适应组建](docs/USAGE.md#beta-5-自适应组建)。
+[快速体验](#先看一次离线回放) · [让 AI 创建](#让-ai-创建上位机) · [Python 示例](#用-python-写一个控制面板) · [测评报告](docs/EVALUATION.md) · [完整手册](docs/USAGE.md) · [开发扩展](#开发自己的资源)
 
-## 不接设备，先看一次回放
+## 先看一次离线回放
 
-1. 在 [发布页](https://github.com/xuyan623/CoRig/releases) 下载安装程序或 Windows x64 便携包。便携包需完整解压。两者都需要 WebView2，已自带 Python。
-2. 双击 `corig.exe`，从启动器打开 **SignalDesk**，点击回放图标。示例会读取内置的六通道数据，默认不连接串口。
-3. 试着选择通道、缩放波形、拖动回放位置，再导出一段 CSV。要改成自己的应用，请先[复制可编辑工程](docs/USAGE.md)。
+1. Windows x64 用户选择安装包或完整解压便携包。工具包内置 Python，需要 Microsoft Edge WebView2 Runtime。扩展资源包按需下载。
+2. 双击 `corig.exe`，在启动器打开 **SignalDesk**，点击回放。示例从内置 CSV 读取六通道数据，无需接线。
+3. 取消勾选一个通道，放大一段波形，再保存数据。想接自己的协议，可先复制[可编辑工程](examples/signal_desk/main.py)，替换帧解码部分。
 
-专用资源包 `CoRig-resources` 按需下载。以上示例随工具包提供。工程和扩展可以用你的账户权限运行代码，请只打开可信来源的文件。
+<details>
+<summary>查看同一帧的浅色主题</summary>
 
-## 让 AI 搭建上位机
+![SignalDesk 浅色主题下同一位置的六通道回放](docs/images/signal-light.png)
 
-在启动器中安装 [corig-app](skills/corig-app/SKILL.md)，然后在新的 AI 会话里给出工具包路径、数据格式和验收方式。例如：
+</details>
 
-> 使用 corig-app 和我指定的 corig.exe，在当前目录创建六通道串口记录器。每帧是 6 个小端 float32，默认波特率 921600。让我选择串口和可见通道，暂停波形时继续记录。先用示例数据回放，不连接硬件。请在后台运行，给我界面截图和可编辑工程。
+## 从调参到多轴监视
 
-AI 可以用同一个 `corig.exe` 搜索资源、查询接口、操作控件和截取应用内部画面。后台验证无需弹出窗口。
+| 电机调参 · 宽窗口 | 同一工作区 · 窄窗口 |
+|---|---|
+| ![宽窗口并排显示设备信息、参数表和运行模式](docs/images/motor.png) | ![窄窗口将设备和运行操作收入工具栏，保留待写入的参数](docs/images/compact.png) |
+
+转速草稿为 **12 rad/s**，当前回读仍为 **0**。缩窄窗口后，设备设置和运行调试折到工具栏，参数表和未提交的编辑仍在。可通过 [workspace、参数表与持续按压](docs/USAGE.md#beta-5-自适应组建) 组合这类工具。
+
+![七轴监视表选中 Roll2，下方叠加位置反馈和参考曲线](docs/images/monitor.png)
+
+**七轴监视**　点选表格中的轴，下面的曲线切换观察对象。实线表示反馈，虚线表示参考。可以多选或固定目标，避免查看历史时丢掉当前视口。[查看信号与表格的绑定方法](docs/USAGE.md#beta-4-成组监视)
+
+以上两组工作台来自[电机参数](tests/responsive.py)和[七轴监视](tests/monitoring.py)离线测试，使用本地输入。工具包内的正式示例为 [Controls](examples/controls/) 和 [SignalDesk](examples/signal_desk/)。
+
+## 让 AI 创建上位机
+
+在启动器安装 [corig-app](skills/corig-app/SKILL.md) 和配套技能，在支持本地技能和命令行的智能体里开启新会话。提供工具所在位置、协议、交付规格和验收动作。已有工程先用 `corig-modify`，只核查结果可用 `corig-review`。
+
+> 使用 corig-app 和 corig-tool，在当前工程创建六通道记录器。每帧是 6 个连续的小端 float32，串口默认 921600。允许勾选通道，暂停显示时继续记录。先用工程里的样本回放，不连接设备。检查宽窄两种窗口和两次通道切换，给我截图、源码和双击启动入口。
+
+| 显式选择 | 默认用途 | 交付重点 |
+|---|---|---|
+| `corig-quick` | 临时调试 | 最小入口和快捷方式 |
+| `corig-tool` | 日常使用 | 可继续修改的工程和一键启动 |
+| `corig-portable` | 发给同事运行 | 可解压运行的应用 |
+| `corig-product` | 产品交付 | 按配置准备品牌、验证及发布材料 |
+
+按需覆盖语言、主题、图标、打包等选项。无需从任务措辞猜规格。[创建配置](docs/USAGE.md#创建规格和存储) · [技能安装](docs/USAGE.md#配套上位机-skill)
+
+```mermaid
+flowchart LR
+    A[协议与样本] --> B[查找资源] --> C[组合 Python 工程]
+    C --> D[后台运行] --> E[检查截图和操作结果]
+    E -->|修正| C
+    E -->|通过| F[交付工程或应用]
+```
+
+### AI 怎样检查自己的结果
+
+先把[下方示例](#用-python-写一个控制面板)保存到新目录的 `main.py`。在该目录打开 PowerShell，将第一行改为实际工具路径。输出目录 `review` 需尚未创建。只对可信的离线工程执行。内部截图不需要弹窗，隐藏运行仍会执行工程代码。
+
+```powershell
+$c = 'D:\Apps\CoRig\corig.exe'
+& $c search waveform
+& $c ui describe workspace
+& $c check .\main.py
+& $c ui review .\main.py --quick --output .\review
+```
+
+对于动态页面，工程可登记 `app.exercise`，让 AI 在同一实例内切页、编辑并确认状态恢复。[交互验证与版本管理](docs/USAGE.md#交互验证与版本管理)
 
 ## 用 Python 写一个控制面板
 
-将下面的代码保存为新文件夹里的 `main.py`，用启动器打开。拖动滑块会更新每秒转数，计算在本地完成，不会向设备发送指令。
+将代码保存为 `main.py`，通过启动器打开。拖动滑块即可换算转速，整个过程只在本地计算。
 
 ```python
 from corig import App, ui
@@ -46,35 +96,66 @@ app.show(speed, rate)
 app.run()
 ```
 
-继续尝试 [七种常用控件](examples/controls/main.py)，或查看 [SignalDesk 如何连接串口、解码、绘图和记录](examples/signal_desk/main.py)。
+![将转速调到 1800 rpm 后结果为 30.00 Hz](docs/images/controls.png)
+
+同一个滑块可以由用户拖动，也可以由 CLI 设值。发布检查会运行上面这段代码，将转速改为 1,800 rpm，核对显示值为 30.00 Hz。
+
+## 有哪些能力
+
+<!-- inventory -->
+工具包内置 **28 个资源包**，覆盖 6 个分类。另提供 6 个可选扩展资源包。这里按清单计数，一个资源包可以包含多个控件或仪表。
+<!-- /inventory -->
+
+| 想做的事情 | 可以复用的部分 |
+|---|---|
+| 连接、收发、解码 | [串口、终端、数据帧](docs/USAGE.md#用现有资源组建应用) |
+| 控制、调参、分区 | [按钮、输入、参数回读、工作区、主题](docs/design/UI.md) |
+| 观察和分析 | [波形、成组信号、参考线、记录与回放](docs/USAGE.md#实时仪表) |
+| 处理后台工作 | [任务调度、事件、请求与响应关联](docs/DESIGN.md#任务和状态) |
+| 自定义展示 | [动态行、自包含 HTML 面板、资源扩展](docs/design/RESOURCES.md) |
+| 检查和交付 | [CLI、内部截图、版本固定与应用构建](docs/design/DELIVERY.md) |
+
+## 当前版本变化
+
+<!-- changes -->
+- 工作区随窗口重排。新增分区、分割线、局部样式、动态行和自定义 HTML 面板。
+- 修复首次隐藏的控件切换后无法操作的问题。标签、选项、范围、单位和禁用状态可随数据刷新。
+- 增加参数回读、持续按压、后台任务和请求关联。支持同一窗口内验证离线操作序列。
+- 可为工程固定运行时，预览迁移差异并创建独立副本。配套技能增加分区设计与切换验证指引。
+
+[历史版本](https://github.com/xuyan623/CoRig/releases)
+<!-- /changes -->
+
+## 实测表现
+
+<!-- results -->
+**1.0.0-beta.5** · 2026-12-18 · Windows x64 单机离线测试，中位数
+
+| 16 通道绘图 | 复用配置启动 | CLI 读取单项 | 后台截图 |
+|---:|---:|---:|---:|
+| 138.8 FPS | 1252.9 ms | 311.4 ms | 1685.6 ms |
+<!-- /results -->
+
+[查看测试环境、样本数、P95、适用范围和复现命令](docs/EVALUATION.md)。实际 AI 从收到需求到完成交付的耗时需要单独测试。
 
 ## 把应用交给别人
 
 | 使用场景 | 交付方式 |
 |---|---|
-| 自己每天打开 | 用 `shortcut` 创建指向工程的快捷方式，修改代码后重新打开即可 |
-| 交给同事继续开发 | 用 `bundle --editable` 导出含资源的可编辑副本 |
-| 交给现场人员运行 | 用 `build --portable --zip` 打包，完整解压后双击应用程序。接收方无需安装 CoRig、Python 或 AI 工具 |
+| 自己每天打开 | `shortcut` 创建指向工程的快捷方式，改完代码重新打开 |
+| 同事继续开发 | `bundle --editable` 导出工程与资源副本 |
+| 现场人员使用 | `build --portable --zip` 生成应用，完整解压后双击运行 |
 
-[查看打包命令、图标设置和依赖说明](docs/USAGE.md)。便携应用包含源码，交付前请检查工程里的配置和数据。
+便携应用包含源码，交付前请检查工程中的配置、凭据与数据。专用设备可能需要另装驱动。只运行可信工程和扩展。
+
+安装版支持选择安装与数据位置，切换更新通道并回退。旧工程可固定运行时。已交付的独立应用需重新构建才能采用新版能力。[安装与更新](docs/USAGE.md#安装与更新) · [便携版](docs/USAGE.md#便携版) · [交付方式](docs/USAGE.md#从工程到应用)
 
 ## 开发自己的资源
 
-先在工具包目录打开 PowerShell，查找已有实现。
+简单计算可以直接写在工程中。多个项目要复用同一协议、仪表或回放逻辑时，可以把它封装为资源。
 
-```powershell
-.\corig.exe search waveform
-.\corig.exe inspect waveform
-```
+1. 在工程的 `resources/` 下建立资源目录。参考 [CSV 回放清单](extensions/csv_replay/resource.toml) 声明 ID、版本、分类和资产，在 [Python 模块](extensions/csv_replay/__init__.py) 中实现公开接口。
+2. 参考[调用示例](extensions/csv_replay/examples/main.py) 验证，再通过 `corig install 资源目录` 安装到当前用户的资源库。
+3. 用 `corig search` 和 `corig inspect` 检查安装结果。资源与分类由清单自动发现。
 
-一次性换算可以直接写在工程里。多个项目都要使用的协议、仪表或回放功能，适合封装为资源。
-
-1. 在工程的 `resources/` 下建一个资源目录。在 [resource.toml](extensions/csv_replay/resource.toml) 中声明 ID、版本、分类和所需资产，在 [__init__.py](extensions/csv_replay/__init__.py) 中实现公开接口。
-2. 参考 [CSV 回放示例](extensions/csv_replay/examples/main.py) 接入应用。先在本工程验证，再通过 `corig install 资源目录` 安装到当前用户的资源库。
-3. 用 `corig search` 和 `corig inspect` 检查安装结果。资源和分类由清单自动发现，无需在 CoRig 源码中登记。
-
-[资源约定](docs/design/RESOURCES.md) · [仪表及功能对照](docs/INSTRUMENTS.md) · [界面与主题](docs/design/UI.md)
-
-## 参与 CoRig 开发
-
-[构建与测试](docs/development/BUILD.md) · [技术架构](docs/DESIGN.md) · [许可证](LICENSE) · [第三方声明](licenses/THIRD_PARTY_NOTICES.md)
+[资源约定](docs/design/RESOURCES.md) · [仪表功能对照](docs/INSTRUMENTS.md) · [技术架构](docs/DESIGN.md) · [构建与测试](docs/development/BUILD.md) · [许可证](LICENSE) · [第三方声明](licenses/THIRD_PARTY_NOTICES.md)

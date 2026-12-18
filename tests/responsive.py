@@ -72,14 +72,17 @@ try:
         return cli("call",name,*args,"--app",app,**opts)
     call("parameters.read_rows")
     call("parameters.edit","key=p0","value=12")
-    call("parameters.edit","key=p5","value=3",fail=True)
-    call("parameters.edit","key=p0","value=nan",fail=True)
     for size in ("1280x720","640x480","1440x900"):
         tree=cli("ui","tree","--app",app,"--size",size)
         visible={c["id"] for c in tree["controls"]}
         assert {"parameters","jog","state"}<=visible
         assert ("mode" in visible)==(size!="640x480")
         assert not tree["issues"],tree["issues"][:3]
+        if "--gallery" in sys.argv and size in ("640x480","1440x900"):
+            # Use the same draft and selection to show what moves across the breakpoint.
+            cli("capture","--app",app,"--output",out/(size+".png"))
+    call("parameters.edit","key=p5","value=3",fail=True)
+    call("parameters.edit","key=p0","value=nan",fail=True)
     assert status("parameters.rows")[0]["dirty"]
     call("parameters.write")
     assert status("parameters.rows")[0]["current"]==12

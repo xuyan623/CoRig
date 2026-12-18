@@ -1,4 +1,4 @@
-param([ValidateSet('build','test','run','serial','test-serial','scope','test-scope','test-resources','release','test-release','instruments','test-instruments','test-appearance','check','clean','clean-all','size')][string]$Task='build',
+param([ValidateSet('build','test','run','serial','test-serial','scope','test-scope','test-resources','release','test-release','instruments','test-instruments','test-appearance','check','clean','clean-all','size','docs','gallery','benchmark')][string]$Task='build',
       [string]$Output='',
       [string]$Qt='D:/Software/DevTools/Qt/6.12.0/msvc2022_64',
       [string]$Crt='D:/Software/DevTools/Microsoft Visual Studio/2022/BuildTools/VC/Redist/MSVC/14.44.35112/x64/Microsoft.VC143.CRT')
@@ -39,6 +39,8 @@ try {
         & $python -B tools/workspace.py release $Output
     } elseif ($Task -in @('release','clean','clean-all','size','check')) {
         & $python -B tools/workspace.py $Task
+    } elseif ($Task -in @('docs','gallery','benchmark')) {
+        & $python -B tools/public_docs.py $Task
     } elseif ($Task -eq 'test-release') {
         & $python -B tests/portable.py
     } elseif ($Task -eq 'test') {
