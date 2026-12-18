@@ -475,6 +475,7 @@ def serve(app: App, cleanup: ExitStack) -> None:
         token.replace(session)
         try:
             while True:
+                app._drain()
                 # Stop expired actions on the application thread even with a busy input queue.
                 for name,held in holds:
                     try:

@@ -39,6 +39,10 @@ class App:
         self.theme, self.accent = theme, accent
         self.notifications = []
         self.scenarios = {}
+        from queue import SimpleQueue
+        self._posted=SimpleQueue()
+        self._jobs=[]
+        self._listeners={}
         self.title = title
         self.heading: str | None = None
         self.value: Callable[[], object] = lambda: ""
@@ -128,6 +132,53 @@ class App:
                     for row in csv.DictReader(stream) if format=="csv" else map(json.loads,stream):
                         sink(row)
 
+    def post(self,callback,*args):
+        """Schedule a short callback on the application thread."""
+        self._posted.put((callback,args))
+
+    def subscribe(self,event,callback):
+        """Return an unsubscribe function. Events are delivered on the application thread."""
+        listeners=self._listeners.setdefault(event,[])
+        listeners.append(callback)
+        return lambda:listeners.remove(callback)
+
+    def emit(self,event,*args):
+        for fn in tuple(self._listeners.get(event,())):
+            self.post(fn,*args)
+
+    def every(self,seconds,callback):
+        """Create a stopped periodic worker. Start explicitly after checking the target."""
+        from corig.tasks import Job
+        job=Job(self,callback,seconds,True)
+        self._jobs.append(job)
+        return job
+
+    def submit(self,callback,*,on_done=None,on_error=None,delay=0):
+        """Run one bounded worker callback, optionally delayed, then post its result."""
+        from corig.tasks import Job
+        job=Job(self,callback,delay,False,on_done,on_error)
+        self._jobs.append(job)
+        job.start()
+        return job
+
+    def _drain(self):
+        # Limit callbacks per iteration to preserve UI and cancellation responsiveness.
+        for _ in range(64):
+            if self._posted.empty():
+                break
+            fn,args=self._posted.get()
+            try:
+                fn(*args)
+            except Exception as exc:
+                self.error(str(exc))
+        self._jobs[:]=[j for j in self._jobs if j.repeat or j.state()["running"]]
+
+    def _shutdown_jobs(self):
+        for job in self._jobs:
+            job.cancel.set()
+        for job in self._jobs:
+            job.close()
+
     def scenario(self, name):
         """Register explicit, offline-only setup for preview or replay."""
         def register(fn):
@@ -167,4 +218,5 @@ class App:
             for device in self.devices.values():
                 if isinstance(device,hold_button):
                     cleanup.callback(device.release)
+            cleanup.callback(self._shutdown_jobs)
             serve(self, cleanup)
