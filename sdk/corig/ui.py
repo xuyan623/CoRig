@@ -405,6 +405,7 @@ class Form:
 
     def _compile(self, window_name, items):
         records = self.records[window_name] = []
+        readout_ids=set()
         def visit(item, parent):
             index = len(records)
             if isinstance(item, Layout):
@@ -439,6 +440,16 @@ class Form:
                 raise ValueError("Conflicting device: "+name)
             self.devices[name] = widget
             spec = dict(parent=parent, kind=item.kind, name=name, **{**self.styles.get(item.kind,{}),**item.options})
+            # Presentation identity is independent from the snapshot and action owner.
+            if item.kind in ("readout","indicator","table","log","level","events","progress"):
+                identity=item.name or name+"."+item.options["field"]
+                # A resource may supply the same default name for several placements.
+                if identity in readout_ids:
+                    identity+="."+item.options["field"]
+                if identity in readout_ids:
+                    identity+="_"+str(index)
+                readout_ids.add(identity)
+                spec["view_id"]=identity
             # Shared views are eligible if any of their placements is enabled.
             gate = []
             ancestor = parent
@@ -937,6 +948,7 @@ class ParameterGrid(Parameters):
 
     def invalidate(self):
         """Call on disconnect or device switch, before accepting another reply."""
+        if hasattr(self,"bridge"):self.bridge.close()
         self.ticket+=1
         self.transaction=None
         self.actual.clear()
@@ -972,6 +984,8 @@ class ParameterGrid(Parameters):
             self.failures.pop(k,None)
             self.edited.discard(k)
             if self.transaction and k in self.transaction[0]:
+                if hasattr(self,"bridge"):self.bridge.close()
+                self.ticket+=1
                 self.transaction=None
         self.fields,self.initial=fields,initial
         if self.selected not in fields:self.selected=None
@@ -1016,6 +1030,22 @@ class ParameterGrid(Parameters):
             self.failures.update(dict.fromkeys(keys,str(exc)))
             raise
 
+    def connect(self,app,send,*,timeout=5):
+        """Attach a device dispatcher accepting (token, operation, payload) on the app thread."""
+        ticket=None
+        def dispatch(operation,payload):
+            nonlocal ticket
+            ticket=self.ticket
+            bridge.request((operation,payload))
+        bridge=app.transaction(lambda token,item:send(token,*item),target=lambda:(self.context,self.ticket),
+                               timeout=timeout,on_done=lambda token,reply:self.resolve(ticket,reply),
+                               on_ack=lambda token:self.acknowledge(ticket),
+                               on_error=lambda token,reason:self.cancel(reason,ticket))
+        self.bridge=bridge
+        self.read=lambda keys:dispatch("read",keys)
+        self.submit=lambda values:dispatch("write",values)
+        return bridge
+
     def background(self,app,*,timeout=None):
         """Run keyed I/O off the UI thread. Return actual readbacks from the callbacks."""
         read,write=self.read,self.submit
@@ -1055,6 +1085,7 @@ class ParameterGrid(Parameters):
         """Retire only this transaction. Preserve edits and last observed values."""
         if not self.transaction or (ticket is not None and ticket!=self.ticket):return False
         keys,_=self.transaction
+        if hasattr(self,"bridge"):self.bridge.close()
         self.transaction=None
         self.ticket+=1
         self.failures.update(dict.fromkeys(keys,str(reason)))
@@ -1067,6 +1098,7 @@ class ParameterGrid(Parameters):
         """Complete a deferred transaction on the app thread with its original ticket."""
         self.sync()
         if not self.transaction or ticket!=self.ticket:return False
+        if hasattr(self,"bridge"):self.bridge.close()
         keys,values=self.transaction
         self.transaction=None
         if not isinstance(reply,dict):

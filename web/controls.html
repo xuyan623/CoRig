@@ -1866,7 +1866,7 @@ function mount(spec,index){
   const [node,update]=create(parent,s,params,index)
   style(node,s)
   nodes[index]=node
-  node.dataset.name=s.method?s.name+"."+s.method:s.name
+  node.dataset.name=s.view_id||(s.method?s.name+"."+s.method:s.name)
   if(s.variant)node.dataset.variant=s.variant
   node.dataset.kind=s.kind
   updates[index]=update

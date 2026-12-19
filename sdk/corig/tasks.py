@@ -22,7 +22,8 @@ class Job:
         self.lock=Lock()
         self.count=self.missed=self.period=0
         self.error=""
-        self.closed=self.superseded=False
+        self.closed=self.pending=self.timed_out=False
+        self.key=None
 
     @action
     def start(self):
@@ -52,13 +53,23 @@ class Job:
             if self.generation!=generation or self.cancel.is_set() or self.finished:return
             self.cancel.set()
             self.error="Job timed out"
+            self.timed_out=True
+            self.pending=True
             self.app.post(self._failure,generation,TimeoutError(self.error))
 
+    def _release(self):
+        """Keep keyed jobs reserved until their result reaches the app thread."""
+        self.pending=False
+        if self.app._keyed.get(self.key) is self and not (self.timed_out and self.worker.is_alive()):
+            del self.app._keyed[self.key]
+
     def _failure(self,generation,error):
-        if generation==self.generation and not self.closed and not self.superseded:
+        self._release()
+        if generation==self.generation and not self.closed:
             (self.failed or self.app.error)(error if self.failed else str(error))
 
     def _deliver(self,generation,result):
+        self._release()
         if generation==self.generation and not self.cancel.is_set():self.done(result)
 
     def _work(self):
@@ -82,10 +93,12 @@ class Job:
             except Exception as exc:
                 if self.cancel.is_set():break
                 self.error=str(exc)
+                self.pending=True
                 self.app.post(self._failure,self.generation,exc)
                 break
             if not self.repeat:
                 if self.done and not self.cancel.is_set():
+                    self.pending=True
                     self.app.post(self._deliver,self.generation,result)
                 break
             due+=self.delay
@@ -211,3 +224,64 @@ def process_tree(job,args,cwd):
             win.CloseHandle(child)
     finally:
         win.CloseHandle(group)
+
+
+class Transaction:
+    """Dispatch on the application thread. Only a matching readback completes a request."""
+    def __init__(self,app,send,*,target,timeout,on_done,on_error,on_ack=None):
+        import threading
+        self.thread=threading.get_ident()
+        self.app,self.send,self.target=app,send,target
+        self.timeout,self.done,self.error,self.ack=timeout,on_done,on_error,on_ack
+        if not isfinite(timeout) or timeout<=0:raise ValueError("Invalid timeout")
+        self.pending=None
+        self.acknowledged=False
+        app.on_close(self.close)
+
+    def request(self,payload):
+        import threading,secrets
+        if threading.get_ident()!=self.thread:raise RuntimeError("Dispatch on the application thread")
+        if self.pending:raise ValueError("Readback pending")
+        token=secrets.token_hex(12)
+        self.pending=(token,self.target(),monotonic()+self.timeout)
+        self.acknowledged=False
+        self.timer=Timer(self.timeout,self.reject,(token,"Readback timeout"))
+        self.timer.daemon=True
+        self.timer.start()
+        try:self.send(token,payload)
+        except Exception:
+            self.close()
+            raise
+        return token
+
+    def acknowledge(self,token):
+        self.app.post(self._receive,token,"ack",None)
+
+    def resolve(self,token,reply):
+        self.app.post(self._receive,token,"readback",reply)
+
+    def reject(self,token,reason):
+        self.app.post(self._receive,token,"error",str(reason))
+
+    def _receive(self,token,kind,value):
+        if not self.pending or token!=self.pending[0]:return
+        _,target,deadline=self.pending
+        if target!=self.target():kind,value="error","Target changed"
+        elif monotonic()>=deadline:kind,value="error","Readback timeout"
+        if kind=="ack":
+            if not self.acknowledged and self.ack:self.ack(token)
+            self.acknowledged=True
+            return
+        self.close()
+        (self.done if kind=="readback" else self.error)(token,value)
+
+    def cancel(self,reason="Cancelled"):
+        if self.pending:
+            token=self.pending[0]
+            self.close()
+            self.error(token,reason)
+
+    def close(self):
+        if self.pending:
+            self.timer.cancel()
+            self.pending=None

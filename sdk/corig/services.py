@@ -27,6 +27,8 @@ class Service:
     def __init__(self,app,name,obj,actions):
         from inspect import getmembers,isfunction
         self.obj=obj
+        self.closed=False
+        self.fields=None
         self.read=getattr(obj,"snapshot",None) or getattr(obj,"state",None)
         self.state=app.snapshot(self.snapshot)
         methods={k:getattr(obj,k) for k,v in getmembers(type(obj),isfunction)
@@ -44,14 +46,28 @@ class Service:
         data=normalize(self.read() if self.read else {},issues)
         if not isinstance(data,dict):
             raise TypeError("Service snapshot must be a mapping")
+        if self.fields:
+            mapped={}
+            for name,path in self.fields.items():
+                current=data
+                for key in path.split("."):
+                    if not isinstance(current,dict) or key not in current:
+                        issues["$."+path]="missing"
+                        current=None
+                        break
+                    current=current[key]
+                mapped[name]=current
+            data=mapped
         return dict(data,_invalid=issues) if issues else data
 
     def close(self):
+        if self.closed:return
+        self.closed=True
         try:
             if self.stop:self.stop()
         finally:
             fn=getattr(self.obj,"close",None)
-            if fn:fn()
+            if fn and fn!=self.stop:fn()
 
 
 def claim(name):
@@ -63,10 +79,18 @@ def claim(name):
     path=Path(gettempdir())/("corig-"+sha256(name.casefold().encode()).hexdigest()+".lock")
     handle=path.open("a+b")
     try:
+        handle.seek(0)
         msvcrt.locking(handle.fileno(),msvcrt.LK_NBLCK,1)
+        import os
+        handle.seek(1)
+        handle.truncate()
+        handle.write(str(os.getpid()).encode())
+        handle.flush()
     except OSError:
+        handle.seek(1)
+        owner=handle.read(16).decode("ascii","replace")
         handle.close()
-        raise ValueError("busy: "+name) from None
+        raise ValueError("busy: "+name+" owner pid="+(owner or "unknown")) from None
     return handle.close
 
 

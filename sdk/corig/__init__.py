@@ -62,7 +62,7 @@ class App:
         self.view: View | None = None
         self.page = Path(__file__).resolve().parents[2] / "web/index.html"
 
-    def service(self,name,obj=None,*,live=None,demo=None,replay=None,preview=None,actions=None,poll=None,start=None,stop=None):
+    def service(self,name,obj=None,*,live=None,demo=None,replay=None,preview=None,actions=None,poll=None,start=None,stop=None,ready=None,fields=None):
         """Bind an instance or select exactly one factory. Never fall back to live."""
         from corig.services import Service
         if not name.isascii() or not name.isidentifier() or name in self._services or name in self.devices:
@@ -72,11 +72,14 @@ class App:
             if factory is None:
                 raise ValueError("Missing service factory for "+self.mode)
             obj=factory()
+        if any(obj is s.obj for s in self._services.values()) or any(obj is d for d in self.devices.values()):
+            raise ValueError("Already bound to this application")
         service=Service(self,name,obj,actions)
+        service.fields=fields
         service.start,service.stop=start,stop
         self._services[name]=service
         if poll is not None and self.mode=="live":
-            service.worker=self.every(poll,obj.tick)
+            service.worker=self.every(poll,lambda:obj.tick() if ready is None or ready() else None)
         return service
 
     def advance(self,ms:int):
@@ -118,6 +121,11 @@ class App:
         self.actions[fn.__name__] = fn
         return fn
 
+    def transaction(self,send,*,target,timeout,on_done,on_error,on_ack=None):
+        """Send (token, payload) locally. ACK and device readback may arrive on any thread."""
+        from corig.tasks import Transaction
+        return Transaction(self,send,target=target,timeout=timeout,on_done=on_done,on_error=on_error,on_ack=on_ack)
+
     def series(self,channels,capacity=200000,time="device"):
         """Create bounded history without requiring any visible chart."""
         from corig.series import Series
@@ -141,7 +149,7 @@ class App:
         """Bind a named resource once, including for applications without a view."""
         if name in self._services or not name.isascii() or not name.isidentifier() or name in self.devices:
             raise ValueError("Resource names must be unique ASCII identifiers")
-        if any(device is other for other in self.devices.values()):
+        if any(device is other for other in self.devices.values()) or any(device is s.obj for s in self._services.values()):
             raise ValueError("Use the existing resource name for a shared instance")
         self.devices[name] = device
         for method, fn in getmembers(type(device), isfunction):
@@ -162,7 +170,7 @@ class App:
         """Mount one dashboard, registering the same objects for both clients."""
         from corig import ui
         if isinstance(heading, (ui.Control, ui.Layout, ui.View, ui.action)):
-            heading = ui.Form(heading, *items, bindings=self.devices,styles=self.styles)
+            heading = ui.Form(heading, *items, bindings={**self.devices,**self._services},styles=self.styles)
         elif items:
             raise ValueError("Pass controls, groups or one dashboard view")
         if isinstance(heading, str):
@@ -174,7 +182,7 @@ class App:
         self.heading = self.title
         self.page = heading.page.resolve(strict=True)
         for name, resource in heading.devices.items():
-            if self.devices.get(name) is not resource:
+            if self.devices.get(name) is not resource and self._services.get(name) is not resource:
                 self.add(name, resource)
 
     def notify(self, message, *, level="info"):
@@ -234,10 +242,9 @@ class App:
         job=Job(self,callback,delay,False,on_done,on_error,timeout,context)
         if key is not None:
             previous=self._keyed.get(key)
-            if previous and previous.state()["running"]:raise ValueError("busy: "+key)
-            if previous:
-                previous.superseded=True
-                previous.cancel.set()
+            if previous and (previous.pending or previous.state()["running"]):
+                raise ValueError("busy: "+key)
+            job.key=key
             self._keyed[key]=job
         self._jobs.append(job)
         job.start()
@@ -272,7 +279,7 @@ class App:
                 fn(*args)
             except Exception as exc:
                 self.error(str(exc))
-        self._jobs[:]=[j for j in self._jobs if j.repeat or j.state()["running"]]
+        self._jobs[:]=[j for j in self._jobs if j.repeat or j.pending or j.state()["running"]]
         # Retire finished keys only after queued completions have been consumed.
         if self._posted.empty():
             self._keyed={k:j for k,j in self._keyed.items() if j in self._jobs}
@@ -323,7 +330,7 @@ class App:
         with ExitStack() as cleanup:
             cleanup.callback(self._claims.close)
             for device in self.devices.values():
-                cleanup.callback(device.close)
+                if callable(getattr(device,"close",None)):cleanup.callback(device.close)
             for service in self._services.values():
                 cleanup.callback(service.close)
             cleanup.callback(self._closing.close)

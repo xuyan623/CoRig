@@ -43,3 +43,7 @@ ui.custom("views/meter.html", state=read, actions={"reset": reset}, name="meter"
 ## Beta 7
 
 Station.node 显式轮询，Series 将原始历史与显示抽样分离。接口和限制见使用指南。
+
+## 设备接入
+
+服务快照可以通过 fields 将嵌套数据映射为控件字段。字段缺失或非有限值会附带 _invalid 路径。带连接代次的异步设备接口见 [运行时配方](../../skills/corig-app/references/runtime.md)。资源视图声明独立 name，勿通过读数注册第二份生命周期。
