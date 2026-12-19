@@ -278,7 +278,7 @@ $c = (Resolve-Path .\corig.exe).Path
 & $c examples serial | ConvertFrom-Json | Select-Object -ExpandProperty entry
 ```
 
-命令输出 JSON，失败时返回非零退出码和标准错误。PowerShell 中请用管道等待 GUI 程序。search 无参数时列出全部资源。inspect 加资源名读取类、构造参数和操作。examples 返回入口路径 entry 及可复用的 Python 源码 code。使用 examples terminal 读取单串口和双串口片段，运行时将 entry 直接交给 run。多文件示例保留入口所在目录。串口默认关闭。仅在明确端口和设备用途后连接。
+命令输出 JSON，失败时返回非零退出码和标准错误。PowerShell 中请用管道等待 GUI 程序。search --limit 0 列出全部资源。inspect 加资源名读取类、构造参数和操作。examples 返回入口路径 entry 及可复用的 Python 源码 code。使用 examples terminal 读取单串口和双串口片段，运行时将 entry 直接交给 run。多文件示例保留入口所在目录。串口默认关闭。仅在明确端口和设备用途后连接。
 
 ```powershell
 & $c bundle .\examples\signal_desk --editable --output ..\Monitor | Out-Host
@@ -341,7 +341,7 @@ bank = ui.Parameters(gain, apply=submit, read=read_device)
 app.show(ui.parameters(bank, name="tuning"))
 ~~~
 
-submit 接受完整字典，同步返回设备确认值或返回 None 等待显式 bank.confirm(values) 或 bank.reject(reason)。read_device 返回完整设备值。参数状态由 Python 的 bank.state() 或 CLI 的 status tuning 读取。编辑、确认、待确认和拒绝分别呈现。JSON 导入仅更新草稿，导出不会覆盖已有文件。
+submit 接受完整字典，同步返回设备确认值或返回 None 等待显式 bank.confirm(values, ticket) 或 bank.reject(reason, ticket)。read_device 返回完整设备值。参数状态由 Python 的 bank.state() 或 CLI 的 status tuning 读取。编辑、确认、待确认和拒绝分别呈现。JSON 导入仅更新草稿，导出不会覆盖已有文件。
 
 ui.scope(wave, units=["rad","N·m","°C"]) 将流式 Curves 按单位分行，独立纵轴、联动横轴和游标。group_by 支持 unit、channel、all，legend 支持 auto、right、floating、hidden。会话结束用 wave.end_session(history="hold") 保留并标记历史，默认 clear 清空显示。切换生产者后调用 wave.begin_session(name)。记录独立订阅，图形降采样和冻结不影响记录。
 
@@ -496,3 +496,15 @@ app.snapshot(read) 让多个字段共享一轮读取。app.submit(work, context=
 ui.plot 在省略目标单位时按不同单位分区，显式 unit 时要求能换算。Waveform.end_session("hold") 保留末帧，begin_session(name) 默认清空，history="append" 只允许同名并插入断点，history="segment" 将前一段放进 segments（最多四段）。显示历史独立于原始记录。
 
 隐藏 Web 窗口默认使用独立的离屏配置，避免连续截图时的 GPU 回读停顿。要核对系统合成效果，可在启动前设置 CORIG_SYSTEM_COMPOSITOR=1。已有 WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS 时保留原配置。可见窗口沿用系统合成。批量操作逐条检查权限，在结束或失败后统一刷新常规控件。整组参数也可捕获 ticket，在 confirm(values, ticket) 或 reject(reason, ticket) 时核对，切换设备前调用 invalidate()。
+
+## Beta 7 服务、界面与验证
+
+先用 corig runtime describe 核对 App、Job、ParameterGrid、Series。corig search --capability export 按描述和接口筛选，默认最多 12 项，--limit 0 查看全部。corig project inspect . --capabilities 静态读取工程声明。corig skill path corig-tool 定位独立技能。固定版本使用 corig runtime pin 入口 --version 版本或 [corig].runtime。
+
+app.service("motor", obj, actions={"reset": obj.reset}) 返回绑定。状态读取 snapshot() 或 state()，用绑定的 state.speed 作为值回调。可显式传入 start、stop 和以秒计的 poll 周期调用 tick，退出调用 close。app.on_close 注册额外回收。Station 启动后使用 node = station.node("axis")，在独立周期调用 node.tick，向服务传入 actions=node.actions。app.claim("tcp:地址:端口") 仅协调同一临时目录下主动声明的实例。submit(key=...) 拒绝忙碌键，超时只通知调用者，线程应检查 job.cancel，外部写入没有自动撤销。app.process 在 Windows 作业对象中管理自己的进程树。
+
+app.parameters 创建独立模型，ui.parameter_table(model=model) 绑定。切换设备先 bind(context)，使用 changes() 获取编辑值，同步回读函数可用 model.background(app,timeout=3) 移入工作线程。自行异步时按 ticket 调用 acknowledge、resolve 或 cancel。确认接收不会改变实际值。Parameters 的异步 confirm、reject 必须携带提交时保存的 ticket，首次提交前可直接 confirm 初始值。read parameters.rows --limit 20 可分页。app.series({"Ia":"A","U":"V"}) 支持 append(t,Ia=1.2)、显式缺口 None、segment、select、stats、spectrum、export 和 view。FFT 要求以秒计的等间隔二次幂样本。每个通道单独限制容量，命名快照占用额外内存。显示抽样，CSV 保留选区原始分辨率，export_svg 保存带参照的可见区间，PNG 可用 capture --mode region。
+
+ui.template('<section><corig-slot name="speed"/></section>',speed=control) 支持 div、section、header、footer、main、aside 和局部 style。脚本放 ui.custom(html=...) 或文件面板。相对图片、普通外链样式与直接 script src 由面板所在目录提供。corig-value 的 source 映射状态，corig-button 的 action 调用声明方法，corig-plot 接入 Series.state。用 data-corig-id 或 corig.registerControl(element,id) 暴露可测试元素，ui click 面板名.元素名 走实际 DOM。一次交互应只提交一项同步动作。未登记面板在 review 的 unverified 中列出。
+
+run 入口 --demo --hidden 选择 demo 工厂，demo advance --app ID --ms 100 调用各服务的 advance。preview 和 replay 使用各自工厂，禁止自动回退到 live。预览不启动设备任务。preview reload --app ID 或 preview 入口 --watch 会启动新预览进程，实例 ID 和内存状态重置。只运行可信代码，演示及预览均非系统沙箱。verify 入口 --scenario a,b --output 新目录 生成分场景报告与 manifest.json。observe --summary 省略控件明细。capture --size 1280x720 --output-dir 图片目录 --app ID 使用隐藏窗口，自动编号。指定 --output 时只有显式 --overwrite 才替换旧图。

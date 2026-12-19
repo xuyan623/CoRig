@@ -13,3 +13,11 @@
 - [校准](patterns/calibration.md)
 - [已有工程](existing-projects.md)
 - [数据与联动](data-signals.md)
+
+## Beta 7
+
+资源 search 默认 12 项，--limit 0 才返回全部。用 describe plot waveform scope --brief --events --limitations --examples 区分视图与数据源。project inspect . --capabilities 仅读声明，未知行为需在副本验证。runtime describe 和 skill status corig-tool 查当前工具包。运行时固定用 runtime pin，不能写到 new --set。
+
+工程自己选粒度。结构用 ui.template，交互控件插入 corig-slot。脚本用 ui.custom，暴露 data-corig-id 后用 面板名.控件名 验证。先查 tree 和 explain，再在受信演示或授权实例操作。verify --scenario a,b 分别启动，留意 unverified。截图 --output-dir 自动编号，只有明确替换才用 --overwrite。
+
+已有对象用 app.service 注册。只有明确提供 start 才启动，动作显式注册。演示使用 demo 工厂和 advance(ms)，禁止回退真实设备。快照只读，周期工作应有单独时钟。参数 bind(context) 后保留发出时的 ticket，acknowledge 不更改实测，resolve 用真实回读，cancel 拒绝迟到结果。任务超时并不撤销设备副作用。长历史使用 app.series，实时显示与导出分别验证。

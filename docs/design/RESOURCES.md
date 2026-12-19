@@ -39,3 +39,7 @@ Curves 无数据源时绑定原包，Station 负责接线、采样、视口查�
 ui.repeat(items, key=str, render=render_row, name="rows") 按稳定且唯一的非空键缓存行，顺序变化时保留编辑状态，删除行时释放。render 在新键出现时调用，实时数据应从当前模型读取。适合普通表单，持续按压和流式视图放在行外。
 
 ui.custom("views/meter.html", state=read, actions={"reset": reset}, name="meter") 加载自包含的本地 HTML。面板在隔离的 iframe 内监听 corig 事件，读取 event.detail.state，通过 corig.call("reset", {}) 调用已声明动作。参数为 JSON 对象。工程使用 corig.toml 时按默认材料规则包含 views 目录，独立交付前复查资源。只加载可信工程。
+
+## Beta 7
+
+Station.node 显式轮询，Series 将原始历史与显示抽样分离。接口和限制见使用指南。
