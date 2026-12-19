@@ -18,6 +18,12 @@ def rejected(check, reason):
 
 
 workspace.check_public_sources()
+# Both landing pages must link back to each other and use the shipped demo.
+for source, other in (("README.md", "README.en.md"), ("README.en.md", "README.md")):
+    page = (workspace.ROOT/source).read_text("utf8")
+    assert f"]({other})" in page and "](docs/images/signal-dark.png)" in page
+    assert "](examples/signal_desk/main.py)" in page
+    compile(page.split("```python", 1)[1].split("```", 1)[0], source, "exec")
 assert docs.private("AGENTS.md") and docs.private("docs/local/plan.md")
 assert docs.private("docs/development/current.md")
 assert not docs.private("skills/corig-app/SKILL.md")

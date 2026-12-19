@@ -1,16 +1,24 @@
 # CoRig
 
-**用 Python 和 AI 快速搭建 Windows 上位机。** 组合串口、解码器、波形和记录器，就能从一段离线数据开始调试。界面和命令行共用同一个 `corig.exe`，应用可打包给没有 Python、CoRig 或 AI 的同事使用。
+**用 Python 和 AI 快速搭建 Windows 上位机**
+
+Build Windows HMI and data acquisition tools with Python and AI. · [English](README.en.md)
+
+[离线体验](#先看一次离线回放) · [电机调参与多轴监视](#从调参到多轴监视) · [让 AI 创建](#让-ai-创建上位机) · [Python 示例](#用-python-写一个控制面板) · [测评报告](docs/EVALUATION.md) · [使用手册](docs/USAGE.md) · [开发扩展](#开发自己的资源)
+
+把串口收发、实时绘图、参数调试和数据记录组合成桌面应用。可直接写 Python，也可以让 AI 通过同一个 `corig.exe` 建工程、看界面、验证操作。打包后，同事无需安装 Python、CoRig 或 AI。
 
 <!-- downloads -->
 **[CoRig 1.0.0 Beta 8](https://github.com/xuyan623/CoRig/releases/tag/v1.0.0-beta.8)** · [Windows x64 安装包](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.8/CoRig-1.0.0-beta.8-win-x64-Setup.exe) · [便携 ZIP](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.8/CoRig-1.0.0-beta.8-win-x64.zip) · [扩展资源](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.8/CoRig-resources-1.0.0-beta.8.zip) · [SHA-256](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.8/SHA256SUMS.txt)
 <!-- /downloads -->
 
+> 我想看单片机发来的六路波形。暂停查看时继续记录，选一段数据导出 CSV。先用离线样本试一下。
+
 ![SignalDesk 用内置 CSV 回放六通道波形，右侧显示各通道当前值](docs/images/signal-dark.png)
 
 **SignalDesk · 六通道记录器**　图中暂停在第 1,024 帧。选通道、拖动时间轴、缩放波形，或导出选定的数据段。上方的串口处于断开状态。
 
-[快速体验](#先看一次离线回放) · [让 AI 创建](#让-ai-创建上位机) · [Python 示例](#用-python-写一个控制面板) · [测评报告](docs/EVALUATION.md) · [完整手册](docs/USAGE.md) · [开发扩展](#开发自己的资源)
+上图来自随包提供的 [SignalDesk 源码](examples/signal_desk/main.py)，可直接运行和修改。
 
 ## 先看一次离线回放
 
