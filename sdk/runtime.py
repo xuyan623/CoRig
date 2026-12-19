@@ -148,6 +148,7 @@ def serve(app: App, cleanup: ExitStack) -> None:
         app._epoch+=1
         data = {name: {**device.state(), "action_error": errors.get(name, "")}
                 for name, device in app.devices.items()}
+        data.update({name:s.state() for name,s in app._services.items()})
         return data
 
     windows = getattr(app.view, "windows", {})
@@ -347,6 +348,13 @@ def serve(app: App, cleanup: ExitStack) -> None:
         op = cmd["op"]
         full = cmd.get("full", False)
         nonlocal revision
+        if op=="preview_info":
+            if not preview or os.getenv("CORIG_REPLAY") or exercise_name:
+                raise ValueError("Reload requires an ordinary preview")
+            return dict(entry=os.path.abspath(sys.argv[0]),scenario=scenario,hidden=os.getenv("CORIG_HIDDEN")=="1")
+        if op=="advance":
+            app.advance(int(cmd["ms"]))
+            return dict(elapsed_ms=app.elapsed_ms)
         if op=="observe":
             if not os.getenv("CORIG_HIDDEN")=="1" and cmd.get("size"):
                 raise ValueError("Cannot resize a visible window")
@@ -446,7 +454,12 @@ def serve(app: App, cleanup: ExitStack) -> None:
                 if parts and parts[0] not in state:
                     state = state["state"]
             else:
-                state = station.state(name) if station else app.devices[name].state()
+                state = station.state(name) if station else (app._services.get(name) or app.devices[name]).state()
+            if station or name in embedded:
+                from corig.services import normalize
+                invalid={}
+                state=normalize(state,invalid)
+                if invalid:state["_invalid"]=invalid
             if station and parts and parts[0] not in state:
                 state = state["state"]
             for part in parts:
@@ -491,7 +504,10 @@ def serve(app: App, cleanup: ExitStack) -> None:
             info["value"] = str(app.value())
         if full or op == "inspect":
             if station:
-                info["resources"] = {k:station.state(k, full) for k in station.devices}
+                from corig.services import normalize
+                invalid={}
+                info["resources"]=normalize({k:station.state(k,full) for k in station.devices},invalid)
+                if invalid:info["invalid"]=invalid
                 info["actions"] = [f"{k}.{a}" for k,d in station.devices.items()
                                    for a in d.schema.get("actions",{})]
                 if op == "inspect":
@@ -501,7 +517,7 @@ def serve(app: App, cleanup: ExitStack) -> None:
                     info["layouts"] = {k:v["layoutSpec"] for k,v in station.windows.items()}
                     info["actions"].extend(["runtime.tab","runtime.log"])
             else:
-                info.update(resources=snapshot(), actions=list(app.actions))
+                info.update(resources=snapshot(), actions=list(app.actions),mode=app.mode,elapsed_ms=app.elapsed_ms)
                 if op == "inspect":
                     info["interfaces"] = app.describe()
                     info["windows"] = ["dashboard", *windows] if view else []

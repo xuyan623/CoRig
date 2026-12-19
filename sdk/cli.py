@@ -101,6 +101,11 @@ def main(exe: str, args: list[str]) -> object:
     run = cmds.add_parser("run")
     run.add_argument("script", type=Path)
     run.add_argument("--hidden", action="store_true")
+    run.add_argument("--demo",action="store_true")
+    demo=cmds.add_parser("demo")
+    demo.add_argument("operation",choices=["advance"])
+    demo.add_argument("--app",required=True)
+    demo.add_argument("--ms",type=int,required=True)
     run.add_argument("--full", action="store_true")
     from authoring import commands
     commands(cmds,packaged)
@@ -299,11 +304,14 @@ def main(exe: str, args: list[str]) -> object:
         return catalog.bundle(options.entry, options.output, editable=options.editable)
     SESSIONS.mkdir(parents=True, exist_ok=True)
     if options.op == "run":
+        if options.demo:os.environ["CORIG_DEMO"]="1"
         result = start(exe, options.script, options.hidden, options.full)
         if not packaged and not options.hidden:
             from desktop import remember
             remember(options.script)
         return result
+    if options.op=="demo":
+        return request(options.app,op="advance",ms=options.ms)
     if options.op == "list" or not options.app:
         active = []
         for path in SESSIONS.iterdir():

@@ -29,7 +29,7 @@ runtime.project_theme = appearance.get("theme", "")
 runtime.project_title = config.get("app",{}).get("title","")
 # Preview is for trusted projects. Refuse accidental direct Python networking before import.
 # Native extensions and arbitrary user code are not isolated by this hook.
-if os.getenv("CORIG_PREVIEW")=="1":
+if os.getenv("CORIG_PREVIEW")=="1" or os.getenv("CORIG_DEMO")=="1":
     def offline(event, args):
         if event in ("socket.connect","socket.sendto","socket.bind","socket.getaddrinfo"):
             raise PermissionError("Network unavailable in CoRig preview")

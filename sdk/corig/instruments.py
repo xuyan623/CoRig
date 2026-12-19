@@ -213,8 +213,23 @@ class Station:
                 raise ValueError(reply["error"])
             return reply["result"]
 
+    def node(self,name):
+        """Expose cached state and declared actions. Schedule tick after Station.start."""
+        from types import SimpleNamespace
+        from functools import partial
+        cache={}
+        def tick():
+            from corig.services import normalize
+            issues={}
+            state=normalize(self.state(name),issues)
+            if issues:state["_invalid"]=issues
+            cache["value"]=state
+        actions={key:partial(self.call,name+"."+key) for key in self.devices[name].schema.get("actions",{})}
+        return SimpleNamespace(tick=tick,state=lambda:cache.get("value",{}),actions=actions)
+
     def start(self, hidden: bool = True):
         """Load only selected packages, validate wiring and start the native runtime."""
+        if os.getenv("CORIG_DEMO")=="1":raise RuntimeError("Station unavailable in demo")
         if self.process:
             raise RuntimeError("Station already running")
         root = Path(__file__).resolve().parents[2]

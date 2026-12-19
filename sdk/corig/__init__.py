@@ -41,6 +41,14 @@ class App:
         self.scenarios = {}
         self.exercises = {}
         self.styles={}
+        import os
+        self.mode=("replay" if os.getenv("CORIG_REPLAY") else "preview" if os.getenv("CORIG_PREVIEW")=="1"
+                   else "demo" if os.getenv("CORIG_DEMO")=="1" else "live")
+        self._services={}
+        self._claims=ExitStack()
+        self._closing=ExitStack()
+        self._keyed={}
+        self.elapsed_ms=0
         self._epoch=0
         from queue import SimpleQueue
         self._posted=SimpleQueue()
@@ -54,12 +62,66 @@ class App:
         self.view: View | None = None
         self.page = Path(__file__).resolve().parents[2] / "web/index.html"
 
-    def action(self, fn: Callable[[], None]) -> Callable[[], None]:
+    def service(self,name,obj=None,*,live=None,demo=None,replay=None,preview=None,actions=None,poll=None,start=None,stop=None):
+        """Bind an instance or select exactly one factory. Never fall back to live."""
+        from corig.services import Service
+        if not name.isascii() or not name.isidentifier() or name in self._services or name in self.devices:
+            raise ValueError("Duplicate or invalid service")
+        if obj is None:
+            factory=dict(live=live,demo=demo,replay=replay,preview=preview)[self.mode]
+            if factory is None:
+                raise ValueError("Missing service factory for "+self.mode)
+            obj=factory()
+        service=Service(self,name,obj,actions)
+        service.start,service.stop=start,stop
+        self._services[name]=service
+        if poll is not None and self.mode=="live":
+            service.worker=self.every(poll,obj.tick)
+        return service
+
+    def advance(self,ms:int):
+        """Advance explicitly simulated time. Rendering never advances the clock."""
+        if self.mode!="demo" or ms<0:
+            raise ValueError("Expected nonnegative demo time")
+        for service in self._services.values():
+            fn=getattr(service.obj,"advance",None)
+            if fn:fn(ms)
+        self.elapsed_ms+=ms
+        self._epoch+=1
+
+    def on_close(self,fn):
+        """Run a cleanup once, after workers stop and before services close."""
+        return self._closing.callback(fn)
+
+    def claim(self,name):
+        from corig.services import claim
+        if self.mode!="live":raise ValueError("Claims require live mode")
+        self._claims.callback(claim(name))
+
+    def parameters(self,*fields,read=None,write=None,source=None):
+        """Construct a keyed parameter model independently of its view."""
+        from corig.ui import ParameterGrid
+        return ParameterGrid(fields,read,write,source)
+
+    def action(self, fn,execute=None,*,enabled=True,confirm="",target=None,timeout=None):
+        if isinstance(fn,str):
+            from corig.services import Command
+            if not callable(execute) or fn in self.actions or not fn.isascii():
+                raise ValueError("Expected a unique action and callable")
+            command=Command(self,execute,enabled,confirm,target,timeout) if (
+                enabled is not True or confirm or timeout) else execute
+            self.actions[fn]=command
+            return command
         """Expose a named, zero-argument dashboard action."""
         if not fn.__name__.isascii() or fn.__name__ in self.actions:
             raise ValueError("Action names must be unique ASCII identifiers")
         self.actions[fn.__name__] = fn
         return fn
+
+    def series(self,channels,capacity=200000,time="device"):
+        """Create bounded history without requiring any visible chart."""
+        from corig.series import Series
+        return Series(channels,capacity,time)
 
     def signal(self,label,*,name="",**options):
         """Create a scalar channel with a stable CLI name."""
@@ -77,7 +139,7 @@ class App:
 
     def add(self, name: str, device: object) -> None:
         """Bind a named resource once, including for applications without a view."""
-        if not name.isascii() or not name.isidentifier() or name in self.devices:
+        if name in self._services or not name.isascii() or not name.isidentifier() or name in self.devices:
             raise ValueError("Resource names must be unique ASCII identifiers")
         if any(device is other for other in self.devices.values()):
             raise ValueError("Use the existing resource name for a shared instance")
@@ -166,19 +228,30 @@ class App:
         self._jobs.append(job)
         return job
 
-    def submit(self,callback,*,on_done=None,on_error=None,delay=0,timeout=None,context=False):
+    def submit(self,callback,*,on_done=None,on_error=None,delay=0,timeout=None,context=False,key=None):
         """Run one bounded worker callback, optionally delayed, then post its result."""
         from corig.tasks import Job
         job=Job(self,callback,delay,False,on_done,on_error,timeout,context)
+        if key is not None:
+            previous=self._keyed.get(key)
+            if previous and previous.state()["running"]:raise ValueError("busy: "+key)
+            if previous:
+                previous.superseded=True
+                previous.cancel.set()
+            self._keyed[key]=job
         self._jobs.append(job)
         job.start()
         return job
 
     def process(self,args,*,timeout=None,on_done=None,on_error=None,cwd=None):
-        """Run a trusted executable without a shell. Cancel only the direct child."""
+        """Run a trusted executable in an owned Windows job, without a shell."""
         import subprocess
         if not isinstance(args,(list,tuple)) or not args:raise ValueError("Supply an argument list")
         def run(job):
+            import os
+            if os.name=="nt":
+                from corig.tasks import process_tree
+                return process_tree(job,args,cwd)
             with subprocess.Popen(args,cwd=cwd,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
                                   stderr=subprocess.DEVNULL,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0)) as child:
                 while child.poll() is None:
@@ -200,6 +273,9 @@ class App:
             except Exception as exc:
                 self.error(str(exc))
         self._jobs[:]=[j for j in self._jobs if j.repeat or j.state()["running"]]
+        # Retire finished keys only after queued completions have been consumed.
+        if self._posted.empty():
+            self._keyed={k:j for k,j in self._keyed.items() if j in self._jobs}
 
     def _shutdown_jobs(self):
         for job in self._jobs:
@@ -240,17 +316,25 @@ class App:
         for key, text in args.arguments.items():
             if spec.parameters[key].annotation in (int, int | None):
                 args.arguments[key] = int(text)
-        fn(*args.args, **args.kwargs)
+        return fn(*args.args, **args.kwargs)
 
     def run(self) -> None:
         from runtime import serve
         with ExitStack() as cleanup:
+            cleanup.callback(self._claims.close)
             for device in self.devices.values():
                 cleanup.callback(device.close)
+            for service in self._services.values():
+                cleanup.callback(service.close)
+            cleanup.callback(self._closing.close)
             # Stop active holds before closing transports, regardless of registration order.
             from corig.ui import hold_button
             for device in self.devices.values():
                 if isinstance(device,hold_button):
                     cleanup.callback(device.release)
             cleanup.callback(self._shutdown_jobs)
+            if self.mode in ("live","demo"):
+                for service in self._services.values():
+                    if service.start:service.start()
+                    if hasattr(service,"worker"):service.worker.start()
             serve(self, cleanup)

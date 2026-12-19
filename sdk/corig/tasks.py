@@ -22,7 +22,7 @@ class Job:
         self.lock=Lock()
         self.count=self.missed=self.period=0
         self.error=""
-        self.closed=False
+        self.closed=self.superseded=False
 
     @action
     def start(self):
@@ -52,7 +52,11 @@ class Job:
             if self.generation!=generation or self.cancel.is_set() or self.finished:return
             self.cancel.set()
             self.error="Job timed out"
-            self.app.post(self.failed or self.app.error,TimeoutError(self.error) if self.failed else self.error)
+            self.app.post(self._failure,generation,TimeoutError(self.error))
+
+    def _failure(self,generation,error):
+        if generation==self.generation and not self.closed and not self.superseded:
+            (self.failed or self.app.error)(error if self.failed else str(error))
 
     def _deliver(self,generation,result):
         if generation==self.generation and not self.cancel.is_set():self.done(result)
@@ -78,7 +82,7 @@ class Job:
             except Exception as exc:
                 if self.cancel.is_set():break
                 self.error=str(exc)
-                self.app.post(self.failed or self.app.error,exc if self.failed else self.error)
+                self.app.post(self._failure,self.generation,exc)
                 break
             if not self.repeat:
                 if self.done and not self.cancel.is_set():
@@ -101,7 +105,7 @@ class Job:
             if worker.is_alive():self.error='Worker still stopping'
 
     def state(self):
-        return dict(running=bool(self.worker and self.worker.is_alive()),count=self.count,
+        return dict(generation=self.generation,running=bool(self.worker and self.worker.is_alive()),count=self.count,
                     progress=self.progress,cancelled=self.cancel.is_set(),missed=self.missed,period=self.period,error=self.error)
 
     def close(self):
@@ -172,3 +176,38 @@ class Snapshot:
     def __getattr__(self,name):
         if name.startswith("_"):raise AttributeError(name)
         return self[name]
+
+
+def process_tree(job,args,cwd):
+    """Assign before first instruction. Never terminate by a reusable process ID."""
+    import _winapi as win
+    import ctypes as c
+    from ctypes.wintypes import HANDLE,DWORD
+    import subprocess as sp
+    import os
+    kernel=c.WinDLL("kernel32",use_last_error=True)
+    kernel.CreateJobObjectW.restype=HANDLE
+    kernel.AssignProcessToJobObject.argtypes=[HANDLE,HANDLE]
+    kernel.TerminateJobObject.argtypes=[HANDLE,DWORD]
+    kernel.ResumeThread.argtypes=[HANDLE]
+    group=kernel.CreateJobObjectW(None,None)
+    if not group:raise c.WinError(c.get_last_error())
+    try:
+        child,thread,_,_=win.CreateProcess(None,sp.list2cmdline(args),None,None,False,
+            sp.CREATE_NO_WINDOW|4,None,os.fspath(cwd) if cwd else None,sp.STARTUPINFO())
+        try:
+            if not kernel.AssignProcessToJobObject(group,child) or kernel.ResumeThread(thread)==-1:
+                error=c.WinError(c.get_last_error())
+                win.TerminateProcess(child,1)
+                raise error
+            while win.WaitForSingleObject(child,25)==win.WAIT_TIMEOUT:
+                if job.cancel.is_set():return
+            status=win.GetExitCodeProcess(child)
+            if status:raise sp.CalledProcessError(status,args)
+            return status
+        finally:
+            kernel.TerminateJobObject(group,1)
+            win.CloseHandle(thread)
+            win.CloseHandle(child)
+    finally:
+        win.CloseHandle(group)
