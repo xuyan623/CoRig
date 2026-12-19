@@ -14,7 +14,16 @@ from corig.signals import Group, Signal, scale
 
 def _resolve(value):
     """Evaluate presentation bindings on the application thread."""
-    return value() if callable(value) else value
+    if callable(value):return _resolve(value())
+    if isinstance(value,dict):return {k:_resolve(v) for k,v in value.items()}
+    if isinstance(value,(tuple,list)):return [_resolve(v) for v in value]
+    return value
+
+
+def _bound(value):
+    if isinstance(value,dict):return any(map(_bound,value.values()))
+    if isinstance(value,(tuple,list)):return any(map(_bound,value))
+    return callable(value)
 
 
 class Control:
@@ -55,6 +64,7 @@ class Control:
     def state(self) -> dict:
         data=dict(value=_resolve(self.value),label=_resolve(self.label),unit=_resolve(self.unit),
                   type=type(self).__name__,**self.flags())
+        if hasattr(self,"placeholder"):data["placeholder"]=_resolve(self.placeholder)
         if isinstance(self,select):
             keys,captions=self.options()
             data.update(choices=keys,captions=captions)
@@ -166,7 +176,7 @@ class switch(text):
 class select(text):
     def __init__(self, label: str, choices, *, name: str = "", value: str | None = None, **style):
         self.choices=choices if callable(choices) else tuple(map(str,choices))
-        self.captions=tuple(map(str,choices.values())) if isinstance(choices,dict) else ()
+        self.captions=tuple(choices.values()) if isinstance(choices,dict) else ()
         keys,_=self.options()
         initial=(keys[0] if keys else "") if value is None else self.parse(value)
         super().__init__(label,name=name,value=initial,**style)
@@ -402,7 +412,7 @@ class Form:
                     raise ValueError("Use window at the top level")
                 static = dict(parent=parent, kind=item.kind)
                 for key, prop in {**self.styles.get(item.kind,{}),**item.options}.items():
-                    if callable(prop):
+                    if _bound(prop):
                         self.conditions.setdefault((window_name,index),{})[key] = prop
                     else:
                         static[key] = prop
@@ -451,9 +461,9 @@ class Form:
             if isinstance(widget, Control):
                 for key in ("label","unit","placeholder"):
                     if hasattr(widget,key):
-                        spec[key]=_resolve(getattr(widget,key))
+                        spec[key]=getattr(widget,key)
             for k,v in tuple(spec.items()):
-                if callable(v):
+                if _bound(v):
                     self.conditions.setdefault((window_name,index),{})[k]=v
                     del spec[k]
             if item.kind == "instrument":
@@ -511,13 +521,13 @@ class Form:
             if item and item.kind in ("table","log","events"):
                 value = json.dumps(value, ensure_ascii=False, allow_nan=False)
             if item and isinstance(item.device, Control):
-                props={k:state[k] for k in ("label","unit","choices","captions","min","max","step","decimals") if k in state}
+                props={k:state[k] for k in ("label","unit","placeholder","choices","captions","min","max","step","decimals") if k in state}
                 spec+="&"+urlencode(props,doseq=True)
                 spec += "&"+urlencode({k:state[k] for k in ("enabled","visible","readonly","reason") if k in state})
                 if item.kind=="button" and not state.get("enabled",True):
                     value = "disabled"
             if (window_name,index) in self.conditions:
-                spec += "&"+urlencode({k:fn() for k,fn in self.conditions[window_name,index].items()})
+                spec += "&"+urlencode({k:_resolve(fn) for k,fn in self.conditions[window_name,index].items()},doseq=True)
             fields.extend([spec, str(value), state.get("action_error","")])
         return fields
 
@@ -530,8 +540,8 @@ def statusbar(*items, **style):
     return Layout("strip",items,**_style(style))
 
 
-def drawer(title,*items,**style):
-    return Layout("drawer",items,title=title,navigation=style.pop("navigation",""),**_style(style))
+def drawer(title,*items,overlay=False,**style):
+    return Layout("drawer",items,overlay=overlay,title=title,navigation=style.pop("navigation",""),**_style(style))
 
 
 def connection(device,*actions,**style):
@@ -1210,10 +1220,17 @@ def image(source,*,alt="",**style):
     return Layout("decor",(),element="image",src=f"data:{mime};base64,{data}",title=alt,**_style(style))
 
 
-def custom(source,*,state=None,actions=None,name="",**style):
+def template(source,**slots):
+    """Compile structural HTML with named corig-slot elements into live official controls."""
+    from corig.components import compose
+    return compose(source,slots)
+
+
+def custom(source=None,*,html=None,state=None,actions=None,name="",**style):
     """Mount a self-contained local HTML panel with named actions and JSON state."""
     from corig.components import Panel
-    panel=Panel(source,state,actions)
+    if (source is None)==(html is None):raise ValueError("Supply one panel path or HTML document")
+    panel=Panel(source if html is None else html,state,actions)
     return View(panel,"custom",name=name,html=panel.html,**_style(style))
 
 
