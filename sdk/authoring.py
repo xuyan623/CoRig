@@ -347,8 +347,25 @@ def review(o,app,request):
         (o.output/"report.json").write_text(json.dumps(results,ensure_ascii=False,indent=2),"utf8")
     advice=list({(a["code"],a["id"]):a for row in results for a in row["advice"]}.values())
     warnings={(w["code"],w["id"]):w for row in results for w in row["warnings"]}
-    return dict(ok=not problems,warnings=list(warnings.values())[:10],unverified=sorted({k for r in results for k in r["unverified"]}),advice=advice[:5],pages=len(results),failed=len(problems),examples=problems[:3],
+    return dict(ok=not problems,coverage="partial" if any(r["unverified"] for r in results) else "declared",
+                warnings=list(warnings.values())[:10],unverified=sorted({k for r in results for k in r["unverified"]}),advice=advice[:5],pages=len(results),failed=len(problems),examples=problems[:3],
                 output=str(o.output.resolve()) if o.output else None)
+
+
+def runtime_api():
+    """Describe public entry points using the signatures shipped with this SDK."""
+    from corig import App,ui
+    from corig.series import Series
+    return {
+        "App":(App,"app = App('Monitor')","Use one owner per device."),
+        "service":(App.service,"service = app.service('sensor', live=Sensor, demo=Demo, preview=Preview)","No fallback to live. Poll runs on a worker only in live mode."),
+        "series":(App.series,"history = app.series({'speed':'rpm'}); app.show(ui.plot(history))","Strictly increasing seconds per channel. None marks a gap."),
+        "transaction":(App.transaction,"tx = app.transaction(send, target=current, timeout=2, on_done=done, on_error=failed)","Dispatch on the app thread. ACK does not confirm readback."),
+        "parameter_grid":(ui.ParameterGrid.connect,"bridge = grid.connect(app, send, timeout=2)","Bind a new context on reconnect. Resolve with actual keyed values."),
+        "submit":(App.submit,"app.submit(read, key='sensor', on_done=display)","Timeout is cooperative. A pending callback reserves the key."),
+        "series.state":(Series.state,"history.state(800, tail=10)","Display envelope only. Use samples for analysis."),
+        "series.view":(Series.view,"history.view(name='trend', tail=10)","Use separate names for independent viewports."),
+    }
 
 
 def inventory(path):
@@ -415,8 +432,19 @@ def execute(o,exe,start,request):
     if o.op=="describe":
         from argparse import Namespace
         result=[]
+        runtime=runtime_api()
         for name in o.names:
-            if name=="waveform":
+            name=name.removeprefix("ui.").removeprefix("App.")
+            if name=="ui":
+                row=dict(name=name,signature="corig.ui",example="corig ui catalog",events=[],
+                         limitations="Use describe ui.NAME for the component signature.",
+                         components=execute(Namespace(op="ui",action="catalog"),exe,start,request))
+            elif name in runtime:
+                import inspect
+                fn,example,limit=runtime[name]
+                row=dict(name=name,signature=str(inspect.signature(fn)),example=example,
+                         limitations=limit,events=[],help=inspect.getdoc(fn) or "")
+            elif name=="waveform":
                 methods=catalog.describe(name)["classes"]["Waveform"]["methods"]
                 row=dict(name=name,signature=methods["__init__"]["signature"],methods=methods,
                          events=[k for k in methods if not k.startswith("_") and k not in ("state","view")],
@@ -437,7 +465,10 @@ def execute(o,exe,start,request):
         catalog_ui={k:v for k,v in vars(ui).items() if not k.startswith("_") and (k[0].islower() or k=="Style")
                     and callable(v) and getattr(v,"__module__","") in ("corig.ui","corig.monitoring")}
         if o.op=="capabilities":
-            return dict(version=(Path(__file__).resolve().parents[1]/"VERSION").read_text().strip(),ui=sorted(catalog_ui),review=["quick","changed","full","responsive","scenario","replay","exercise"])
+            return dict(version=(Path(__file__).resolve().parents[1]/"VERSION").read_text().strip(),ui=sorted(catalog_ui),runtime=sorted(runtime_api()),
+                        modes={"preview":"read-only device actions","demo":"explicit advance(ms)",
+                               "replay":"declared replay source","live":"real services"},
+                        review=["quick","changed","full","responsive","scenario","replay","exercise"])
         if o.action=="catalog":
             return sorted(catalog_ui)
         if o.target not in catalog_ui:

@@ -5,7 +5,11 @@ description: CoRig 上位机开发总入口，按用户显式选择的规格组�
 
 # CoRig 上位机
 
-使用指定的工具包，先核对 corig --version。Beta 7 先用 `corig capabilities` 确认组件，多个组件用 corig describe 名称... 一次查询，单项可用 `corig ui describe 组件名`。旧工具包按实际 --help 操作。
+并行作业请在启动前设置独立 CORIG_SCOPE，后续保持一致。只操作本次启动成功返回的 16 位小写十六进制 app ID，空值立即停止流程。禁止从 list 猜测目标。预览只看界面，交互用显式 demo 或工程声明的 exercise。真实连接和设备动作需单独授权。
+
+按需查询 corig describe service series transaction parameter_grid --brief --examples --limitations。遇到多视图、设备回读、历史曲线或自定义面板，参见 [运行时配方](references/runtime.md)。短任务无需通读参考资料。
+
+使用指定的工具包，先核对 corig --version。Beta 8 先用 `corig capabilities` 确认组件，多个组件用 corig describe 名称... 一次查询，单项可用 `corig ui describe 组件名`。旧工具包按实际 --help 操作。
 
 1. 创建时执行 corig profile resolve。显式子技能指定的 profile 优先于个人默认，用户指定单项通过 --set 覆盖。未选择时缺省 Quick。禁止从自然语言措辞推测交付等级。维护时沿用工程配置和行为，只改要求的部分。单独授权前不执行 Git 操作。
 2. 涉及设备时先查同仓库同类实现、共享协议与固件字段，确认实际缺口后再设计扩展。维护工程先用 project inspect，按[已有工程](references/existing-projects.md)分别核对业务和视图。按需用 suggest、inspect --api 和 examples。优先复用官方组合与布局，先安排主要操作、读数和异常恢复，再收纳次要参数。成组监视优先用[数据与联动](references/data-signals.md)，按需查[组合索引](references/workflow.md)。无需自绘 HTML。参考 [界面](references/interface-design.md)、[组合](references/composition.md)、[设备](references/device-integration.md)。
@@ -22,4 +26,4 @@ description: CoRig 上位机开发总入口，按用户显式选择的规格组�
 
 显式指定本轮实例 --app ID。迭代用 observe --mode preview --output 新文件，并读树与截图。连续操作用 session 或 exec，失败先核实状态，勿重发设备动作。最终看原尺寸实图、完整交互与关键窄屏。需要精简时按用户选定的规格省略非必要交付物。
 
-先用 runtime describe 查服务和任务。按需读 references/workflow.md 的 Beta 7 部分。
+先用 runtime describe 查服务和任务。按需读 references/workflow.md 的 Beta 8 部分。

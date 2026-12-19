@@ -313,6 +313,11 @@ def main(exe: str, args: list[str]) -> object:
         if options.limit < 0:
             parser.error("Expected a nonnegative limit")
         rows=catalog.search(options.query, options.category)
+        if options.query and not options.category and not options.capability:
+            from authoring import runtime_api
+            for key,(_,_,limit) in runtime_api().items():
+                if key.casefold()==options.query.casefold() and not any(row["id"]==key for row in rows):
+                    rows.insert(0,dict(id=key,categories=["runtime"],description=limit,command="corig describe "+key))
         if options.capability:
             rows=[row for row in rows if options.capability.casefold() in
                   json.dumps(catalog.describe(row["id"]),ensure_ascii=False).casefold()]
@@ -322,6 +327,11 @@ def main(exe: str, args: list[str]) -> object:
     if options.op == "inspect" and not packaged and options.resource:
         if options.app:
             parser.error("Choose either a resource id or --app")
+        from authoring import runtime_api
+        if options.resource in runtime_api() and not (options.views or options.view):
+            from authoring import execute
+            return execute(argparse.Namespace(op="describe",names=[options.resource],brief=False,
+                           events=False,examples=False,limitations=False),exe,start,request)[0]
         info = catalog.describe(options.resource)
         if options.api:
             if options.resource=="curves":

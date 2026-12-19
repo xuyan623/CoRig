@@ -1,6 +1,6 @@
 # 按任务选入口
 
-已有工程先查 main.py、corig.toml、资源和记录，不覆盖原件。新工程用 `& $c new Tool --layout workbench`，只需要一两个控件时单文件即可。先拿到能运行的最小界面，再接协议和操作。
+已有工程先查 main.py、corig.toml、资源和记录，不覆盖原件。新工程先按用户选择解析规格，默认使用 `& $c new MyApp`，明确选择 Tool 和工作台时用 `& $c new MyApp --profile tool --layout workbench`，只需要一两个控件时单文件即可。先拿到能运行的最小界面，再接协议和操作。
 
 先查 search 和 categories，确定两三个候选项后读取 inspect --api。核对模块、构造签名、输入输出、动作、视图选项和依赖。不要把业务逻辑复制进控件。公开常用的状态和动作，保证 CLI 可验证。只在缺少具体信息且会改变实现时提问。
 
@@ -14,7 +14,7 @@
 - [已有工程](existing-projects.md)
 - [数据与联动](data-signals.md)
 
-## Beta 7
+## Beta 8
 
 资源 search 默认 12 项，--limit 0 才返回全部。用 describe plot waveform scope --brief --events --limitations --examples 区分视图与数据源。project inspect . --capabilities 仅读声明，未知行为需在副本验证。runtime describe 和 skill status corig-tool 查当前工具包。运行时固定用 runtime pin，不能写到 new --set。
 

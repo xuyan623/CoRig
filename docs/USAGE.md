@@ -508,3 +508,36 @@ app.parameters 创建独立模型，ui.parameter_table(model=model) 绑定。切
 ui.template('<section><corig-slot name="speed"/></section>',speed=control) 支持 div、section、header、footer、main、aside 和局部 style。脚本放 ui.custom(html=...) 或文件面板。相对图片、普通外链样式与直接 script src 由面板所在目录提供。corig-value 的 source 映射状态，corig-button 的 action 调用声明方法，corig-plot 接入 Series.state。用 data-corig-id 或 corig.registerControl(element,id) 暴露可测试元素，ui click 面板名.元素名 走实际 DOM。一次交互应只提交一项同步动作。未登记面板在 review 的 unverified 中列出。
 
 run 入口 --demo --hidden 选择 demo 工厂，demo advance --app ID --ms 100 调用各服务的 advance。preview 和 replay 使用各自工厂，禁止自动回退到 live。预览不启动设备任务。preview reload --app ID 或 preview 入口 --watch 会启动新预览进程，实例 ID 和内存状态重置。只运行可信代码，演示及预览均非系统沙箱。verify 入口 --scenario a,b --output 新目录 生成分场景报告与 manifest.json。observe --summary 省略控件明细。capture --size 1280x720 --output-dir 图片目录 --app ID 使用隐藏窗口，自动编号。指定 --output 时只有显式 --overwrite 才替换旧图。
+
+## Beta 8 多实例与数据视图
+
+并行测试推荐在各自的终端或子进程环境中设置唯一的 CORIG_SCOPE。作用域只隔离 CoRig 的实例发现和控制，不限制工程访问文件、硬件或系统进程。同一作用域才能列出或连接相应实例。独立终端关闭后变量消失，保留作用域才能接续。
+
+```powershell
+$env:CORIG_SCOPE = [guid]::NewGuid().ToString("N")
+$instance = corig run . --demo --hidden | ConvertFrom-Json
+if ($LASTEXITCODE -or $instance.app -cnotmatch '^[0-9a-f]{16}$') { throw "启动未确认" }
+try {
+    corig observe --app $instance.app --summary
+} finally {
+    corig stop --app $instance.app
+}
+```
+
+以上命令用于可信、已实现 demo 的工程。stop、call 和 batch 现在必须带 --app。空值、格式错误或重复目标直接拒绝。程序自动化只使用本次启动返回的实例 ID。读操作仍建议显式指定目标。
+
+查看 [可运行的读数与历史图示例](../skills/corig-app/references/runtime.md)。corig describe service series series.state transaction parameter_grid ui.plot --examples --limitations 一次返回签名、示例及限制。
+
+### 曲线、分析和导出
+
+`ui.plot(history, name="trend", keys=["V"], tail=10, pixels=800)` 显示最近 10 秒。不同 name 可以独立设定视口。单击通道切换可见性，右键选色，滚轮缩放，拖动框选时间，Shift 拖动平移，单击设置时间标记，双击复位。暂停仅冻结显示，不停止采集。通过 tools=False 隐藏工具栏。FFT 使用首个可见通道，取窗口末尾最多 16384 个样本中最大的 2 的幂长度，要求等间隔且没有缺口。PNG 保存当前图形，SVG 使用数据包络，CSV 读取所选时间区间仍保留的原始样本。长期留存前用 segment 或 rotate 固定数据，避免环形历史淘汰。
+
+history.samples(key,start=t0,end=t1) 返回闭区间原始值，增加 pixels 后返回保留极值与断点的包络。history.state(800, keys=["V"], tail=10) 供自定义画布使用。clear 清空实时数据，trim(before) 裁剪早期数据，rotate(name) 把当前数据转成冻结分段并开始新数据。选中、对比分段时不要删除正在使用的分段。
+
+### 设备、任务与检查
+
+服务可设 ready 回调控制 live 工作线程的轮询，fields 可以按点分路径选择快照字段。多处显示用各自的 name。提交同 key 任务时，尚未交付的回调仍占用 key，回调内部可以提交后继任务。超时采用协作取消，阻塞中的设备调用可能仍未结束。
+
+显式授权的异步设备通信用 grid.connect 或 app.transaction。收到设备 ACK 与读回实际数据是两个步骤。切换设备后先更新目标代次，再发新请求。发生超时、拒绝或旧回复时不自动重试。background 仅用于可在工作线程直接调用的接口。
+
+review 的 coverage=partial 表示仍存在未登记面板。declared 表示只检查已声明的可观察范围，不代表所有业务动作已验证。留意 warnings 中的 selection_clipped、readout_clipped、unknown_icon，结合实图评估。自定义输出可通过 data-value 暴露断言值，优先级高于 DOM value 和文本。

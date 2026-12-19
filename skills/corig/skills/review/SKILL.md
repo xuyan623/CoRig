@@ -11,6 +11,6 @@ description: 只审查工程的画面、交互和业务状态。仅在用户明�
 
 按需读取共享指南中的已有工程、数据联动或组合条目。对照确认方案逐项检查工作态截图，区分布局建议和功能缺失。
 
-Beta 7 · ui tree --include-hidden 查条件，ui explain 查原因，ui reveal 展开导航后复验。 区分 issues 与 advice，查看实际 CSS 字号、裁切和像素比例。结合可见业务状态核对语言及互动。
+Beta 8 · ui tree --include-hidden 查条件，ui explain 查原因，ui reveal 展开导航后复验。 区分 issues 与 advice，查看实际 CSS 字号、裁切和像素比例。结合可见业务状态核对语言及互动。
 
 检查 unverified 面板和数据回读，业务 dispatch 记录与真实 UI 交互分开。
