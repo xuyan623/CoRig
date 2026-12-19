@@ -125,7 +125,10 @@ def verify():
     hwnd = desktop["hwnd"]
     assert desktop["visible"] and desktop["value"] == "0"
     assert set(owned) <= {item["app"] for item in cli("list")}
-    cli("stop", error="Specify --app")
+    cli("stop", error="--app")
+    failure = json.loads(events[-1]["stderr"])
+    assert failure["code"] == "UsageError" and failure["option"] == "--app"
+    assert set(owned) <= {item["app"] for item in cli("list")}
     invoke_button(hwnd)
     # UI Automation invokes asynchronously. Observe the real change without retrying the click.
     deadline = time.monotonic() + 5

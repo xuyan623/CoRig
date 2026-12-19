@@ -104,6 +104,14 @@ optional<string> invoke(const fs::path& folder,const wstring& id,const string& r
     return result;
 }
 optional<int> run(const fs::path& root,int argc,wchar_t** argv) {
+    // Scoped discovery and ambiguous targets must pass through the canonical parser.
+    if (GetEnvironmentVariableW(L"CORIG_SCOPE", nullptr, 0)) return {};
+    int targets=0;
+    for(int i=1;i<argc;i++){
+        wstring token=argv[i];
+        if(token.starts_with(L"--app="))return {};
+        if(token==L"--app" && ++targets>1)return {};
+    }
     if(argc<2||!environment(L"CORIG_PYTHON_CLI").empty())return {};
     const wstring op=argv[1];
     // Only generated names are eligible. Unknown or extended queries use the SDK.

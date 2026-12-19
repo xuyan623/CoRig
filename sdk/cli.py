@@ -80,6 +80,12 @@ def start(exe: str, script: Path, hidden: bool, full: bool) -> dict:
 
 
 def main(exe: str, args: list[str]) -> object:
+    targets=[i for i,a in enumerate(args) if a=="--app" or a.startswith("--app=")]
+    if targets:
+        i=targets[0]
+        target=args[i][6:] if args[i]!="--app" else next(iter(args[i+1:i+2]),"")
+        if len(targets)!=1 or not re.fullmatch("[0-9a-f]{16}",target):
+            raise ValueError("Specify exactly one valid --app ID")
     if args and args[0] in ("session","exec"):
         from wire import execute
         return execute(exe,args)
@@ -161,7 +167,7 @@ def main(exe: str, args: list[str]) -> object:
                 output.add_argument("--zip",action="store_true",help="Also write a verified ZIP")
     for op in ("status", "capture", "stop", "call", "inspect", "batch", "read"):
         cmd = cmds.add_parser(op)
-        cmd.add_argument("--app")
+        cmd.add_argument("--app",required=op in ("stop","call","batch"))
         if op in ("status", "call", "capture", "inspect"):
             cmd.add_argument("--full", action="store_true")
         if op == "status":
