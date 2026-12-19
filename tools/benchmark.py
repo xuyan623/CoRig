@@ -71,11 +71,28 @@ def measure(work, root, kit, cli, hidden, version):
             cli(work,"call","tape.load","path="+str(entry/"resources/csv_replay/trace.csv"),"--app",app)
             cli(work,"call","tape.seek","cursor=1024","--app",app)
             cli(work,"ui","tree","--size","1220x710","--app",app)
+            import subprocess,json
+            env=dict(os.environ,CORIG_DATA=str(work/"data"))
+            with subprocess.Popen([kit/"corig.exe","session","--app",app],env=env,stdin=subprocess.PIPE,
+                                  stdout=subprocess.PIPE,text=True,encoding="utf8") as session:
+                for i in range(21):
+                    start=perf_counter()
+                    session.stdin.write(json.dumps(dict(id=i,op="status",target="wave.last"))+"\n")
+                    session.stdin.flush()
+                    reply=json.loads(session.stdout.readline())
+                    if reply["result"]["wave.last"]!=1024:raise ValueError(reply)
+                    if i:record("会话读取",start)
+                session.stdin.close()
+                session.wait(10)
             for i in range(20):
+                start=perf_counter()
+                cli(work,"capabilities")
+                record("能力索引",start)
                 for title, args in [
                     ("读取单项",("status","wave.last")),
                     ("调用暂停",("call","wave.pause")),
                     ("批量暂停与恢复",("batch","wave.pause","wave.resume")),
+                    ("预览截图",("capture","--mode","preview","--output",work/f"preview{i}.png")),
                     ("内部截图",("capture","--output",work/f"frame{i}.png"))]:
                     start = perf_counter()
                     result = cli(work,*args,"--app",app)
