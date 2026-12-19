@@ -80,7 +80,9 @@ def parameters():
     assert bank.confirmed=={"a":3,"b":2} and bank.state()["dirty"]==["b"]
     bank.submit=lambda values:None
     bank.apply()
-    bank.confirm({"a":3,"b":5})
+    assert not bank.confirm({"a":3,"b":5})
+    assert not bank.reject("late response")
+    bank.confirm({"a":3,"b":5},bank.ticket)
     assert bank.state()["phase"]=="rejected"
 
 

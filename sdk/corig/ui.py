@@ -702,6 +702,7 @@ class Parameters:
     def confirm(self,values,ticket=None):
         """Only device evidence advances the confirmed values."""
         if ticket is not None and (ticket!=self.ticket or self.pending is None):return False
+        if ticket is None and self.ticket>0:return False
         previous=self.pending
         self.confirmed = self.validate(values)
         self.pending = None
@@ -711,8 +712,10 @@ class Parameters:
 
     def reject(self,reason,ticket=None):
         if ticket is not None and (ticket!=self.ticket or self.pending is None):return False
+        if ticket is None:return False
         self.pending = None
         self.error = str(reason)
+        return True
 
     def restore(self,values):
         if self.pending is not None:
@@ -728,11 +731,17 @@ class Parameters:
     def reset(self):
         self.restore(self.confirmed or self.initial)
 
+    def _refresh(self):
+        values=self.read()
+        self.confirmed=self.validate(values)
+        self.error=""
+
     @expose
     def refresh(self):
         if not self.read:
             raise ValueError("No read callback")
-        self.confirm(self.read())
+        if self.pending is not None:raise ValueError("Awaiting device acknowledgment")
+        self._refresh()
         self.restore(self.confirmed)
 
     @expose
@@ -749,9 +758,9 @@ class Parameters:
         try:
             reply = self.submit(self.pending.copy())
             if reply is not None:
-                self.confirm(reply)
+                self.confirm(reply,self.ticket)
         except Exception as exc:
-            self.reject(exc)
+            self.reject(exc,self.ticket)
             raise
 
     @expose
@@ -906,6 +915,9 @@ class ParameterGrid(Parameters):
             self.submit,self.read=write,read
             self.pending=self.confirmed=None
             self.error=""
+        self.context=None
+        self.selected=None
+        self.acknowledged=False
         self.actual={}
         self.failures={}
         self.edited=set()
@@ -952,6 +964,7 @@ class ParameterGrid(Parameters):
             if self.transaction and k in self.transaction[0]:
                 self.transaction=None
         self.fields,self.initial=fields,initial
+        if self.selected not in fields:self.selected=None
 
     def keys_for(self,key):
         self.sync()
@@ -982,6 +995,7 @@ class ParameterGrid(Parameters):
         if self.transaction:raise ValueError("Readback pending")
         try:
             self.ticket+=1
+            self.acknowledged=False
             self.transaction=(keys,values)
             reply=self.read(tuple(keys)) if values is None else self.submit(values.copy())
             if reply is None:return
@@ -991,6 +1005,53 @@ class ParameterGrid(Parameters):
             self.transaction=None
             self.failures.update(dict.fromkeys(keys,str(exc)))
             raise
+
+    def background(self,app,*,timeout=None):
+        """Run keyed I/O off the UI thread. Return actual readbacks from the callbacks."""
+        read,write=self.read,self.submit
+        def defer(fn,request):
+            ticket=self.ticket
+            app.submit(lambda:fn(request),timeout=timeout,
+                       on_done=lambda rows:self.resolve(ticket,rows),
+                       on_error=lambda reason:self.cancel(reason,ticket))
+        if read:self.read=lambda keys:defer(read,keys)
+        if write:self.submit=lambda values:defer(write,values)
+        return self
+
+    def changes(self):
+        """Iterate typed, edited values in current display order."""
+        self.sync()
+        return {k:f.value for k,f in self.fields.items() if k in self.edited and self.actual.get(k)!=f.value}
+
+    def bind(self,context):
+        """Change target generation before accepting a reply for this device."""
+        if self.context!=context:
+            self.invalidate()
+            self.context=context
+            self.selected=None
+
+    @expose
+    def select(self,key):
+        self.sync()
+        if key not in self.fields:raise KeyError(key)
+        self.selected=key
+
+    def acknowledge(self,ticket):
+        if not self.transaction or ticket!=self.ticket:return False
+        self.acknowledged=True
+        return True
+
+    def cancel(self,reason="Cancelled",ticket=None):
+        """Retire only this transaction. Preserve edits and last observed values."""
+        if not self.transaction or (ticket is not None and ticket!=self.ticket):return False
+        keys,_=self.transaction
+        self.transaction=None
+        self.ticket+=1
+        self.failures.update(dict.fromkeys(keys,str(reason)))
+        return True
+
+    def reject(self,reason,ticket=None):
+        return self.cancel(reason,ticket)
 
     def resolve(self,ticket,reply):
         """Complete a deferred transaction on the app thread with its original ticket."""
@@ -1055,7 +1116,7 @@ class ParameterGrid(Parameters):
 
     def state(self):
         self.sync()
-        return dict(ticket=self.ticket,pending=bool(self.transaction),
+        return dict(ticket=self.ticket,pending=bool(self.transaction),selected=self.selected,acknowledged=bool(self.transaction and self.acknowledged),
                     rows=[dict(key=k,label=_resolve(f.label),unit=_resolve(f.unit),value=f.value,current=self.actual.get(k),
                                choices=f.options() if isinstance(f,select) else None,
                                toggle=isinstance(f,switch),bounds=f.bounds() if isinstance(f,number) else None,
@@ -1064,9 +1125,10 @@ class ParameterGrid(Parameters):
                           for k,f in self.fields.items()])
 
 
-def parameter_table(*fields,read,write,source=None,name="parameters",**style):
+def parameter_table(*fields,read=None,write=None,source=None,model=None,name="parameters",**style):
     """Batch read(keys) and write(changes) return mappings of actual device values."""
-    return View(ParameterGrid(fields,read,write,source),"parameter_grid",name=name,**_style(style))
+    if model and (fields or read or write or source):raise ValueError("Model already owns its fields and callbacks")
+    return View(model or ParameterGrid(fields,read,write,source),"parameter_grid",name=name,**_style(style))
 
 
 def parameter(label,*,name,read,apply,**options):

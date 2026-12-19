@@ -334,6 +334,9 @@ def serve(app: App, cleanup: ExitStack) -> None:
                 return source.call(name+".read_history", offset=since, limit=limit)
         else:
             raw = devices[name].state()
+            if field=="rows" and isinstance(raw.get(field),list):
+                page=raw[field][since:since+limit]
+                return dict(rows=page,next=since+len(page),total=len(raw[field]))
             if field in ("rx", "tx") and field+"_hex" in raw:
                 data = bytes.fromhex(raw[field+"_hex"])
                 first = raw[field+"_bytes"]-len(data)
