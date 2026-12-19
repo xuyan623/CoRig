@@ -380,6 +380,7 @@ class Form:
 
     def __init__(self, *items, bindings=None,styles=None):
         self.styles=styles or {}
+        self.refresh_seconds=type(self).refresh_seconds
         self.devices = {}
         self.bindings = bindings or {}
         self.windows = {}
@@ -430,6 +431,9 @@ class Form:
             if not isinstance(item, View):
                 raise TypeError("Expected a control, resource view or layout")
             widget = item.device
+            if item.kind=="custom" and getattr(widget,"history",False):
+                # The wait excludes serialization and renderer acknowledgement time.
+                self.refresh_seconds=min(self.refresh_seconds,1/60)
             previous = next((k for k,v in {**self.bindings, **self.devices}.items() if v is widget), "")
             name = previous or item.name or f"control_{len(self.devices)+1}"
             if name[0].isdigit():
@@ -526,7 +530,10 @@ class Form:
                 if group:
                     value+="&"+urlencode({"selected":",".join(str(group.items.index(i)) for i in group.selected)})
             if item and item.kind in ("parameter_state","matrix","parameter_grid","custom","repeat"):
-                value = json.dumps(state,ensure_ascii=False)
+                if item.kind=="custom" and getattr(item.device,"history",False):
+                    value=item.device.encode_history(state)
+                else:
+                    value = json.dumps(state,ensure_ascii=False)
             if item and item.kind in ("log","events"):
                 value = value[-item.options["limit"]:]
             if item and item.kind in ("table","log","events"):

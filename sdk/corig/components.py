@@ -16,7 +16,17 @@ class Panel:
         if not all(isinstance(k,str) and callable(v) for k,v in self.actions.items()):
             raise ValueError("Expected named action callbacks")
 
+    def encode_history(self,state):
+        """Cache by identity only for immutable, SDK-produced plot snapshots."""
+        data=state["data"]
+        if getattr(self,"_frame",None) is not data:
+            self._packet=json.dumps(state,ensure_ascii=False,allow_nan=False,separators=(",",":"))
+            self._frame=data
+        return self._packet
+
     def state(self):
+        if getattr(self,"history",False):
+            return dict(data=self.read(),invalid={})
         from corig.services import normalize
         issues={}
         data=normalize(self.read() if callable(self.read) else self.read,issues)

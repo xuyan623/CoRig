@@ -1270,7 +1270,11 @@ function customPanel(parent,s){
     :where(corig-button,.corig button):hover{border-color:var(--accent)}
     :where(.corig td,.corig th){padding:6px;border-bottom:1px solid var(--border);text-align:start}
     :where(.corig [role=status]){border-inline-start:3px solid var(--accent);padding:6px}
-    corig-plot{display:block;height:calc(100vh - 20px);min-height:120px}
+    corig-plot{display:flex;flex-direction:column;height:calc(100vh - 20px);min-height:120px}
+    corig-plot svg{flex:1;min-height:60px;touch-action:none}
+    corig-plot output{min-height:1.4em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    corig-plot button{cursor:pointer;padding:3px 7px}
+    corig-plot button:hover{border-color:var(--accent)}
     corig-plot>div{display:flex;gap:6px;flex-wrap:wrap}
   </style><script>
     let port

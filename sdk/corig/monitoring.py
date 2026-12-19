@@ -150,6 +150,11 @@ def matrix(group,specs,selection,name,style):
 def plot(*signals,groups=None,selection=None,unit="",name="",sample_rate_hz=0,window=512,**style):
     """Use the full waveform renderer. Each physical quantity keeps its own scale."""
     from corig.resources.waveform import Waveform
+    from corig.series import Series as History
+    if len(signals)==1 and isinstance(signals[0],History):
+        if groups or selection or unit or sample_rate_hz or window!=512:
+            raise ValueError("For Series use keys, pixels and tail instead of waveform settings")
+        return signals[0].view(name=name or "history",**style)
     from corig.ui import tabs
     if groups:
         group,=signals
