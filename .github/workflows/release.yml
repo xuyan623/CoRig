@@ -41,6 +41,8 @@ jobs:
           if ($LASTEXITCODE) { throw 'Authoring test failed' }
           python -B tests/jobs.py
           if ($LASTEXITCODE) { throw 'Worker test failed' }
+          python -B tests/beta7.py dist/CoRig
+          if ($LASTEXITCODE) { throw "Service, panel and history checks failed" }
           python -B tests/beta6.py dist/CoRig
           if ($LASTEXITCODE) { throw 'Live session or screenshot test failed' }
           python -B tests/interactions.py dist/CoRig/corig.exe

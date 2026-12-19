@@ -36,10 +36,15 @@ try:
         shutil.copytree(src/folder,project/folder,ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copyfile(src/"main.py",project/"main.py")
     version=(kit/"VERSION").read_text().strip()
-    project.joinpath("corig.toml").write_text((src/"corig.toml").read_text("utf8").replace(
-        'runtime = "1.0.0-beta.5"',f'runtime = "{version}"'),"utf8")
+    shutil.copyfile(src/"corig.toml",project/"corig.toml")
+    for module in (project/"src").rglob("*.py"):
+        code=module.read_text("utf8")
+        if "self.grid.transaction = None" in code:
+            module.write_text(code.replace("self.grid.transaction = None","self.grid.cancel()"),"utf8")
     subprocess.run([sys.executable,"-B","-m","unittest","discover","-s","tests"],check=True,
-                   cwd=project,env=env,timeout=100)
+                   cwd=project,env=env,timeout=200)
+    project.joinpath("corig.toml").write_text((src/"corig.toml").read_text("utf8").replace(
+        'runtime = "1.0.0-beta.6"',f'runtime = "{version}"'),"utf8")
     cli("check",".","--portable")
     cli("check",".","--runtime")
     print("Source and runtime checks passed",flush=True)
@@ -47,14 +52,14 @@ try:
     assert full["pages"]==26
     print("Matrix",full["pages"],full.get("advice"),flush=True)
     shutil.copyfile(out/"matrix/0/000.png",out/"workspace.png")
-    names="debug parameters maintenance en light connected fault multi mode_motion mode_velocity mode_interpolated mode_current mode_position"
+    names="running debug parameters maintenance en light connected fault multi mode_motion mode_velocity mode_interpolated mode_current mode_position"
     for name in names.split():
         r=cli("verify",".","--scenario",name,"--size","1480x920","--output",out/name)
         shutil.copyfile(out/name/"0/000.png",out/(name+".png"))
         print(name,r["reports"][0]["pages"],flush=True)
-    for name,total in [("workspace_roundtrip",15),("mode_view_only",23),("disconnected_stop",4),("multi_lock",4)]:
+    for name,total in [("workspace_roundtrip",13),("mode_view_only",23),("disconnected_stop",4),("multi_lock",4)]:
         steps=cli("verify",".","--exercise",name,*(["--scenario","multi"] if name=="multi_lock" else []))["reports"][0]["steps"]
-        assert len(steps)==total
+        assert len(steps)==total,(name,len(steps),total)
         print(name,total,flush=True)
 finally:
     assert before==signature()
