@@ -63,6 +63,10 @@ python -B tests/setup.py
 
 用 python -B tests/beta6.py dist/CoRig 验证内置示例、持久命令、截图、动态参数、迟到回读和任务截止。用 python -B tests/jobs.py 和 python -B tests/signals.py 核对任务、混合单位与历史分段。运行 benchmark 时单独使用本机，不与其他矩阵并发。仅在获准且核对过离线入口后，才用 tests/desk_copy.py 指定可执行文件及外部工程路径。它只执行临时副本，并比较原工程前后哈希。
 
+## AI 组建测试
+
+[CoRig Lab](../../tests/lab/README.md) 使用独立指令和产品需求。用 `python -B tests/lab/test_lab.py` 验证工作区配置，无需启动 AI 任务。运行 `python tests/lab/run.py --jobs 2 --background` 会使用本机模型额度。执行器仅保存批次状态和任务工作区，不自动验收。
+
 ## Beta 7 回归
 
 运行 python -B tests/beta7.py dist/CoRig 验证出包后的公开入口、演示时钟、服务、参数、分段历史和面板交互。tests/desk_copy.py 只适用于已经核对过离线边界的指定副本来源，传入工具包可执行文件与源目录。实机验收单列。

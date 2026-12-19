@@ -1,0 +1,8 @@
+# 观察不完整需求下的默认选择，单独运行。
+[[task]]
+id = "wave"
+prompt = "做一个可以看串口波形的小工具。"
+
+[[task]]
+id = "temperature"
+prompt = "帮我看看温度有没有异常。"
