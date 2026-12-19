@@ -68,6 +68,7 @@ def overrides(items):
         key,sep,value=arg.partition("=")
         if not sep: raise ValueError("Expected key=value")
         if value in ("true","false") or value.startswith("["): value=json.loads(value)
+        if key=="runtime":raise ValueError("Use [corig].runtime or corig runtime pin ENTRY --version VERSION")
         result[key]=value
     return result
 
@@ -171,12 +172,19 @@ def execute(o,exe):
         if o.theme_switch: props["appearance"]=dict(theme_switch=True)
         path=folder/"corig.toml"
         body=path.read_text("utf8") if path.exists() else ""
+        if o.locale:
+            current=tomllib.loads(body).get("creation",{}).get("locales",[])
+            props["creation"]=dict(locales=list(dict.fromkeys([*current,*o.locale])))
         for group,changes in props.items():
             existing=tomllib.loads(body)
             if group not in existing: body+="\n["+group+"]\n"
             for key,value in changes.items():
                 if existing.get(group,{}).get(key)==value: continue
                 if key in existing.get(group,{}):
+                    if key=="locales":
+                        body,n=re.subn(r"(?m)(^\[creation\][^\n]*\n(?:[^\[\n][^\n]*\n|\n)*?^locales\s*=\s*)\[[^\]]*\]",
+                                      lambda m:m[1]+json.dumps(value),body)
+                        if n==1:continue
                     if key=="theme_switch":
                         body,n=re.subn(r"(?m)^theme_switch\s*=\s*false\s*$","theme_switch = true",body)
                         if n==1: continue

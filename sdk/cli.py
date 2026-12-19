@@ -68,7 +68,7 @@ def start(exe: str, script: Path, hidden: bool, full: bool) -> dict:
         while host.poll() is None and time.monotonic() < deadline:
             if (SESSIONS / app).exists():
                 return request(app, op="status", full=full)
-            time.sleep(0.04)
+            time.sleep(0.01)
         reason = log.read_text(encoding="utf8", errors="replace")[-1500:]
         raise RuntimeError(f"Application did not start ({host.poll()}). {log}\n{reason}")
     except BaseException:
@@ -85,7 +85,8 @@ def main(exe: str, args: list[str]) -> object:
         return execute(exe,args)
     app_dir = Path(__file__).resolve().parents[1] / "app"
     packaged = app_dir.is_dir() and Path(sys.executable).parent == app_dir.parent / "runtime"
-    parser = argparse.ArgumentParser(prog="corig", description=(
+    from wire import Parser
+    parser = Parser(prog="corig", description=(
         "Launch with no arguments or --hidden. Use --app to control a running instance."
         if packaged else "Find resources, run Python applications and build Windows packages."))
     parser.add_argument("--version",action="version",version="CoRig "+(app_dir.parent/"VERSION").read_text("ascii").strip())
@@ -136,6 +137,7 @@ def main(exe: str, args: list[str]) -> object:
         shortcut.add_argument("entry",type=Path)
         shortcut.add_argument("--output",type=Path,help="Alternate .lnk destination")
         search = cmds.add_parser("search", help="Find resources by id, description or tag")
+        search.add_argument("--capability")
         search.add_argument("query", nargs="?", default="")
         search.add_argument("--category", default="")
         cmds.add_parser("categories", help="Count installed resources by category")
@@ -182,7 +184,8 @@ def main(exe: str, args: list[str]) -> object:
             cmd.add_argument("arguments", nargs="*", metavar="key=value")
         if op == "capture":
             capture_options(cmd)
-            cmd.add_argument("--output", required=True, type=Path)
+            cmd.add_argument("--size")
+            cmd.add_argument("--output",type=Path)
     options = parser.parse_args(args)
     if not packaged:
         if options.op=="runtime": return versions.manage(options)
@@ -190,6 +193,9 @@ def main(exe: str, args: list[str]) -> object:
             from migration import migrate
             return migrate(options)
         if options.op in ("build","bundle","check","verify","preview","run"):
+            if options.op=="preview" and options.app:
+                from authoring import execute
+                return execute(options,exe,start,request)
             entry=catalog.project_entry(options.script if options.op=="run" else options.entry)
             if not entry.is_relative_to(storage.KIT):
                 target=versions.select(entry)
@@ -198,10 +204,20 @@ def main(exe: str, args: list[str]) -> object:
                     if result.returncode:
                         raise ValueError(result.stderr.decode("utf8","replace"))
                     return json.loads(result.stdout)
+    if options.op in ("capture","observe"):
+        from wire import write_image
+        folder=options.output_dir
+        if folder:
+            if options.output or options.overwrite:raise ValueError("Choose --output-dir or --output")
+            folder.mkdir(parents=True,exist_ok=True)
+            suffix=".jpg" if options.format=="jpeg" else ".png"
+            options.output=next(p for i in range(1,1000000) if not (p:=folder/f"capture-{i:04}{suffix}").exists())
+        if options.op=="capture" and not options.output:raise ValueError("Supply --output or --output-dir")
     if options.op=="observe":
-        data=request(options.app,**{k:v for k,v in vars(options).items() if k!="app"})
+        data=request(options.app,output=bool(options.output),**{k:v for k,v in vars(options).items() if k not in ("app","output_dir","overwrite","output")})
         if "png" in data:
-            with Path(options.output).open("xb") as stream:stream.write(data.pop("png"))
+            write_image(Path(options.output),data.pop("png"),options.overwrite)
+            data["path"]=str(Path(options.output).resolve())
         return data
     if options.op in ("new","doctor","check","ui","preview","verify","project","capabilities","diagnose","describe"):
         from authoring import execute
@@ -220,6 +236,17 @@ def main(exe: str, args: list[str]) -> object:
         from app_skill import manage,expose
         if options.operation=="expose": return expose(options.profile,options.dest)
         if options.operation=="plugin": return dict(path=str(Path(__file__).resolve().parents[1]/"skills/corig"))
+        if options.profile:
+            from app_skill import SOURCE,install_one
+            if options.operation not in ("path","status"):raise ValueError("Profiles apply to skill path/status")
+            name="corig-"+options.profile.removeprefix("corig-")
+            if name=="corig-app":return install_one(options.operation,options.dest)
+            branch=SOURCE.parent/"corig/skills"/name[6:]
+            if branch.parent!=SOURCE.parent/"corig/skills" or not (branch/"SKILL.md").is_file():
+                raise ValueError("Unknown skill: "+name)
+            if options.operation=="path":return dict(name=name,path=str(branch))
+            status=manage("status",options.dest)["branches"][name]
+            return dict(name=name,status=status,path=str((options.dest or Path.home()/".agents/skills")/name))
         return manage(options.operation,options.dest)
     if packaged and options.op == "run":
         if options.script.resolve() != app_dir / "main.py" or not (app_dir / "corig.lock").is_file():
@@ -279,7 +306,11 @@ def main(exe: str, args: list[str]) -> object:
     if options.op == "search":
         if options.limit < 0:
             parser.error("Expected a nonnegative limit")
-        return catalog.search(options.query, options.category)[:options.limit or None]
+        rows=catalog.search(options.query, options.category)
+        if options.capability:
+            rows=[row for row in rows if options.capability.casefold() in
+                  json.dumps(catalog.describe(row["id"]),ensure_ascii=False).casefold()]
+        return rows[:options.limit or None]
     if options.op == "examples":
         return catalog.examples(options.resource)
     if options.op == "inspect" and not packaged and options.resource:
@@ -346,7 +377,7 @@ def main(exe: str, args: list[str]) -> object:
                      params=arguments(getattr(options, "arguments", [])), steps=steps,
                      full=getattr(options,"full",False), target=getattr(options,"target",None),
                      since=getattr(options,"since",0), limit=getattr(options,"limit",50),
-                     view=getattr(options,"view",None),**{k:vars(options)[k] for k in ("mode","region","width","digest","after","format","timing") if k in vars(options)})
+                     view=getattr(options,"view",None),**{k:vars(options)[k] for k in ("mode","region","width","digest","after","format","timing","size") if k in vars(options)})
     if options.op == "read" and options.output:
         data = result.get("data")
         with options.output.open("xb") as file:
@@ -363,8 +394,7 @@ def main(exe: str, args: list[str]) -> object:
         if png.startswith(b"\x89PNG"):
             result["width"], result["height"] = struct.unpack(">II", png[16:24])
         elif not png.startswith(b"\xff\xd8"):raise ValueError("Invalid capture")
-        with options.output.open("xb") as file:
-            file.write(png)
+        write_image(options.output,png,options.overwrite)
         result["path"] = str(options.output.resolve())
     return result
 
@@ -384,5 +414,6 @@ if __name__ == "__main__":
         if sys.stdout is not None and result is not None:
             print(json.dumps(result, ensure_ascii=True, default=external_value))
     except Exception as error:
-        print(f"corig: {str(error) or type(error).__name__}", file=sys.stderr)
-        sys.exit(1)
+        from wire import failure,UsageError
+        print(json.dumps(failure(sys.argv[2:3],error),ensure_ascii=False),file=sys.stderr)
+        sys.exit(2 if isinstance(error,UsageError) else 1)

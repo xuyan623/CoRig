@@ -72,8 +72,14 @@ def manage(o):
         import inspect
         from corig import App
         from corig.tasks import Job,Session
-        return {cls.__name__:{name:str(inspect.signature(fn)) for name,fn in inspect.getmembers(cls,inspect.isfunction)
-                if not name.startswith("_")} for cls in (App,Job,Session)}
+        from corig.ui import ParameterGrid
+        from corig.services import Service
+        from corig.series import Series
+        facts={cls.__name__:{name:str(inspect.signature(fn)) for name,fn in inspect.getmembers(cls,inspect.isfunction)
+                if not name.startswith("_")} for cls in (App,Job,Session,Service,ParameterGrid,Series)}
+        facts["JobState"]=list(Job(None,None,1,False).state())
+        facts["modes"]=["preview","demo","replay","live"]
+        return facts
     root=storage.HOME
     if o.operation in ("usage","list"):
         if not (root/life.STATE).is_file():

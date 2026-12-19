@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import tempfile
 import tomllib
-from zipfile import ZipFile
+from zipfile import ZipFile,BadZipFile
 
 import catalog
 
@@ -16,6 +16,8 @@ LAYOUTS = ("instrument","workbench","monitor","experiment","analysis","workspace
 
 
 EXAMPLES = {
+    "template":'ui.template("dashboard.html", plot=ui.plot(speed))',
+    "scope":"ui.scope(wave)",
     "shell":'ui.shell(pages, toolbar=ui.toolbar(connect), status=ui.statusbar(count))',
     "form":'ui.form((ui.text_label("Speed"), ui.number("rpm")))',
     "notice":'ui.notice(ui.value("Offline"), reconnect)',
@@ -72,6 +74,7 @@ def commands(cmds, packaged):
     check.add_argument("--runtime",action="store_true",help="Start a trusted hidden preview and inspect it")
     project=cmds.add_parser("project",help="Inspect a project without executing it")
     project.add_argument("action",choices=["inspect"])
+    project.add_argument("--capabilities",action="store_true")
     project.add_argument("entry",type=Path)
     verify=cmds.add_parser("verify",help="Check and review one or more explicit offline scenarios")
     verify.add_argument("entry",type=Path)
@@ -84,6 +87,8 @@ def commands(cmds, packaged):
     verify.add_argument("--output",type=Path)
     verify.add_argument("--size",default="1010x623")
     preview = cmds.add_parser("preview",help="Run trusted preview code with device actions disabled")
+    preview.add_argument("--watch",action="store_true")
+    preview.add_argument("--app")
     preview.add_argument("entry",type=Path)
     preview.add_argument("--hidden",action="store_true")
     preview.add_argument("--scenario")
@@ -227,6 +232,7 @@ def check(path,portable):
             if not fn.startswith("ui.") or any(k.arg is None for k in node.keywords) or any(isinstance(a,ast.Starred) for a in node.args):
                 continue
             try:
+                if fn.count(".")>1:continue
                 call=getattr(ui,fn[3:])
                 signature(call).bind(*node.args,**{k.arg:k.value for k in node.keywords})
             except (AttributeError,TypeError,ValueError) as exc:
@@ -295,6 +301,8 @@ def review(o,app,request):
             report=request(app,op="observe",output=bool(o.output),size=size if not route else None)
             record=dict(revision=report['revision'],size=report["size"],theme=theme,language=language,locale=report.get("locale"),
                         pixel_ratio=report.get("pixel_ratio"),tabs=list(route),issues=report["issues"],advice=report.get("advice",[]))
+            record["warnings"]=report.get("warnings",[])
+            record["unverified"]=report.get("unverified",[])
             if o.output:
                 path=o.output/f"{len(results):03d}.png"
                 pic=report
@@ -338,7 +346,8 @@ def review(o,app,request):
             + "".join(crops+tiles),"utf8")
         (o.output/"report.json").write_text(json.dumps(results,ensure_ascii=False,indent=2),"utf8")
     advice=list({(a["code"],a["id"]):a for row in results for a in row["advice"]}.values())
-    return dict(ok=not problems,advice=advice[:5],pages=len(results),failed=len(problems),examples=problems[:3],
+    warnings={(w["code"],w["id"]):w for row in results for w in row["warnings"]}
+    return dict(ok=not problems,warnings=list(warnings.values())[:10],unverified=sorted({k for r in results for k in r["unverified"]}),advice=advice[:5],pages=len(results),failed=len(problems),examples=problems[:3],
                 output=str(o.output.resolve()) if o.output else None)
 
 
@@ -364,20 +373,56 @@ def inventory(path):
                 review=["Compare native actions, dialogs, exports and interlocks"] if panels else [])
 
 
+def project_facts(path):
+    """Inventory project declarations without importing modules or loading drivers."""
+    entry=catalog.project_entry(path)
+    packages=[]
+    unverified=[]
+    for name,file in catalog.project_files(entry,entry.parent/"_review").items():
+        if file.suffix.lower()==".dll":
+            unverified.append(name)
+        if file.suffix.lower()!=".crpl" and file.name!="plugin.json":continue
+        try:
+            if file.suffix.lower()==".crpl":
+                with ZipFile(file) as archive:
+                    body=archive.read("plugin.json")
+            else:body=file.read_bytes()
+            manifest=json.loads(body.decode("utf-8-sig"))
+            packages.append(dict(path=name,manifest=manifest))
+        except (OSError,ValueError,KeyError,BadZipFile):
+            unverified.append(name)
+    return dict(declarations=packages,unverified=unverified,effects="static only")
+
+
 def execute(o,exe,start,request):
+    if o.op=="preview" and o.app:
+        if str(o.entry)!="reload" or o.watch or o.replay or o.scenario:
+            raise ValueError("Use preview reload --app ID")
+        previous=request(o.app,op="preview_info")
+        os.environ.update(CORIG_PREVIEW="1",CORIG_SCENARIO=previous["scenario"] or "")
+        info=start(exe,Path(previous["entry"]),previous["hidden"],False)
+        request(o.app,op="stop")
+        return info
     if o.op=="diagnose":
         from migration import diagnose
         entry=catalog.project_entry(o.entry)
         files=[entry]
         if (entry.parent/"src").is_dir():
             files.extend(sorted((entry.parent/"src").rglob("*.py")))
-        return dict(files=len(files),advice=[dict(path=str(path),**row) for path in files
+        facts=project_facts(entry)
+        return dict(files=len(files),assets=len(facts["declarations"]),unverified=facts["unverified"],advice=[dict(path=str(path),**row) for path in files
                     for row in diagnose(ast.parse(path.read_text("utf-8-sig")))])
     if o.op=="describe":
         from argparse import Namespace
         result=[]
         for name in o.names:
-            row=execute(Namespace(op="ui",action="describe",target=name),exe,start,request)
+            if name=="waveform":
+                methods=catalog.describe(name)["classes"]["Waveform"]["methods"]
+                row=dict(name=name,signature=methods["__init__"]["signature"],methods=methods,
+                         events=[k for k in methods if not k.startswith("_") and k not in ("state","view")],
+                         example="Waveform(stream, window=512)",limitations="Live display window up to 4096 samples. Use App.series for history.")
+            else:
+                row=execute(Namespace(op="ui",action="describe",target=name),exe,start,request)
             if o.brief or o.events or o.examples or o.limitations:
                 keys=["name","signature"]
                 if o.events:keys.append("events")
@@ -399,8 +444,13 @@ def execute(o,exe,start,request):
             raise ValueError("Unknown component. See ui catalog")
         fn=catalog_ui[o.target]
         events=[k for k,v in inspect.getmembers(fn) if getattr(v,"__corig_action__",False) or k.startswith("on_")]
+        events.extend(k for k in inspect.signature(fn).parameters if k.startswith("on_") and k not in events)
+        if o.target in ("plot","scope"):
+            events.extend(["pause","resume","zoom","clear","export"])
         return dict(name=o.target,signature=str(inspect.signature(fn)),events=events,
                     limitations={"parameter_table":"Return actual readbacks or resolve the current ticket on the app thread.",
+                                 "scope":"Groups a Waveform view by unit. One source clock.",
+                                 "template":"Structural HTML and named slots only. Use custom for scripts.",
                                  "plot":"One clock. Explicit units must be convertible.",
                                  "hold_button":"A device-side timeout is still required.",
                                  "workspace":"Usable widths are measured in CSS pixels.",
@@ -414,7 +464,9 @@ def execute(o,exe,start,request):
     if o.op=="doctor":
         return doctor()
     if o.op=="project":
-        return inventory(o.entry)
+        result=inventory(o.entry)
+        if o.capabilities:result.update(project_facts(o.entry))
+        return result
     if o.op in ("check","verify"):
         result=check(o.entry,getattr(o,"portable",False))
         if not result["ok"]:
@@ -437,13 +489,17 @@ def execute(o,exe,start,request):
         if o.replay and o.scenario:
             raise ValueError("Choose scenarios or replay")
         from argparse import Namespace
+        if o.output and o.output.exists():raise ValueError("Choose a new verification directory")
         reports=[]
-        for index,scenario in enumerate(o.scenario or [None]):
+        names=[s.strip() for group in o.scenario or [] for s in group.split(",") if s.strip()]
+        for index,scenario in enumerate(names or [None]):
             job=Namespace(exercise=o.exercise,op="ui",action="review",target=str(o.entry),app=None,packaged=False,
                           changed=False,quick=False,full=o.full,responsive=o.responsive,matrix=None,all_pages=True,size=o.size,
                           output=o.output/str(index) if o.output else None,scenario=scenario,replay=o.replay)
             reports.append(dict(scenario=scenario or ("replay" if o.replay else "preview"),
                                 **execute(job,exe,start,request)))
+        if o.output:
+            (o.output/"manifest.json").write_text(json.dumps(reports,ensure_ascii=False,indent=2),"utf8")
         return dict(ok=all(r["ok"] for r in reports),reports=reports)
     if o.op=="ui" and o.app:
         if o.action not in ("tree","click","set","select","check","explain","reveal"):
@@ -492,6 +548,35 @@ def execute(o,exe,start,request):
     if exercise:
         os.environ["CORIG_EXERCISE"]=exercise
     info=start(exe,project,o.op=="ui" or o.hidden,False)
+    if o.op=="preview" and o.watch:
+        import time
+        if o.replay:
+            request(info["app"],op="stop")
+            raise ValueError("Watch requires an ordinary preview")
+        def stamp():
+            entry=catalog.project_entry(project)
+            return {f:f.stat().st_mtime_ns for f in {entry,*catalog.project_files(entry,entry.parent/"_review").values()}
+                    if f.suffix.lower() in (".py",".html",".js",".css",".toml",".svg")}
+        try:
+            last=stamp()
+            print(json.dumps(info),flush=True)
+            while True:
+                time.sleep(.4)
+                current=stamp()
+                if current==last:continue
+                last=current
+                request(info["app"],op="preview_info")
+                try:updated=start(exe,project,o.hidden,False)
+                except Exception as error:
+                    print(json.dumps(dict(error=str(error))),flush=True)
+                    continue
+                request(info["app"],op="stop")
+                info=updated
+                print(json.dumps(info),flush=True)
+        except KeyboardInterrupt:
+            return
+        finally:
+            request(info["app"],op="stop")
     if o.op=="preview":
         return info
     try:

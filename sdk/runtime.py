@@ -80,7 +80,11 @@ def serve(app: App, cleanup: ExitStack) -> None:
                     native=raw.startswith(b"CR6")
                     if native:
                         import wire
-                        command=wire.parse(raw[3:].decode().removesuffix("\0").split("\0"))
+                        args=raw[3:].decode().removesuffix("\0").split("\0")
+                        try:command=wire.parse(args)
+                        except ValueError as exc:
+                            client.send_bytes(b"!"+json.dumps(wire.failure(args,exc)).encode())
+                            return
                     else:
                         command=cbor2.loads(raw)
                     if not isinstance(command,dict):
@@ -160,7 +164,24 @@ def serve(app: App, cleanup: ExitStack) -> None:
         if last_fields.get(view)==fields and not app.notifications:
             return
         prefix="" if view=="dashboard" else f"to {view} "
-        exchange(prefix+"frame "+"|".join(quote(s,safe="") for s in fields),"painted")
+        previous=last_fields.get(view)
+        if previous and len(previous)==len(fields) and app.page.name=="controls.html":
+            # Leave static HTML, layout and unchanged values in the renderer.
+            changes={}
+            for i,(a,b) in enumerate(zip(previous,fields)):
+                if a==b:continue
+                if i%3==2 and "kind=parameter_grid" in fields[i-1]:
+                    old,new=json.loads(a),json.loads(b)
+                    rows=new["rows"]
+                    if len(rows)==len(old["rows"]):
+                        new["rows"]={j:v for j,v in enumerate(rows) if v!=old["rows"][j]}
+                        changes[i]=new
+                        continue
+                changes[i]=b
+            packet="@patch:"+quote(json.dumps(changes,ensure_ascii=False),safe="")
+        else:
+            packet="|".join(quote(s,safe="") for s in fields)
+        exchange(prefix+"frame "+packet,"painted")
         last_fields[view]=fields
         revision+=1
 
@@ -366,6 +387,9 @@ def serve(app: App, cleanup: ExitStack) -> None:
             report=dispatch(dict(op="ui",action="tree",size=cmd.get("size"),include_hidden=True))
             if cmd.get("output"):
                 report.update(dispatch(dict(cmd,op="capture",view="dashboard"),observed=report))
+            if cmd.get("summary"):
+                report["count"]=len(report.pop("controls",[]))
+                report.pop("tabs",None)
             return report
         if op=="list":
             summary=dispatch({"op":"status"})
@@ -412,7 +436,8 @@ def serve(app: App, cleanup: ExitStack) -> None:
             if cmd["action"] not in ("tree","check","explain") or cmd.get("size"):revision+=1
             report["revision"]=revision
             if cmd["action"]=="check":
-                return dict(ok=not report["issues"],issues=report["issues"])
+                return dict(ok=not report["issues"],issues=report["issues"],warnings=report.get("warnings",[]),
+                            advice=report.get("advice",[]),unverified=report.get("unverified",[]))
             return report
         if op == "language":
             if cmd["language"]:
@@ -531,6 +556,10 @@ def serve(app: App, cleanup: ExitStack) -> None:
                                 info["actions"].append(path)
                                 info["interfaces"][path] = schema
         if op == "capture":
+            if cmd.get("size") and cmd.get("view")!="dashboard":
+                raise ValueError("Resize the dashboard only")
+            if cmd.get("size") and observed is None:
+                observed=dispatch(dict(op="ui",action="tree",size=cmd["size"]))
             painted=time.perf_counter()
             mode=cmd.get("mode","full")
             if mode=="after" and cmd.get("after") is None:

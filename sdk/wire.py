@@ -1,14 +1,19 @@
 """Live CLI grammar. Only the requesting client may create an output file."""
 import argparse
 import json
+from pathlib import Path
 import shlex
 import struct
 import cbor2
 
 
+class UsageError(ValueError):
+    """Preserve argparse exit status 2 with a machine-readable explanation."""
+
+
 class Parser(argparse.ArgumentParser):
     def error(self,message):
-        raise ValueError(message)
+        raise UsageError(message)
 
 
 def arguments(fields):
@@ -22,6 +27,9 @@ def arguments(fields):
 
 
 def capture_options(cmd):
+    cmd.add_argument("--summary",action="store_true")
+    cmd.add_argument("--overwrite",action="store_true")
+    cmd.add_argument("--output-dir",type=Path)
     cmd.add_argument("--view",default="dashboard")
     cmd.add_argument("--mode",choices=("full","preview","region","changed","after"),default="full")
     cmd.add_argument("--target",dest="region")
@@ -55,7 +63,7 @@ def parser():
             p.add_argument("target",nargs="?")
             p.add_argument("value",nargs="?")
             p.add_argument("--include-hidden",action="store_true")
-        if op in ("observe","ui"):
+        if op in ("capture","observe","ui"):
             p.add_argument("--size")
         if op in ("read","capture","observe"):
             p.add_argument("--output",required=op=="capture")
@@ -66,6 +74,8 @@ def parser():
 
 def parse(args):
     cmd=vars(PARSER.parse_args(args))
+    if cmd.get("output_dir") or cmd.get("overwrite"):
+        raise ValueError("File options must be handled by the client")
     if "arguments" in cmd:
         cmd["params"]=arguments(cmd.pop("arguments"))
     if "steps" in cmd:
@@ -101,11 +111,32 @@ def serialize(cmd,result):
                 result["width"],result["height"]=struct.unpack(">II",data[16:24])
         if data is not None:
             result["path"]=path
-    meta=("!"+str(result["error"]) if "error" in result else json.dumps(result,default=external))
+    if "error" in result:
+        meta="!"+json.dumps(failure([cmd["op"]],ValueError(result["error"])))
+    else:
+        meta=json.dumps(result,default=external)
     return meta.encode(),data
 
 
 PARSER=parser()
+
+
+def write_image(path,data,overwrite=False):
+    """Publish only completed bytes. Windows rename refuses an existing target."""
+    from tempfile import NamedTemporaryFile
+    from pathlib import Path
+    with NamedTemporaryFile(dir=path.parent,delete=False) as stream:
+        temp=Path(stream.name)
+        try:stream.write(data)
+        except BaseException:
+            stream.close()
+            temp.unlink(missing_ok=True)
+            raise
+    try:
+        if overwrite:temp.replace(path)
+        else:temp.rename(path)
+    finally:
+        temp.unlink(missing_ok=True)
 
 
 def execute(exe,args):
@@ -136,7 +167,7 @@ def execute(exe,args):
             command.setdefault("limit",50)
         elif op=="batch":
             command["steps"]=[(s["name"],s.get("params",{})) if isinstance(s,dict) else s for s in command["steps"]]
-        elif op not in ("status","inspect","ui"):
+        elif op not in ("status","inspect","ui","advance"):
             raise ValueError("Unsupported operation "+op)
         command["persistent"]=True
         raw=cbor2.dumps(command)
@@ -147,7 +178,7 @@ def execute(exe,args):
         if "error" in result:raise ValueError(result["error"])
         if "png" in result:
             path=Path(command["output"])
-            with path.open("xb") as stream:stream.write(result.pop("png"))
+            write_image(path,result.pop("png"),command.get("overwrite",False))
             result["path"]=str(path.resolve())
         return result
 
@@ -187,3 +218,15 @@ def execute(exe,args):
             except (ValueError,KeyError,TypeError) as error:
                 answer=dict(id=cmd.get("id") if isinstance(cmd,dict) else None,error=str(error))
             print(json.dumps(answer,default=external),flush=True)
+
+
+def failure(args,error):
+    """Keep readable detail alongside machine fields for non-interactive clients."""
+    text=str(error) or type(error).__name__
+    operation=next(iter(args),"")
+    option=next((word for word in text.split() if word.startswith("--")),"")
+    code=text.split(":")[0]
+    if code not in ("busy","disabled","expired","target_changed","confirm"):
+        code="exists" if isinstance(error,FileExistsError) else type(error).__name__
+    hint="Choose a new file or --overwrite" if code=="exists" else "corig "+operation+" --help"
+    return dict(error=text,operation=operation,option=option,code=code,hint=hint)

@@ -136,7 +136,7 @@ optional<int> run(const fs::path& root,int argc,wchar_t** argv) {
     string args="CR6";
     for(int i=1;i<argc;i++) {
         wstring s=argv[i];
-        if(s==L"--help"||s==L"-h"||s.starts_with(L"--output="))return {};
+        if(s==L"--overwrite"||s.starts_with(L"--output-dir")||s==L"--help"||s==L"-h"||s.starts_with(L"--output="))return {};
         if(s==L"--app"&&i+1<argc) { if(!id.empty())return {};id=argv[++i];continue; }
         if(s==L"--output"&&i+1<argc) {
             if(!output.empty()||(op!=L"capture"&&op!=L"observe"&&op!=L"read"))return {};
