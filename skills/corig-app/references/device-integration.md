@@ -5,3 +5,5 @@
 没有授权时以记录或显式仿真验收。工程在导入阶段也可能访问设备，先审查入口。自定义驱动、服务和启动脚本必须在 CORIG_PREVIEW=1 时跳过真实访问。只读 HTTP 快照可复用 corig.telemetry，见工具包 INSTRUMENTS.md。
 
 state 只返回快照。用 app.every 创建显式启动的周期任务，app.submit 执行有超时的一次工作，app.post 将结果送回主循环。用 corig.tasks.Session 关联请求和响应，断线或换目标先 close 使旧回复失效。由协议层保证响应可区分，勿自动重发写入。停止任务会等待正在执行的函数返回。
+
+state 保持纯读取，app.snapshot 合并同轮取值。app.submit(context=True, timeout=秒数) 的任务须检查 cancel 事件。传输层仍需超时。

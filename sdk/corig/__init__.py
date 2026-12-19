@@ -41,6 +41,7 @@ class App:
         self.scenarios = {}
         self.exercises = {}
         self.styles={}
+        self._epoch=0
         from queue import SimpleQueue
         self._posted=SimpleQueue()
         self._jobs=[]
@@ -84,6 +85,11 @@ class App:
         for method, fn in getmembers(type(device), isfunction):
             if getattr(fn, "__corig_action__", False):
                 self.actions[f"{name}.{method}"] = getattr(device, method)
+
+    def snapshot(self,read):
+        """Share one business read per state evaluation. Use source.field or source[key]."""
+        from corig.tasks import Snapshot
+        return Snapshot(self,read)
 
     def style(self,**rules):
         """Set per-kind application defaults before mounting a form."""
@@ -160,13 +166,28 @@ class App:
         self._jobs.append(job)
         return job
 
-    def submit(self,callback,*,on_done=None,on_error=None,delay=0):
+    def submit(self,callback,*,on_done=None,on_error=None,delay=0,timeout=None,context=False):
         """Run one bounded worker callback, optionally delayed, then post its result."""
         from corig.tasks import Job
-        job=Job(self,callback,delay,False,on_done,on_error)
+        job=Job(self,callback,delay,False,on_done,on_error,timeout,context)
         self._jobs.append(job)
         job.start()
         return job
+
+    def process(self,args,*,timeout=None,on_done=None,on_error=None,cwd=None):
+        """Run a trusted executable without a shell. Cancel only the direct child."""
+        import subprocess
+        if not isinstance(args,(list,tuple)) or not args:raise ValueError("Supply an argument list")
+        def run(job):
+            with subprocess.Popen(args,cwd=cwd,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0)) as child:
+                while child.poll() is None:
+                    if job.cancel.wait(.025):
+                        child.kill()
+                        return child.wait()
+                if child.returncode:raise subprocess.CalledProcessError(child.returncode,args)
+                return child.returncode
+        return self.submit(run,context=True,timeout=timeout,on_done=on_done,on_error=on_error)
 
     def _drain(self):
         # Limit callbacks per iteration to preserve UI and cancellation responsiveness.
