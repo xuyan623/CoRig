@@ -112,3 +112,7 @@ section 将标题、tools 和内容放在一起。appearance 可选 plain、divi
 ## Beta 7
 
 结构模板编译为普通布局，脚本面板隔离，通过独立 MessageChannel 返回具名控件。接口和限制见使用指南。
+
+## 读数与面板
+
+窄栏优先 compact，行内提示用 inline，重点数值用 hero。按实际长文案选择工具栏 secondary 折叠或 overflow="auto"。ui.readout 以显式 name 标识视图，未命名时从绑定与字段派生。不同视图可共用一个服务。自定义元素使用 data-corig-id，data-value 可指定断言值，自动化定位使用面板名与元素名。官方历史图包含 plot、pause、reset、fft、csv、svg、png 和 channel-通道名等局部标识。

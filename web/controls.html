@@ -468,7 +468,14 @@ body:has(main>.shell){padding:0}
 .fragment>*{min-width:0;min-height:0}
 .drawer.overlay[open]{position:fixed;right:0;top:0;bottom:0;z-index:50;overflow:auto;width:min(92vw,420px);padding:16px;background:var(--surface);box-shadow:0 0 24px #0005}
 .value[data-variant=hero] output{font-size:clamp(24px,4vw,52px);font-variant-numeric:tabular-nums}
-.value[data-variant=compact] output{font-size:1em}
+.row.value:is([data-variant=compact],[data-variant=inline]) output,
+.workspace .region:is([data-role=left],[data-role=right]) .row.value:not([data-variant=hero]) output{
+  font-size:var(--user-font-size,1em);font-variant-numeric:tabular-nums;min-width:0;overflow-wrap:anywhere}
+.row.value[data-variant=inline]{display:inline-flex;gap:.4em;align-items:baseline}
+.row.value[data-variant=compact]{display:flex;flex-wrap:wrap;gap:4px;justify-content:space-between}
+.row.value[data-variant=hero] output{font-size:var(--user-font-size,clamp(24px,4vw,52px))}
+.row.value output{max-width:100%;overflow-wrap:anywhere}
+.layout.toolbar[data-overflow=auto]{flex-wrap:nowrap;overflow:auto}
 </style>
 <aside id="settings"><button></button><div popover class="rig-menu plot-menu">
 <label><span data-tr="text_scale"></span><select id="reading"><option value="1">100%</option><option value="1.1">110%</option><option value="1.25">125%</option><option value="1.5">150%</option></select></label>
@@ -520,6 +527,7 @@ function style(el,s){
   if(s.font_weight)el.style.setProperty('--user-font-weight',s.font_weight)
   if(s.align)Object.assign(el.style,{textAlign:s.align,justifyContent:s.align})
   if(s.variant)el.classList.add(s.variant)
+  if(s.overflow)el.dataset.overflow=s.overflow
   if(s.size){
     el.classList.add(s.size)
     el.style.setProperty('--control_height',s.size==='large'?'46px':s.size==='small'?'30px':'38px')
@@ -582,6 +590,7 @@ function layout(parent,s,params){
     }else if(s.element==='icon'){
       const icon=rigUI.glyph(s.glyph)
       if(icon)el.append(icon)
+      else el.dataset.missingIcon=s.glyph
       el.title=s.title
     }else if(s.element==='divider')el.role='separator'
     else if(s.element!=='spacer')el.caption=add(el,/^h[1-6]$/.test(s.element)?s.element:'span','',s.text)
@@ -1293,7 +1302,8 @@ function customPanel(parent,s){
         const r=el.getBoundingClientRect()
         return {id:el.dataset.corigId,kind:el.localName,visible:!!el.getClientRects().length&&getComputedStyle(el).visibility!=='hidden',
           locked:el.matches(':disabled,[aria-disabled=true]')||!!el.closest('[inert]'),
-          rect:[r.x,r.y,r.width,r.height],label:el.innerText?.slice(0,80)}
+          rect:[r.x,r.y,r.width,r.height],label:el.innerText?.slice(0,80),
+          value:el.dataset.value??(el.type==='checkbox'?el.checked:el.value??el.innerText?.slice(0,256))}
       })
       port.postMessage(result)
     }
@@ -1315,6 +1325,11 @@ function customPanel(parent,s){
         if(data.cmd){
           const {cmd,id}=data
           const result={id}
+          if(cmd.action==='snapshot'){
+            // A FIFO acknowledgement includes all preceding state messages, without replaying actions.
+            report(result)
+            return
+          }
           if(cmd.action==='paint'){
             requestAnimationFrame(()=>requestAnimationFrame(()=>report(result)))
             return
@@ -1730,6 +1745,24 @@ function model(includeHidden=false){
     if(owner?.classList.contains('scope'))item.component='waveform'
   }
   const unverified=[],warnings=[]
+  for(const el of document.querySelectorAll('[data-missing-icon]')){
+    warnings.push({code:'unknown_icon',id:el.dataset.name||el.dataset.missingIcon,icon:el.dataset.missingIcon})
+  }
+  const measure=document.createElement('canvas').getContext('2d')
+  for(const el of document.querySelectorAll('select,output')){
+    if(!el.offsetWidth)continue
+    const id=el.closest('[data-name]')?.dataset.name
+    if(!id)continue
+    if(el.tagName==='SELECT'){
+      const css=getComputedStyle(el)
+      measure.font=css.font
+      const room=el.clientWidth-parseFloat(css.paddingLeft)-parseFloat(css.paddingRight)-16
+      if(measure.measureText(el.selectedOptions[0]?.text||'').width>room+2)
+        warnings.push({code:'selection_clipped',id})
+    }else if(el.scrollWidth>el.clientWidth+2||el.scrollHeight>el.clientHeight+2){
+      warnings.push({code:'readout_clipped',id})
+    }
+  }
   const shownRows=controls.filter(c=>c.visible&&c.rect&&!c.offscreen)
   if(shownRows.length>=6&&Math.max(...shownRows.map(c=>c.rect[1]+c.rect[3]))<innerHeight*.42)
     warnings.push({code:'unused_height',id:'page'})
@@ -1760,6 +1793,10 @@ async function automate(cmd){
       await paint()
       await Promise.all(nodes.filter(n=>n.panelCall&&n.getClientRects().length)
         .map(n=>n.panelCall({action:'paint'})))
+    }
+    if(!cmd.size&&cmd.action==='tree'){
+      await Promise.all(nodes.filter(n=>n.panelCall&&n.getClientRects().length)
+        .map(n=>n.panelCall({action:'snapshot'})))
     }
     const panel=nodes.find(n=>n.panelCall&&cmd.target?.startsWith(n.dataset.name+'.'))
     if(panel){

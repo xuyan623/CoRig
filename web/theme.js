@@ -63,6 +63,8 @@ window.rigUI=(()=>{
   function paint(el){
     const d=el.dataset,label=resolve(d.tipKey),icon=glyph(d.glyph)
     el.replaceChildren()
+    if(d.glyph&&!icon)el.dataset.missingIcon=d.glyph
+    else delete el.dataset.missingIcon
     if(icon)el.append(icon)
     if(d.caption||!icon)el.append(resolve(d.caption)||label)
     el.ariaLabel=label
