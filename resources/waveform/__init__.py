@@ -23,6 +23,7 @@ class Waveform:
             raise ValueError("Supply one unique name per channel")
         self.channels = source.channels
         self._lock = Lock()
+        self.segments=deque(maxlen=4)
         self.session = ""
         self.stale = False
         self._rows = deque(maxlen=4096)
@@ -72,11 +73,17 @@ class Waveform:
             self._last = self._stamp = 0
 
     @action
-    def begin_session(self, name: str):
+    def begin_session(self, name: str, history: str = "clear"):
         """Start a new display epoch after the producer has switched sources."""
         with self._lock:
-            self._rows.clear()
-            self._last = self._stamp = 0
+            if history not in ("append","segment","clear"):raise ValueError("Invalid history")
+            if history=="append" and self.session!=name:raise ValueError("Different session")
+            if history=="segment" and self._rows:self.segments.append((self.session,tuple(self._rows)))
+            if history=="append":
+                if self._rows:self._rows.append((float("nan"),)*self.channels)
+            else:
+                self._rows.clear()
+                self._last = self._stamp = 0
             self._frozen = None
             self.session, self.stale = name, False
 

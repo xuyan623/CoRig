@@ -23,7 +23,18 @@ def rejected(fn):
 def samples():
     app=App("Monitor")
     signal=app.signal("angle",unit="rad",stale_after=.02)
+    other=app.signal("voltage",unit="V")
+    lanes=ui.plot(signal,other)
+    assert [v.options["unit"] for v in lanes.children]==["rad","V"]
+    trace=lanes.children[0].device
+    trace.begin_session("A")
     signal.push(math.pi)
+    trace.end_session("hold")
+    rejected(lambda:trace.begin_session("B",history="append"))
+    trace.begin_session("A",history="append")
+    assert trace.state()["displayed"]==2
+    trace.begin_session("B",history="segment")
+    assert trace.segments[-1][0]=="A" and not trace.state()["displayed"]
     assert ui.value(signal,unit="°").state()["value"]==180
     assert signal.to_raw(180,"°")==math.pi
     rejected(lambda:signal.to_raw(0,"V"))

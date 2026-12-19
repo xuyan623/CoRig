@@ -163,7 +163,9 @@ def plot(*signals,groups=None,selection=None,unit="",name="",sample_rate_hz=0,wi
         return tabs(pages)
     if not signals:
         raise ValueError("Provide signals")
-    unit=unit or signals[0].meta["unit"]
+    units=[field.meta["unit"] for field in signals]
+    mixed=not unit and len(set(units))>1
+    if not mixed:unit=unit or units[0]
     source=Series(signals,unit)
     if selection is not None and selection is not source.owner:
         raise ValueError("Selection must belong to the plotted group")
@@ -172,6 +174,12 @@ def plot(*signals,groups=None,selection=None,unit="",name="",sample_rate_hz=0,wi
     wave=Waveform(source,window,names=labels,unit=unit,sample_rate_hz=sample_rate_hz)
     wave.selection=selection
     wave.fields=signals
+    if mixed:
+        from corig.ui import scope
+        panes=scope(wave,units=units*len(items),name=name,**style)
+        for pane in panes.children:
+            pane.options.update(stride=len(signals),roles=[s.meta["role"] for s in signals])
+        return panes
     view=wave.view(name=name,**style)
     view.options.update(stride=len(signals),roles=[s.meta["role"] or ("reference" if i else "feedback")
                                                     for i,s in enumerate(signals)])
