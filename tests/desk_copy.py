@@ -1,4 +1,4 @@
-"""Opt-in offline check. Copy only the Python project and never launch the original."""
+"""Opt-in testing of the reviewed offline workbench. Never run the original entry."""
 import hashlib
 import json
 import os
@@ -11,52 +11,51 @@ from evidence import workspace
 out=workspace()
 exe=Path(sys.argv[1]).resolve()
 src=Path(sys.argv[2]).resolve(strict=True)
+kit=exe.parent if (exe.parent/"sdk").exists() else Path(__file__).resolve().parents[1]
 project=out/"desk"
+env=dict(os.environ,LOCALAPPDATA=str(out/"local"),USERPROFILE=str(out/"user"),CORIG_DATA=str(out/"data"),
+         PYTHONPATH=str(kit/"sdk"))
+
+
 def signature():
     return {p.relative_to(src).as_posix():hashlib.sha256(p.read_bytes()).hexdigest()
             for p in src.rglob("*") if p.is_file() and not p.is_symlink()}
-before=signature()
-shutil.copytree(src/"src",project/"src",ignore=shutil.ignore_patterns("__pycache__"))
-shutil.copyfile(src/"corig.toml",project/"corig.toml")
-shutil.copyfile(src/"main.py",project/"main.py")
+
+
 def cli(*args):
-    p=subprocess.run([exe,*args],cwd=project,capture_output=True,timeout=55,
-        env=dict(os.environ,LOCALAPPDATA=str(out/"local"),USERPROFILE=str(out/"user")))
-    assert not p.returncode,p.stderr.decode(errors="replace")
-    return json.loads(p.stdout)
-migrated=out/"migrated"
-preview=cli("migrate","preview",project)
-result=cli("migrate","apply",project,"--output",migrated)
-assert preview["changes"] and result["checked"]=="static"
-# Reproduce the original defect without baking project-specific rewrites into CoRig.
-entry=migrated/"main.py"
-source=entry.read_text("utf8")
-assert "visible=lambda: _ui_mounted() or " in source
-entry.write_text(source.replace("visible=lambda: _ui_mounted() or ","visible=lambda: "),"utf8")
-project=migrated
-app=cli("run",project,"--hidden")["app"]
+    p=subprocess.run([exe,*args],cwd=project,capture_output=True,timeout=360,env=env)
+    assert not p.returncode,p.stderr.decode(errors="replace")[-1000:]
+    report=json.loads(p.stdout)
+    assert report["ok"],str(report)[:1500]
+    return report
+
+
+before=signature()
 try:
-    def tree():
-        return {c["id"]:c for c in cli("ui","tree","--app",app,"--size","1700x1050")["controls"]}
-    initial=tree()
-    assert "tabScope" in initial and "comboBoxCh1" not in initial
-    for target in ("tabScope","tab_motion","tabParams","tabScope","tab_velocity","tabParams"):
-        cli("ui","click",target,"--app",app)
-        controls=tree()
-        channels=[c for k,c in controls.items() if k.startswith("comboBoxCh")]
-        print(target,len(controls),len(channels),flush=True)
-        if target=="tabScope":
-            assert len(channels)==8 and all(c["locked"] for c in channels)
-            assert "pushButtonReadPara" not in controls
-        if target=="tabParams":
-            assert not channels and "pushButtonReadPara" in controls
-        if target in ("tab_motion","tab_velocity"):
-            assert ("pushButtonCfgSingle" in controls)==(target=="tab_motion")
-        if target in ("tab_motion","tabParams") and not (out/(target+".png")).exists():
-            assert not cli("capture","--app",app,"--output",out/(target+".png"))["shows"]
-    for key in ("native.tx_frames","native.rx_frames","native.serial_open"):
-        assert not cli("status",key,"--app",app)[key]
+    for folder in ("src","tests","locales"):
+        shutil.copytree(src/folder,project/folder,ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copyfile(src/"main.py",project/"main.py")
+    version=(kit/"VERSION").read_text().strip()
+    project.joinpath("corig.toml").write_text((src/"corig.toml").read_text("utf8").replace(
+        'runtime = "1.0.0-beta.5"',f'runtime = "{version}"'),"utf8")
+    subprocess.run([sys.executable,"-B","-m","unittest","discover","-s","tests"],check=True,
+                   cwd=project,env=env,timeout=100)
+    cli("check",".","--portable")
+    cli("check",".","--runtime")
+    print("Source and runtime checks passed",flush=True)
+    full=cli("verify",".","--full","--responsive","--output",out/"matrix")["reports"][0]
+    assert full["pages"]==26
+    print("Matrix",full["pages"],full.get("advice"),flush=True)
+    shutil.copyfile(out/"matrix/0/000.png",out/"workspace.png")
+    names="debug parameters maintenance en light connected fault multi mode_motion mode_velocity mode_interpolated mode_current mode_position"
+    for name in names.split():
+        r=cli("verify",".","--scenario",name,"--size","1480x920","--output",out/name)
+        shutil.copyfile(out/name/"0/000.png",out/(name+".png"))
+        print(name,r["reports"][0]["pages"],flush=True)
+    for name,total in [("workspace_roundtrip",15),("mode_view_only",23),("disconnected_stop",4),("multi_lock",4)]:
+        steps=cli("verify",".","--exercise",name,*(["--scenario","multi"] if name=="multi_lock" else []))["reports"][0]["steps"]
+        assert len(steps)==total
+        print(name,total,flush=True)
 finally:
-    cli("stop","--app",app)
     assert before==signature()
-    print("Original verified",len(before),"files")
+    print("Original unchanged",len(before),"files")
