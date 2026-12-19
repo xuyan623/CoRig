@@ -11,4 +11,4 @@ description: 验证并打包已有工程，保留其界面和功能。仅在用�
 
 按需读取共享指南中的已有工程、数据联动或组合条目。核对共享模块清单并在独立副本验证启动。
 
-Beta 5 · 核对工程 creation.archive 与 verification 及本次显式 profile。构建核验独立于 UI 矩阵，分别记录证据。
+Beta 6 · 记录目标版本、实测入口和未覆盖场景。 核对工程 creation.archive 与 verification 及本次显式 profile。构建核验独立于 UI 矩阵，分别记录证据。
