@@ -5,10 +5,22 @@ from threading import RLock
 from corig import action
 from corig.streams import SampleStream, Samples
 
+_units={}
+
+
+def register_unit(source,target,factor):
+    """Register a reversible linear conversion within this Python runtime."""
+    if not source or not target or source==target or not math.isfinite(factor) or factor<=0:
+        raise ValueError("Invalid unit conversion")
+    _units[source,target]=factor
+    _units[target,source]=1/factor
+
+
 def scale(source, target):
     """Return a display factor. Unknown units are only valid unchanged."""
     if not target or target == source:
         return 1.
+    if (source,target) in _units:return _units[source,target]
     for a,b,factor in (("rad","°",180/math.pi),("rad/s","°/s",180/math.pi),
                        ("A","mA",1000),("V","mV",1000),("s","ms",1000)):
         if (source,target)==(a,b):
