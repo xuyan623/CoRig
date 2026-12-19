@@ -80,6 +80,9 @@ def start(exe: str, script: Path, hidden: bool, full: bool) -> dict:
 
 
 def main(exe: str, args: list[str]) -> object:
+    if args and args[0] in ("session","exec"):
+        from wire import execute
+        return execute(exe,args)
     app_dir = Path(__file__).resolve().parents[1] / "app"
     packaged = app_dir.is_dir() and Path(sys.executable).parent == app_dir.parent / "runtime"
     parser = argparse.ArgumentParser(prog="corig", description=(
@@ -87,6 +90,14 @@ def main(exe: str, args: list[str]) -> object:
         if packaged else "Find resources, run Python applications and build Windows packages."))
     parser.add_argument("--version",action="version",version="CoRig "+(app_dir.parent/"VERSION").read_text("ascii").strip())
     cmds = parser.add_subparsers(required=True, dest="op")
+    from wire import capture_options
+    for name in ("session","exec","observe"):
+        cmd=cmds.add_parser(name,help="Interact with a running app using --app ID")
+        if name=="observe":
+            cmd.add_argument("--app",required=True)
+            cmd.add_argument("--size")
+            cmd.add_argument("--output")
+            capture_options(cmd)
     run = cmds.add_parser("run")
     run.add_argument("script", type=Path)
     run.add_argument("--hidden", action="store_true")
@@ -165,7 +176,7 @@ def main(exe: str, args: list[str]) -> object:
             cmd.add_argument("name")
             cmd.add_argument("arguments", nargs="*", metavar="key=value")
         if op == "capture":
-            cmd.add_argument("--view", default="dashboard")
+            capture_options(cmd)
             cmd.add_argument("--output", required=True, type=Path)
     options = parser.parse_args(args)
     if not packaged:
@@ -182,7 +193,12 @@ def main(exe: str, args: list[str]) -> object:
                     if result.returncode:
                         raise ValueError(result.stderr.decode("utf8","replace"))
                     return json.loads(result.stdout)
-    if options.op in ("new","doctor","check","ui","preview","verify","project","capabilities"):
+    if options.op=="observe":
+        data=request(options.app,**{k:v for k,v in vars(options).items() if k!="app"})
+        if "png" in data:
+            with Path(options.output).open("xb") as stream:stream.write(data.pop("png"))
+        return data
+    if options.op in ("new","doctor","check","ui","preview","verify","project","capabilities","diagnose","describe"):
         from authoring import execute
         SESSIONS.mkdir(parents=True,exist_ok=True)
         return execute(options,exe,start,request)
@@ -322,7 +338,7 @@ def main(exe: str, args: list[str]) -> object:
                      params=arguments(getattr(options, "arguments", [])), steps=steps,
                      full=getattr(options,"full",False), target=getattr(options,"target",None),
                      since=getattr(options,"since",0), limit=getattr(options,"limit",50),
-                     view=getattr(options,"view",None))
+                     view=getattr(options,"view",None),**{k:vars(options)[k] for k in ("mode","region","width","digest","after","format","timing") if k in vars(options)})
     if options.op == "read" and options.output:
         data = result.get("data")
         with options.output.open("xb") as file:
@@ -334,11 +350,11 @@ def main(exe: str, args: list[str]) -> object:
             if time.monotonic() > deadline:
                 raise TimeoutError("Application did not unregister")
             time.sleep(0.02)
-    if options.op == "capture":
+    if options.op == "capture" and "png" in result:
         png = result.pop("png")
-        if not png.startswith(b"\x89PNG\r\n\x1a\n") or len(png) < 24:
-            raise ValueError("Invalid capture")
-        result["width"], result["height"] = struct.unpack(">II", png[16:24])
+        if png.startswith(b"\x89PNG"):
+            result["width"], result["height"] = struct.unpack(">II", png[16:24])
+        elif not png.startswith(b"\xff\xd8"):raise ValueError("Invalid capture")
         with options.output.open("xb") as file:
             file.write(png)
         result["path"] = str(options.output.resolve())
@@ -357,7 +373,7 @@ def external_value(value):
 if __name__ == "__main__":
     try:
         result = main(sys.argv[1], sys.argv[2:])
-        if sys.stdout is not None:
+        if sys.stdout is not None and result is not None:
             print(json.dumps(result, ensure_ascii=True, default=external_value))
     except Exception as error:
         print(f"corig: {str(error) or type(error).__name__}", file=sys.stderr)

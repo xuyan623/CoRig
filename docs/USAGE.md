@@ -457,3 +457,42 @@ corig runtime clean
 fetch 默认从对应 GitHub Release 获取签名清单，离线目录需包含 update.json 和所需组件。pin 只写本机安装记录。移走工程后可用原入口文件的绝对路径解除固定。unpin 释放本机记录，工程声明仍然生效，下次运行会重新登记。clean 保留当前、上一个、已登记和占用中的运行时。usage 按文件逻辑大小统计，硬链接可能共享磁盘空间。
 
 迁移只复制入口、清单约定的材料、依赖资源和共享模块，更新运行时声明并静态检查。选择源目录之外的新目录。另行核对动态导入、数据路径、设备协议和画布排版。保留原件直到副本验证完成。只有单文件时，应先确认是否还依赖未声明的同目录文件。
+
+## Beta 6 快速迭代
+
+把 ID 换成本轮启动的实例标识。输出文件必须是新路径。
+
+~~~powershell
+corig capabilities
+corig describe workspace parameter_table plot
+corig describe hold_button --brief --events --limitations
+corig diagnose .\project
+corig status wave.last --app ID
+corig observe --app ID --size 1220x710 --mode preview --output preview.png
+corig capture --app ID --mode region --target wave --output wave.png --timing
+corig ui tree --app ID --include-hidden
+corig ui explain control_id --app ID
+corig ui reveal control_id --app ID
+~~~
+
+仅隐藏 Web 主视图可指定尺寸。observe 在同一轮获取树和可选截图，连续流单独报告帧计数。默认 PNG，预览默认宽 960，支持 --width 和 --format jpeg。区域需唯一且在视口内。--mode changed 返回 digest，下次加 --digest 上次摘要，内容未变则不写文件，仍会渲染和计算摘要。--mode after --after N 检查界面修订号下限，未达到立即报错。--timing 分开报告准备和取图耗时。原生视图使用完整 PNG。reveal 可改变导航与滚动位置，不代替业务操作或授权。
+
+连续交互用 corig session --app ID，标准输入每行一个 UTF-8 JSON 对象，每行返回 id 和 result 或 error。批量用 corig exec --app ID --file steps.json，文件内容例如
+
+~~~json
+[{"op":"status","target":"wave.last"},{"op":"ui.tree"},{"op":"observe","mode":"preview","output":"view.png"}]
+~~~
+
+支持 call 的 name 与 params、ui.click/set/select 的 target 和 value、wait/assert 的 target 与 visible、enabled 或 value。wait 的 timeout 单位为秒。exec 失败停止，已执行步骤不回滚，超时后先查实际状态。仅对可信离线实例执行脚本。diagnose 只分析入口和 src 下 Python 文件，提示需人工核查的状态副作用与固定画布。
+
+### 组合与数据
+
+用 ui.shell(content, toolbar=..., status=..., settings=True) 包裹标签页，复用一处设置。ui.form 接受多对 (ui.text_label(...), editor)，ui.inspector 放次要属性，ui.notice 放局部异常。workspace 支持 compact、normal、comfortable。为 menu、drawer、dialog、popover 和 workspace 指定 navigation 可稳定定位展开入口。图标包括 filter、copy、warning、lock、unlock、zoom-in、zoom-out 和 fit。
+
+ui.parameter_table(source=rows, read=read, write=write) 的 rows 返回具有稳定 name 的 number、text、switch、select 或 hexadecimal 编辑器。只在元数据变化时重建编辑器。read(keys) 和 write(changes) 返回实际回读映射。异步时返回 None，在回调中记下 view.device.ticket，再通过 app.post(view.device.resolve, ticket, reply) 交回主线程。一次只允许一笔事务，切换设备时先 invalidate()。禁止把发送成功当作回读。
+
+app.snapshot(read) 让多个字段共享一轮读取。app.submit(work, context=True, timeout=5) 将任务传入 work，可调用 job.report(0..100)，循环检查 job.cancel.is_set()。超时按秒计，从工作开始计算，取消为协作式，阻塞调用仍需传输层期限。ui.task(job, label="Progress", cancel="stop") 显示进度。app.process([exe, ...], timeout=5) 运行可信程序，只终止直接子进程，结果为退出码，标准流不传递。
+
+ui.plot 在省略目标单位时按不同单位分区，显式 unit 时要求能换算。Waveform.end_session("hold") 保留末帧，begin_session(name) 默认清空，history="append" 只允许同名并插入断点，history="segment" 将前一段放进 segments（最多四段）。显示历史独立于原始记录。
+
+隐藏 Web 窗口默认使用独立的离屏配置，避免连续截图时的 GPU 回读停顿。要核对系统合成效果，可在启动前设置 CORIG_SYSTEM_COMPOSITOR=1。已有 WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS 时保留原配置。可见窗口沿用系统合成。批量操作逐条检查权限，在结束或失败后统一刷新常规控件。整组参数也可捕获 ticket，在 confirm(values, ticket) 或 reject(reason, ticket) 时核对，切换设备前调用 invalidate()。

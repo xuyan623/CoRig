@@ -1,0 +1,189 @@
+"""Live CLI grammar. Only the requesting client may create an output file."""
+import argparse
+import json
+import shlex
+import struct
+import cbor2
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self,message):
+        raise ValueError(message)
+
+
+def arguments(fields):
+    params={}
+    for field in fields:
+        key, sep, value=field.partition("=")
+        if not sep or not key.isidentifier() or key in params:
+            raise ValueError("Expected unique key=value arguments")
+        params[key]=value
+    return params
+
+
+def capture_options(cmd):
+    cmd.add_argument("--view",default="dashboard")
+    cmd.add_argument("--mode",choices=("full","preview","region","changed","after"),default="full")
+    cmd.add_argument("--target",dest="region")
+    cmd.add_argument("--width",type=int)
+    cmd.add_argument("--digest")
+    cmd.add_argument("--after",type=int)
+    cmd.add_argument("--format",choices=("png","jpeg"))
+    cmd.add_argument("--timing",action="store_true")
+
+
+def parser():
+    root=Parser(add_help=False,allow_abbrev=False)
+    subs=root.add_subparsers(dest="op",required=True)
+    for op in ("list","status","read","call","batch","inspect","capture","ui","observe"):
+        p=subs.add_parser(op,add_help=False,allow_abbrev=False)
+        if op in ("status","call","inspect","capture"):
+            p.add_argument("--full",action="store_true")
+        if op=="status":
+            p.add_argument("target",nargs="?")
+        if op=="call":
+            p.add_argument("name")
+            p.add_argument("arguments",nargs="*")
+        if op=="read":
+            p.add_argument("target")
+            p.add_argument("--since",type=int,default=0)
+            p.add_argument("--limit",type=int,default=50)
+        if op=="batch":
+            p.add_argument("steps",nargs="+")
+        if op=="ui":
+            p.add_argument("action",choices=("tree","check","click","set","select","reveal","explain"))
+            p.add_argument("target",nargs="?")
+            p.add_argument("value",nargs="?")
+            p.add_argument("--include-hidden",action="store_true")
+        if op in ("observe","ui"):
+            p.add_argument("--size")
+        if op in ("read","capture","observe"):
+            p.add_argument("--output",required=op=="capture")
+        if op in ("capture","observe"):
+            capture_options(p)
+    return root
+
+
+def parse(args):
+    cmd=vars(PARSER.parse_args(args))
+    if "arguments" in cmd:
+        cmd["params"]=arguments(cmd.pop("arguments"))
+    if "steps" in cmd:
+        steps=[]
+        for s in cmd["steps"]:
+            name,*args=shlex.split(s)
+            steps.append((name,arguments(args)))
+        cmd["steps"]=steps
+    return cmd
+
+
+def external(value):
+    if isinstance(value,bytes):
+        return {"hex":value.hex()}
+    if value is cbor2.undefined:
+        return None
+    raise TypeError(type(value).__name__)
+
+
+def serialize(cmd,result):
+    """Metadata and bulk bytes are separate pipe messages."""
+    data=None
+    path=cmd.get("output")
+    if path and "error" not in result:
+        if cmd["op"]=="read":
+            data=result.get("data")
+            if not isinstance(data,bytes):
+                data=cbor2.dumps(result)
+            result=dict(next=result.get("next"))
+        elif "png" in result:
+            data=result.pop("png")
+            if data.startswith(b"\x89PNG"):
+                result["width"],result["height"]=struct.unpack(">II",data[16:24])
+        if data is not None:
+            result["path"]=path
+    meta=("!"+str(result["error"]) if "error" in result else json.dumps(result,default=external))
+    return meta.encode(),data
+
+
+PARSER=parser()
+
+
+def execute(exe,args):
+    """One authenticated stream. Never forward a path for a server-side write."""
+    from pathlib import Path
+    from multiprocessing.connection import Client
+    import sys,time
+    from common import SESSIONS,endpoint
+    import re
+    parser=argparse.ArgumentParser(prog="corig "+args[0])
+    parser.add_argument("--app",required=True)
+    if args[0]=="exec":
+        parser.add_argument("--file",type=Path,required=True)
+    o=parser.parse_args(args[1:])
+    if not re.fullmatch("[0-9a-f]{16}",o.app):
+        raise ValueError("Expected an application id")
+    def request(cmd):
+        command=dict(cmd)
+        op=command["op"]
+        if op.startswith("ui."):
+            command.update(op="ui",action=op[3:])
+        elif op=="call":
+            command.setdefault("params",{})
+        elif op in ("capture","observe"):
+            command.setdefault("view","dashboard")
+        elif op=="read":
+            command.setdefault("since",0)
+            command.setdefault("limit",50)
+        elif op=="batch":
+            command["steps"]=[(s["name"],s.get("params",{})) if isinstance(s,dict) else s for s in command["steps"]]
+        elif op not in ("status","inspect","ui"):
+            raise ValueError("Unsupported operation "+op)
+        command["persistent"]=True
+        raw=cbor2.dumps(command)
+        if len(raw)>65536:raise ValueError("Request too large")
+        pipe.send_bytes(raw)
+        if not pipe.poll(25):raise TimeoutError("Application response timeout")
+        result=cbor2.loads(pipe.recv_bytes(34*1024*1024))
+        if "error" in result:raise ValueError(result["error"])
+        if "png" in result:
+            path=Path(command["output"])
+            with path.open("xb") as stream:stream.write(result.pop("png"))
+            result["path"]=str(path.resolve())
+        return result
+
+    def step(cmd):
+        if cmd["op"] not in ("wait","assert"):
+            return request(cmd)
+        timeout=float(cmd.get("timeout",3))
+        if not 0<=timeout<=120:raise ValueError("Expected 0..120 seconds")
+        until=time.monotonic()+timeout
+        while True:
+            tree=request(dict(op="ui.tree"))
+            row=next((r for r in tree["controls"] if r["id"]==cmd["target"]),None)
+            if ((row is not None)==cmd.get("visible",True) and
+                ("value" not in cmd or (row and str(row.get("value"))==str(cmd["value"]))) and
+                ("enabled" not in cmd or (row and row["locked"]!=cmd["enabled"]))):
+                return dict(ok=True,revision=tree["revision"])
+            if cmd["op"]=="assert" or time.monotonic()>=until:
+                raise ValueError(f"Expected {cmd}, found {row}")
+            time.sleep(.025)
+
+    with Client(endpoint(o.app),family="AF_PIPE",authkey=(SESSIONS/o.app).read_bytes()) as pipe:
+        if args[0]=="exec":
+            commands=json.loads(o.file.read_text("utf-8-sig"))
+            if not isinstance(commands,list):raise ValueError("Expected an array")
+            results=[]
+            for index,cmd in enumerate(commands,1):
+                try:results.append(step(cmd))
+                except Exception as error:
+                    raise ValueError(f"Stopped at step {index}, no retries: {error}") from error
+            return dict(ok=True,results=results)
+        for line in sys.stdin:
+            cmd={}
+            try:
+                cmd=json.loads(line)
+                if not isinstance(cmd,dict):raise ValueError("Expected a command object")
+                answer=dict(id=cmd.get("id"),result=step(cmd))
+            except (ValueError,KeyError,TypeError) as error:
+                answer=dict(id=cmd.get("id") if isinstance(cmd,dict) else None,error=str(error))
+            print(json.dumps(answer,default=external),flush=True)

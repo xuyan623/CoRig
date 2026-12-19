@@ -16,6 +16,11 @@ LAYOUTS = ("instrument","workbench","monitor","experiment","analysis","workspace
 
 
 EXAMPLES = {
+    "shell":'ui.shell(pages, toolbar=ui.toolbar(connect), status=ui.statusbar(count))',
+    "form":'ui.form((ui.text_label("Speed"), ui.number("rpm")))',
+    "notice":'ui.notice(ui.value("Offline"), reconnect)',
+    "inspector":'ui.inspector(settings, apply)',
+    "hexadecimal":'ui.hexadecimal("ID", name="address", size=2)',
     "section":'ui.section("Output", ui.value("Current"), appearance="outlined")',
     "Style":'ui.button("Reset", **ui.Style(radius=6, border="border"))',
     "custom":'ui.custom("views/meter.html", state=read, actions={"reset": reset}, name="meter")',
@@ -31,11 +36,12 @@ EXAMPLES = {
 def commands(cmds, packaged):
     """Packaged applications only expose live control inspection."""
     u = cmds.add_parser("ui",help="Inspect Web controls, or review a trusted project offline")
-    u.add_argument("action",choices=("tree","click","set","select","check","capture","review","catalog","describe"))
+    u.add_argument("action",choices=("tree","click","set","select","check","reveal","explain","capture","review","catalog","describe"))
     u.add_argument("target",nargs="?")
     u.add_argument("value",nargs="?")
     u.add_argument("--app")
     u.add_argument("--size")
+    u.add_argument("--include-hidden",action="store_true")
     u.add_argument("--all-pages",action="store_true")
     u.add_argument("--output",type=Path)
     mode=u.add_mutually_exclusive_group()
@@ -47,6 +53,12 @@ def commands(cmds, packaged):
     u.set_defaults(packaged=packaged)
     if packaged:
         return
+    diagnose=cmds.add_parser("diagnose",help="Static review of a project without importing it")
+    diagnose.add_argument("entry",type=Path)
+    describe=cmds.add_parser("describe",help="Look up multiple UI factories")
+    describe.add_argument("names",nargs="+")
+    for flag in ("brief","events","examples","limitations"):
+        describe.add_argument("--"+flag,action="store_true")
     cmds.add_parser("capabilities",help="List available UI factories and offline review modes")
     cmds.add_parser("doctor",help="Verify runtime and toolchain")
     new = cmds.add_parser("new",help="Create an editable offline-ready starter")
@@ -280,12 +292,12 @@ def review(o,app,request):
             request(app,op="theme",theme=theme)
             request(app,op="language",language=language)
         def walk(route):
-            report=request(app,op="ui",action="tree",size=size if not route else None)
-            record=dict(size=report["size"],theme=theme,language=language,locale=report.get("locale"),
+            report=request(app,op="observe",output=bool(o.output),size=size if not route else None)
+            record=dict(revision=report['revision'],size=report["size"],theme=theme,language=language,locale=report.get("locale"),
                         pixel_ratio=report.get("pixel_ratio"),tabs=list(route),issues=report["issues"],advice=report.get("advice",[]))
             if o.output:
                 path=o.output/f"{len(results):03d}.png"
-                pic=request(app,op="capture",view="dashboard")
+                pic=report
                 if pic["shows"] or pic["activations"]:
                     raise ValueError("Unexpected visible window")
                 path.write_bytes(pic["png"])
@@ -353,6 +365,27 @@ def inventory(path):
 
 
 def execute(o,exe,start,request):
+    if o.op=="diagnose":
+        from migration import diagnose
+        entry=catalog.project_entry(o.entry)
+        files=[entry]
+        if (entry.parent/"src").is_dir():
+            files.extend(sorted((entry.parent/"src").rglob("*.py")))
+        return dict(files=len(files),advice=[dict(path=str(path),**row) for path in files
+                    for row in diagnose(ast.parse(path.read_text("utf-8-sig")))])
+    if o.op=="describe":
+        from argparse import Namespace
+        result=[]
+        for name in o.names:
+            row=execute(Namespace(op="ui",action="describe",target=name),exe,start,request)
+            if o.brief or o.events or o.examples or o.limitations:
+                keys=["name","signature"]
+                if o.events:keys.append("events")
+                if o.examples:keys.append("example")
+                if o.limitations:keys.append("limitations")
+                row={k:row[k] for k in keys}
+            result.append(row)
+        return result
     if o.op=="capabilities" or (o.op=="ui" and o.action in ("catalog","describe")):
         from corig import ui
         import inspect
@@ -367,6 +400,11 @@ def execute(o,exe,start,request):
         fn=catalog_ui[o.target]
         events=[k for k,v in inspect.getmembers(fn) if getattr(v,"__corig_action__",False) or k.startswith("on_")]
         return dict(name=o.target,signature=str(inspect.signature(fn)),events=events,
+                    limitations={"parameter_table":"Return actual readbacks or resolve the current ticket on the app thread.",
+                                 "plot":"One clock. Explicit units must be convertible.",
+                                 "hold_button":"A device-side timeout is still required.",
+                                 "workspace":"Usable widths are measured in CSS pixels.",
+                                 "custom":"Trusted local content only."}.get(o.target,""),
                     help=inspect.getdoc(fn) or "",example=EXAMPLES.get(o.target,""))
     if o.op=="new":
         from profiles import resolve,overrides
@@ -408,9 +446,9 @@ def execute(o,exe,start,request):
                                 **execute(job,exe,start,request)))
         return dict(ok=all(r["ok"] for r in reports),reports=reports)
     if o.op=="ui" and o.app:
-        if o.action not in ("tree","click","set","select","check"):
+        if o.action not in ("tree","click","set","select","check","explain","reveal"):
             raise ValueError("Review a project path instead of an active window")
-        report=request(o.app,op="ui",action=o.action,target=o.target,value=o.value,size=o.size)
+        report=request(o.app,op="ui",action=o.action,target=o.target,value=o.value,size=o.size,include_hidden=o.include_hidden)
         if o.action=="check":
             return dict(ok=not report["issues"],issues=report["issues"])
         return report

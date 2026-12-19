@@ -1,5 +1,6 @@
 // Native Windows entry, child lifetime and WebView surface for one application.
 #include <windows.h>
+#include <cstdlib>
 #include <dwmapi.h>
 #include <shlwapi.h>
 #include <shobjidl.h>
@@ -13,6 +14,7 @@
 #include <map>
 #include <sstream>
 
+#include "image.hpp"
 using namespace Microsoft::WRL;
 using namespace std;
 namespace fs = std::filesystem;
@@ -61,7 +63,7 @@ struct Surface
     }
 
     // Capture the browser's own composited surface without restoring its parent.
-    void capture()
+    void capture(CaptureOptions opts)
     {
         ComPtr<IStream> stream;
         if (FAILED(CreateStreamOnHGlobal(nullptr, TRUE, &stream)))
@@ -70,7 +72,7 @@ struct Surface
             return;
         }
         auto cb =
-            Callback<ICoreWebView2CapturePreviewCompletedHandler>([this, stream](HRESULT hr) -> HRESULT {
+            Callback<ICoreWebView2CapturePreviewCompletedHandler>([this, stream, opts](HRESULT hr) -> HRESULT {
                 STATSTG info{};
                 HGLOBAL data{};
                 if (FAILED(hr) || FAILED(stream->Stat(&info, STATFLAG_NONAME)) || !info.cbSize.QuadPart ||
@@ -78,6 +80,14 @@ struct Surface
                     FAILED(GetHGlobalFromStream(stream.Get(), &data)))
                 {
                     send("error capture\n");
+                    return S_OK;
+                }
+                if(opts.width||opts.w) {
+                    try {
+                        auto dataBytes=opts.transform(stream.Get());
+                        send("png "+to_string(dataBytes.size())+"\n");
+                        send(dataBytes);
+                    } catch(const exception&) { send("error image conversion\n"); }
                     return S_OK;
                 }
                 auto ptr = static_cast<const char *>(GlobalLock(data));
@@ -93,7 +103,7 @@ struct Surface
                 return S_OK;
             });
         if (FAILED(
-                web->CapturePreview(COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG, stream.Get(), cb.Get())))
+                web->CapturePreview(opts.jpeg?COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_JPEG:COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG, stream.Get(), cb.Get())))
             send("error preview\n");
     }
 
@@ -185,7 +195,16 @@ struct Surface
                     PostMessage(window, failed, 0, 0);
                 return S_OK;
             });
-        if (FAILED(CreateCoreWebView2EnvironmentWithOptions(nullptr, profile.c_str(), nullptr, env.Get())))
+        // Repeated readbacks of an occluded GPU surface can stall for seconds.
+        // Isolate the hidden compositor so it never changes an interactive profile.
+        auto folder=fs::path(profile);
+        static const bool offscreen=hidden && !GetEnvironmentVariableW(L"CORIG_SYSTEM_COMPOSITOR",nullptr,0) &&
+           !GetEnvironmentVariableW(L"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",nullptr,0);
+        if(offscreen) {
+            folder/=L"offscreen";
+            SetEnvironmentVariableW(L"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",L"--disable-gpu-compositing");
+        }
+        if (FAILED(CreateCoreWebView2EnvironmentWithOptions(nullptr, folder.c_str(), nullptr, env.Get())))
             PostMessage(window, failed, 0, 0);
     }
 
@@ -304,8 +323,12 @@ struct Surface
                          SWP_NOACTIVATE | SWP_NOZORDER | SWP_FRAMECHANGED);
             send("configured\n");
         }
-        else if (line == "capture" && web)
-            capture();
+        else if (line.starts_with("capture") && web) {
+            CaptureOptions opts;
+            istringstream values(line.substr(7));
+            values>>opts.width>>opts.x>>opts.y>>opts.w>>opts.h>>opts.jpeg;
+            capture(opts);
+        }
         else if (line == "show" && !hidden && !closing)
             ShowWindow(window, showMode);
         else if (line.starts_with("palette ") && web)
@@ -384,6 +407,9 @@ static LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM w, LPARAM l)
             return 0;
         case WM_SIZE:
             surface->resize();
+            return 0;
+        case WM_APP+42:
+            surface->pump();
             return 0;
         case WM_TIMER:
             if (w == tick)
@@ -571,6 +597,8 @@ static int launch(HINSTANCE instance, bool host, bool hidden, const fs::path &py
 #include "setup.hpp"
 #endif
 
+#include "fast.hpp"
+
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
 {
     int argc{};
@@ -578,8 +606,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     if (!argv)
         return 1;
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)))
-        return 1;
     bool host = argc >= 3 && wstring(argv[1]) == L"--host";
     bool hidden = host && wstring(argv[2]) == L"hidden";
     wchar_t exe[32768]{};
@@ -618,6 +644,17 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     Handle lease(CreateFile((root/L"VERSION").c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr),CloseHandle);
     const auto python = root / L"runtime" / L"python.exe";
 #endif
+    if(!host) {
+        try {
+            if(auto result=fast::run(root,argc,argv))return *result;
+        } catch(const exception& e) {
+            auto msg=string("corig: ")+e.what()+"\n";
+            DWORD n{};
+            WriteFile(GetStdHandle(STD_ERROR_HANDLE),msg.data(),DWORD(msg.size()),&n,nullptr);
+            return 1;
+        }
+    }
+    if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)))return 1;
     auto script = root / "sdk" / (host ? "worker.py" : "cli.py");
     wstring command =
         quote(python.wstring()) + L" -I -B -X utf8 " + quote(script.wstring()) + L" " + quote(exe);

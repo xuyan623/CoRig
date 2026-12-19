@@ -10,6 +10,20 @@ import catalog
 from versions import CURRENT, declared
 
 
+def diagnose(tree):
+    """Surface possible hot-path mistakes as advice. Do not execute or rewrite projects."""
+    for node in ast.walk(tree):
+        if isinstance(node,ast.Call) and ast.unparse(node.func)=="ui.canvas":
+            yield dict(line=node.lineno,code="fixed_canvas",hint="Check text scale and narrow layouts")
+        if not isinstance(node,ast.FunctionDef) or node.name not in ("state","snapshot","value"):continue
+        for item in ast.walk(node):
+            if isinstance(item,ast.AugAssign):
+                yield dict(line=item.lineno,code="state_mutation",hint="Avoid changing counters on inspection")
+            if isinstance(item,ast.Call) and ast.unparse(item.func).split(".")[-1] in (
+                    "sleep","send","write","recv","readline","wait","join","result","open","connect","poll"):
+                yield dict(line=item.lineno,code="state_io",hint="Read a snapshot. Move I/O to a worker")
+
+
 def migrate(o):
     """Copy source materials only. Never import a project or infer business behavior."""
     import authoring
@@ -25,7 +39,7 @@ def migrate(o):
             break
     ast.parse(revised)
     report=dict(entry=str(entry),declared=declared(entry),target=CURRENT,changes=changes,
-                review=[f"line {n.lineno}: check adaptive layout" for n in ast.walk(tree)
+                advice=list(diagnose(tree)),review=[f"line {n.lineno}: check adaptive layout" for n in ast.walk(tree)
                         if isinstance(n,ast.Call) and ast.unparse(n.func)=="ui.canvas"])
     if o.operation=="inspect":
         return report

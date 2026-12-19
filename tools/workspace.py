@@ -178,6 +178,19 @@ def publish(directory):
         kit = stage/"CoRig"
         key = installer.signing_key()
         release.publish(kit,None)
+        # Static facts belong to this exact signed kit. Never cache user resource lists.
+        from argparse import Namespace
+        import authoring
+        import json as codec
+        api=kit/"api"
+        api.mkdir()
+        def store(name,**args):
+            row=authoring.execute(Namespace(**args),None,None,None)
+            (api/(name+".json")).write_text(codec.dumps(row),"ascii")
+            return row
+        store("capabilities",op="capabilities")
+        for name in store("catalog",op="ui",action="catalog"):
+            store("ui-"+name,op="ui",action="describe",target=name)
         from public_docs import example
         example(work,kit=kit)
         (kit/"update.pub").write_text(installer.public(key),"ascii")

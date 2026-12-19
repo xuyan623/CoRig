@@ -3,7 +3,7 @@ from multiprocessing.connection import Listener
 import os
 from queue import Queue, Empty
 import sys
-from threading import Thread
+from threading import Event, Thread
 from typing import BinaryIO
 from urllib.parse import quote, parse_qsl, urlencode
 import time
@@ -71,23 +71,59 @@ def serve(app: App, cleanup: ExitStack) -> None:
             requests.put((None, {"op": "stop"}))
             replies.put("closed")
 
+    def connected(client):
+        """One authenticated channel per caller. Slow readers cannot stall the UI loop."""
+        with client:
+            try:
+                while client.poll(120):
+                    raw=client.recv_bytes(65536)
+                    native=raw.startswith(b"CR6")
+                    if native:
+                        import wire
+                        command=wire.parse(raw[3:].decode().removesuffix("\0").split("\0"))
+                    else:
+                        command=cbor2.loads(raw)
+                    if not isinstance(command,dict):
+                        return
+                    response=Queue(1)
+                    if command.get("op")=="stop":response.sent=Event()
+                    requests.put((response,command))
+                    result=response.get(timeout=25)
+                    if native:
+                        meta,data=wire.serialize(command,result)
+                        client.send_bytes((b"+" if data is not None else b"")+meta)
+                        if data is not None:
+                            client.send_bytes(b"+"+data)
+                        return
+                    client.send_bytes(cbor2.dumps(result))
+                    if command.get("op")=="stop":response.sent.set()
+                    if not command.get("persistent"):
+                        return
+            except (EOFError,OSError,Empty):
+                return
+            except Exception as exc:
+                try:
+                    client.send_bytes(("!"+str(exc)).encode())
+                except OSError:
+                    pass
+
     def accept() -> None:
         from multiprocessing import AuthenticationError
         while True:
             try:
                 client = listener.accept()
-                try:
-                    command = cbor2.loads(client.recv_bytes(65536))
-                    requests.put((client, command))
-                except (ValueError, OSError, EOFError, cbor2.CBORDecodeError):
-                    client.close()
+                Thread(target=connected,args=(client,),daemon=True).start()
             except (AuthenticationError, EOFError):
                 continue
             except OSError:
                 return
 
+    wake=0
+    import ctypes
     def exchange(message: str, expected: str) -> str | bytes:
         output.write((message + "\n").encode())
+        if wake:
+            ctypes.windll.user32.PostMessageW(wake,0x8000+42,0,0)
         try:
             result = replies.get(timeout=8)
         except Empty:
@@ -106,7 +142,10 @@ def serve(app: App, cleanup: ExitStack) -> None:
     last_snapshot = None
     errors = {}
 
+    revision=0
+    last_fields={}
     def snapshot() -> dict:
+        app._epoch+=1
         data = {name: {**device.state(), "action_error": errors.get(name, "")}
                 for name, device in app.devices.items()}
         return data
@@ -114,8 +153,21 @@ def serve(app: App, cleanup: ExitStack) -> None:
     windows = getattr(app.view, "windows", {})
     embedded = getattr(app.view, "native", {})
 
-    def frame(value: str, state: dict) -> None:
+    def submit_frame(view,fields):
+        nonlocal revision
+        # Stream buffers update independently. Do not resend unchanged field packets.
+        if last_fields.get(view)==fields and not app.notifications:
+            return
+        prefix="" if view=="dashboard" else f"to {view} "
+        exchange(prefix+"frame "+"|".join(quote(s,safe="") for s in fields),"painted")
+        last_fields[view]=fields
+        revision+=1
+
+    def frame(value: str, state: dict, only=None) -> None:
         nonlocal last_snapshot, last_notice
+        if only in windows:
+            submit_frame(only,[languages.text(windows[only]["title"]),*app.view.fields(state,only)])
+            return
         last_notice = app.notifications[0] if app.notifications else None
         if app.view:
             fields = [languages.text(app.title), *app.view.fields(state)]
@@ -127,10 +179,11 @@ def serve(app: App, cleanup: ExitStack) -> None:
                 fields[1] += "&"+urlencode({"notice":json.dumps(app.notifications[0])})
         else:
             fields = [languages.text(app.title), languages.text(app.heading), value, *app.actions]
-        exchange("frame " + "|".join(quote(s, safe="") for s in fields), "painted")
+        submit_frame("dashboard",fields)
+        if only:return
         for key, spec in windows.items():
             data = [languages.text(spec["title"]), *app.view.fields(state, key)]
-            exchange(f"to {key} frame " + "|".join(quote(s, safe="") for s in data), "painted")
+            submit_frame(key,data)
         last_snapshot = state
 
     language_override = ""
@@ -165,6 +218,7 @@ def serve(app: App, cleanup: ExitStack) -> None:
         if app.heading is not None:
             message = "palette " + urlencode(dict(colors, choices=",".join(themes.available()), **locale_state,
                                              preferences=json.dumps(view_settings.read(),ensure_ascii=False)))
+            last_fields.clear()
             exchange(message, "painted")
             for key in windows:
                 exchange(f"to {key} "+message, "painted")
@@ -173,7 +227,7 @@ def serve(app: App, cleanup: ExitStack) -> None:
         current = colors
         return True
 
-    def perform(name: str, params: dict, *, exercise=False):
+    def perform(name: str, params: dict, *, exercise=False, paint=True):
         nonlocal override, language_override
         if name == "_preferences":
             view_settings.save(params["key"], params["value"])
@@ -251,7 +305,7 @@ def serve(app: App, cleanup: ExitStack) -> None:
             app.notifications[0]["owner"] = target
             raise
         finally:
-            if app.heading is not None:
+            if paint and app.heading is not None:
                 frame(str(app.value()), snapshot())
 
     def read(target: str, since: int, limit: int) -> dict:
@@ -287,10 +341,24 @@ def serve(app: App, cleanup: ExitStack) -> None:
                 return dict(data=chunk, next=start+len(chunk), gap=since<first, first=first)
         raise ValueError("Use a readable console, curve, terminal or port.rx/port.tx")
 
-    def dispatch(cmd: dict, *, exercise=False) -> dict:
+    def dispatch(cmd: dict, *, exercise=False, observed=None) -> dict:
         """Filter at the producer so routine actions do not transport device histories."""
+        app._epoch+=1
         op = cmd["op"]
         full = cmd.get("full", False)
+        nonlocal revision
+        if op=="observe":
+            if not os.getenv("CORIG_HIDDEN")=="1" and cmd.get("size"):
+                raise ValueError("Cannot resize a visible window")
+            if cmd.get("view","dashboard")!="dashboard":
+                raise ValueError("Use capture --view for secondary views")
+            report=dispatch(dict(op="ui",action="tree",size=cmd.get("size"),include_hidden=True))
+            if cmd.get("output"):
+                report.update(dispatch(dict(cmd,op="capture",view="dashboard"),observed=report))
+            return report
+        if op=="list":
+            summary=dispatch({"op":"status"})
+            return {k:summary[k] for k in ("app","title","pid","view","visible")}
         if op=="exercise":
             # Only a named sequence already declared by this offline project can act.
             if not exercise_name or not preview or os.getenv("CORIG_HIDDEN")!="1":
@@ -322,14 +390,18 @@ def serve(app: App, cleanup: ExitStack) -> None:
                     raise ValueError("Only hidden windows can be resized")
                 width,height = map(int,cmd["size"].split("x"))
                 exchange(f"viewport {width} {height}", "viewport")
-            frame(str(app.value()),snapshot())
-            payload = quote(json.dumps(cmd),safe="")
+            frame(str(app.value()),snapshot(),"dashboard")
+            payload = quote(json.dumps(dict(cmd,action="tree") if cmd["action"]=="check" else cmd),safe="")
             report = json.loads(exchange("frame @ui:"+payload,"ui")[3:])
             if report.get("failure"):
                 raise ValueError(report["failure"])
             if "dispatch" in report:
                 name,values = report.pop("dispatch")
                 perform(name,values,exercise=exercise)
+            if cmd["action"] not in ("tree","check","explain") or cmd.get("size"):revision+=1
+            report["revision"]=revision
+            if cmd["action"]=="check":
+                return dict(ok=not report["issues"],issues=report["issues"])
             return report
         if op == "language":
             if cmd["language"]:
@@ -347,11 +419,17 @@ def serve(app: App, cleanup: ExitStack) -> None:
             return read(cmd["target"], cmd["since"], cmd["limit"])
         if op == "batch":
             results = []
-            for i, (name, params) in enumerate(cmd["steps"]):
-                try:
-                    results.append(perform(name, params))
-                except Exception as exc:
-                    raise ValueError(f"Step {i+1} ({name}) failed after {i} successful calls: {exc}") from exc
+            # Check each action against current state. Paint once, including partial failure.
+            try:
+                for i, (name, params) in enumerate(cmd["steps"]):
+                    app._epoch+=1
+                    try:
+                        results.append(perform(name, params,paint=False))
+                    except Exception as exc:
+                        raise ValueError(f"Step {i+1} ({name}) failed after {i} successful calls: {exc}") from exc
+            finally:
+                if not station and app.heading is not None:
+                    frame(str(app.value()),snapshot())
             return dict(ok=True, results=results)
         if op == "call":
             answer = perform(cmd["name"], cmd["params"])
@@ -359,6 +437,7 @@ def serve(app: App, cleanup: ExitStack) -> None:
                 return dict(ok=True, result=answer) if answer is not None else dict(ok=True)
         elif op not in ("capture", "status", "inspect"):
             raise ValueError("Unsupported command")
+        started=time.perf_counter()
         target = cmd.get("target")
         if target:
             name, *parts = target.split(".")
@@ -388,9 +467,14 @@ def serve(app: App, cleanup: ExitStack) -> None:
                     view = cmd["view"]
                 if not view or cmd.get("view") != view:
                     raise ValueError("No matching view in this application")
-                for display in displays.values():
-                    display.publish()
-                frame(str(app.value()), snapshot())
+                if observed is None:
+                    for key,display in displays.items():
+                        if key.startswith(view+"."):display.publish()
+                    if cmd.get("region"):
+                        if view!="dashboard":raise ValueError("Regions require the dashboard")
+                        observed=dispatch(dict(op="ui",action="tree"))
+                    else:
+                        frame(str(app.value()), snapshot(),view)
             prefix = f"to {view} " if view in windows else ""
             _, hwnd, visible, minimized, shows, activations = exchange(prefix+"state", "state").split()
             window = dict(hwnd=int(hwnd), visible=bool(int(visible)), minimized=bool(int(minimized)),
@@ -428,7 +512,34 @@ def serve(app: App, cleanup: ExitStack) -> None:
                                 info["actions"].append(path)
                                 info["interfaces"][path] = schema
         if op == "capture":
-            info["png"] = station.capture(cmd["view"]) if station else exchange(prefix+"capture", "png")
+            painted=time.perf_counter()
+            mode=cmd.get("mode","full")
+            if mode=="after" and cmd.get("after") is None:
+                raise ValueError("Supply --after revision")
+            if cmd.get("after") is not None and revision<cmd["after"]:
+                raise ValueError("Requested revision is not ready")
+            jpeg=cmd.get("format")=="jpeg"
+            width=cmd.get("width")
+            if width is None:width=960 if mode=="preview" else 0
+            if not 0<=width<=8192:raise ValueError("Invalid width")
+            box=[0]*4
+            if cmd.get("region") or mode=="region":
+                matches=[row for row in (observed or {}).get("controls",[]) if row["id"]==cmd.get("region") and row.get("rect")]
+                if len(matches)!=1:raise ValueError("Expected one visible region")
+                box=[round(n*observed["pixel_ratio"]) for n in matches[0]["rect"]]
+                if min(box)<0:raise ValueError("Region beyond viewport")
+            if station and (width or jpeg or any(box)):raise ValueError("Use full PNG for native views")
+            command="capture "+" ".join(map(str,[width,*box,int(jpeg)]))
+            data=station.capture(cmd["view"]) if station else exchange(prefix+command, "png")
+            info["revision"]=revision
+            info["stream_frames"]={k:m.get("frames") for k,m in metrics.items()}
+            if mode=="changed":
+                from hashlib import sha256
+                info["digest"]=sha256(data).hexdigest()
+                info["changed"]=info["digest"]!=cmd.get("digest")
+            if info.get("changed",True):info["png"]=data
+            if cmd.get("timing"):
+                info["ms"]=dict(prepare=(painted-started)*1000,capture=(time.perf_counter()-painted)*1000)
         return info
 
     preview = os.getenv("CORIG_PREVIEW")=="1"
@@ -466,6 +577,7 @@ def serve(app: App, cleanup: ExitStack) -> None:
             if app.window.get("remember",True) and not app.window.get("fullscreen"):
                 placement = view_settings.Placement(int(exchange("state","state").split()[1]))
         exchange("init " + str(app.page), "ready")
+        wake=int(exchange("state","state").split()[1])
         for key, spec in windows.items():
             exchange(f"window {key} {spec['width']} {spec['height']}", "created")
             title = " ".join(("CoRig" if spec["title"].startswith("@tr:") else spec["title"]).splitlines())
@@ -497,6 +609,7 @@ def serve(app: App, cleanup: ExitStack) -> None:
         Thread(target=accept, daemon=True).start()
         token = session.with_suffix(".tmp")
         token.write_bytes(secret)
+        session.with_suffix(".fast").touch()
         token.replace(session)
         try:
             while True:
@@ -542,17 +655,15 @@ def serve(app: App, cleanup: ExitStack) -> None:
                 except Exception as exc:
                     result = {"error": str(exc)}
                 if client:
-                    with client:
-                        try:
-                            client.send_bytes(cbor2.dumps(result))
-                        except OSError:
-                            pass
+                    client.put(result)
                 elif "error" in result:
                     print(result["error"], file=sys.stderr)
                 if op == "stop":
+                    if client:client.sent.wait(1)
                     break
         finally:
             try:
                 cleanup.close()
             finally:
                 session.unlink(missing_ok=True)
+                session.with_suffix(".fast").unlink(missing_ok=True)
