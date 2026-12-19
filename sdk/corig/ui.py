@@ -279,7 +279,7 @@ def toolbar(*items, secondary=(), **style):
 
 def menu(*items, icon="ellipsis", tooltip="@tr:more", **style):
     """Place infrequent actions in a keyboard-accessible disclosure."""
-    return Layout("menu", items, icon=icon, tooltip=tooltip, **_style(style))
+    return Layout("menu", items, icon=icon, tooltip=tooltip, navigation=style.pop("navigation",""),**_style(style))
 
 
 def timeline(device, *, name="timeline", **style):
@@ -318,7 +318,7 @@ def tabs(pages: dict=None, **style):
     """Use a mapping of tab captions to child layouts."""
     if pages is None:
         pages,style=style,{}
-    return Layout("tabs", tuple(pages.values()), captions=list(pages), **_style(style))
+    return Layout("tabs", tuple(pages.values()), captions=list(pages), navigation=style.pop("navigation",""),**_style(style))
 
 
 def split(first, second, *, ratio=.5, vertical=False, **style):
@@ -531,7 +531,7 @@ def statusbar(*items, **style):
 
 
 def drawer(title,*items,**style):
-    return Layout("drawer",items,title=title,**_style(style))
+    return Layout("drawer",items,title=title,navigation=style.pop("navigation",""),**_style(style))
 
 
 def connection(device,*actions,**style):
@@ -641,7 +641,7 @@ def events(device,field,*,limit=80,name="",**style):
     return View(device,"events",name=name,field=field,limit=max(1,int(limit)),**_style(style))
 
 
-def task(device,field,label,*,cancel=None,retry=None,maximum=100,**style):
+def task(device,field="progress",label="",*,cancel=None,retry=None,maximum=100,**style):
     """Progress and application-owned actions. The device checks whether each is allowed."""
     parts=[progress(device,field,label,maximum=maximum)]
     for method,caption in ((cancel,"@tr:task_cancel"),(retry,"@tr:task_retry")):
@@ -678,6 +678,7 @@ class Parameters:
         if not fields or len(fields)!=len(self.fields) or not all(self.fields):
             raise ValueError("Give each parameter a unique name")
         self.submit, self.read = apply,read
+        self.ticket=0
         self.confirmed = self.pending = None
         self.initial = self.values()
         self.error = ""
@@ -691,14 +692,25 @@ class Parameters:
             raise ValueError("Parameter names differ")
         return {k:f.parse(values[k]) for k,f in self.fields.items()}
 
-    def confirm(self,values):
+    def invalidate(self):
+        """Retire device evidence and all outstanding replies on a target change."""
+        self.ticket+=1
+        self.confirmed=self.pending=None
+        self.error=""
+        for name,field in self.fields.items():field.set_state(self.initial[name])
+
+    def confirm(self,values,ticket=None):
         """Only device evidence advances the confirmed values."""
+        if ticket is not None and (ticket!=self.ticket or self.pending is None):return False
         previous=self.pending
         self.confirmed = self.validate(values)
         self.pending = None
         self.error = "Readback mismatch" if previous and self.confirmed!=previous else ""
 
-    def reject(self,reason):
+        return True
+
+    def reject(self,reason,ticket=None):
+        if ticket is not None and (ticket!=self.ticket or self.pending is None):return False
         self.pending = None
         self.error = str(reason)
 
@@ -732,6 +744,7 @@ class Parameters:
         for f in self.fields.values():
             f.authorize()
         self.error = ""
+        self.ticket+=1
         self.pending = self.validate(self.values() if not key else {**self.confirmed,key:self.fields[key].value})
         try:
             reply = self.submit(self.pending.copy())
@@ -857,8 +870,9 @@ class hold_button(Control):
 
 
 def workspace(*,center,left=None,right=None,toolbar=None,bottom=None,breakpoints=(780,1120),
-              density="standard",**style):
+              density="standard",navigation="",**style):
     """Keep center and primary controls mounted while side regions collapse."""
+    if density=="normal":density="standard"
     narrow,wide=breakpoints
     if not 320<=narrow<wide or density not in ("compact","standard","comfortable"):
         raise ValueError("Invalid workspace breakpoints or density")
@@ -868,7 +882,7 @@ def workspace(*,center,left=None,right=None,toolbar=None,bottom=None,breakpoints
             regions.append(Layout("region",(_area(content),),role=role))
     if center is None:
         raise ValueError("Supply workspace center")
-    return Layout("workspace",regions,narrow=narrow,wide=wide,density=density,**_style(style))
+    return Layout("workspace",regions,navigation=navigation,narrow=narrow,wide=wide,density=density,**_style(style))
 
 
 def modes(pages,*,current,**style):
@@ -879,15 +893,68 @@ def modes(pages,*,current,**style):
 
 class ParameterGrid(Parameters):
     """Keyed partial transactions. Only an explicit reply can confirm a device value."""
-    def __init__(self,fields,read,write):
-        super().__init__(*fields,apply=write,read=read)
+    def __init__(self,fields,read,write,source=None):
+        if source is not None and fields:
+            raise ValueError("Choose fixed fields or a keyed source")
+        self.source=source
+        self.ticket=0
+        self.transaction=None
+        if source is None:
+            super().__init__(*fields,apply=write,read=read)
+        else:
+            self.fields,self.initial={},{}
+            self.submit,self.read=write,read
+            self.pending=self.confirmed=None
+            self.error=""
         self.actual={}
         self.failures={}
         self.edited=set()
-        if not all(isinstance(f,(number,text)) and not isinstance(f,(select,switch)) for f in fields):
-            raise TypeError("Use named numeric or text fields")
+        if not all(isinstance(f,text) for f in fields):
+            raise TypeError("Use named parameter editors")
+        self.sync()
+
+    def invalidate(self):
+        """Call on disconnect or device switch, before accepting another reply."""
+        self.ticket+=1
+        self.transaction=None
+        self.actual.clear()
+        self.failures.clear()
+        self.edited.clear()
+        for k,f in self.fields.items():
+            f.set_state(self.initial[k])
+
+    def sync(self):
+        """A source yields named editors. Preserve valid drafts across reordering."""
+        if self.source is None:return
+        rows=list(self.source())
+        if not all(isinstance(f,text) and f.name for f in rows):
+            raise ValueError("Expected named editors")
+        fields={f.name:f for f in rows}
+        if len(fields)!=len(rows):raise ValueError("Duplicate parameter")
+        if tuple(self.fields.items())==tuple(fields.items()):return
+        keep=set()
+        initial={}
+        for k,f in fields.items():
+            old=self.fields.get(k)
+            initial[k]=f.value
+            if type(f) is type(old):
+                try:
+                    if k in self.actual:f.parse(self.actual[k])
+                    if k in self.edited:f.set_state(f.parse(old.value))
+                    keep.add(k)
+                    if old is f:initial[k]=self.initial[k]
+                except ValueError:
+                    pass
+        for k in self.fields.keys()-keep:
+            self.actual.pop(k,None)
+            self.failures.pop(k,None)
+            self.edited.discard(k)
+            if self.transaction and k in self.transaction[0]:
+                self.transaction=None
+        self.fields,self.initial=fields,initial
 
     def keys_for(self,key):
+        self.sync()
         if key and key not in self.fields:
             raise ValueError("Unknown parameter")
         return [key] if key else list(self.fields)
@@ -895,6 +962,7 @@ class ParameterGrid(Parameters):
     @expose
     def edit(self,key,value):
         """Draft only. No change callback or device write on an editor event."""
+        self.sync()
         f=self.fields[key]
         f.authorize()
         f.set_state(value)
@@ -911,13 +979,28 @@ class ParameterGrid(Parameters):
         """The adapter returns a mapping. Missing or invalid rows fail independently."""
         if not keys:
             raise ValueError("No changed writable parameters")
+        if self.transaction:raise ValueError("Readback pending")
         try:
+            self.ticket+=1
+            self.transaction=(keys,values)
             reply=self.read(tuple(keys)) if values is None else self.submit(values.copy())
-            if not isinstance(reply,dict):
-                raise ValueError("Expected keyed readback")
+            if reply is None:return
+            self.resolve(self.ticket,reply)
         except Exception as exc:
+            if not self.transaction:raise
+            self.transaction=None
             self.failures.update(dict.fromkeys(keys,str(exc)))
             raise
+
+    def resolve(self,ticket,reply):
+        """Complete a deferred transaction on the app thread with its original ticket."""
+        self.sync()
+        if not self.transaction or ticket!=self.ticket:return False
+        keys,values=self.transaction
+        self.transaction=None
+        if not isinstance(reply,dict):
+            self.failures.update(dict.fromkeys(keys,"Expected keyed readback"))
+            raise ValueError("Expected keyed readback")
         for key in keys:
             try:
                 if key not in reply:
@@ -934,6 +1017,8 @@ class ParameterGrid(Parameters):
                 self.failures[key]=str(exc)
         if any(k in self.failures for k in keys):
             raise ValueError("Readback failed: "+", ".join(k for k in keys if k in self.failures))
+
+        return True
 
     @expose
     def read_rows(self,key=""):
@@ -969,15 +1054,19 @@ class ParameterGrid(Parameters):
         self.failures.clear()
 
     def state(self):
-        return dict(rows=[dict(key=k,label=f.label,unit=f.unit,value=f.value,current=self.actual.get(k),
+        self.sync()
+        return dict(ticket=self.ticket,pending=bool(self.transaction),
+                    rows=[dict(key=k,label=_resolve(f.label),unit=_resolve(f.unit),value=f.value,current=self.actual.get(k),
+                               choices=f.options() if isinstance(f,select) else None,
+                               toggle=isinstance(f,switch),bounds=f.bounds() if isinstance(f,number) else None,
                                dirty=k in self.edited and f.value!=self.actual.get(k),
                                error=self.failures.get(k,""),numeric=isinstance(f,number),**f.flags())
                           for k,f in self.fields.items()])
 
 
-def parameter_table(*fields,read,write,name="parameters",**style):
+def parameter_table(*fields,read,write,source=None,name="parameters",**style):
     """Batch read(keys) and write(changes) return mappings of actual device values."""
-    return View(ParameterGrid(fields,read,write),"parameter_grid",name=name,**_style(style))
+    return View(ParameterGrid(fields,read,write,source),"parameter_grid",name=name,**_style(style))
 
 
 def parameter(label,*,name,read,apply,**options):
@@ -1012,11 +1101,11 @@ def overlay(*items,**style):
 
 def dialog(title,*items,**style):
     """An explicit local modal with a keyboard-accessible close action."""
-    return Layout("dialog",items,title=title,**_style(style))
+    return Layout("dialog",items,title=title,navigation=style.pop("navigation",""),**_style(style))
 
 
 def popover(title,*items,**style):
-    return Layout("popover",items,title=title,**_style(style))
+    return Layout("popover",items,title=title,navigation=style.pop("navigation",""),**_style(style))
 
 
 def divider(*,vertical=False,**style):
@@ -1070,3 +1159,37 @@ def repeat(items,*,key,render,name="",**style):
     """Repeat a control group by stable key. Bind changing fields to live data."""
     from corig.components import Repeater
     return View(Repeater(items,key,render),"repeat",name=name,**_style(style))
+
+
+class hexadecimal(text):
+    """Unsigned hexadecimal parameter with a fixed byte width."""
+    def __init__(self,label,*,size=2,value="0",**options):
+        if not isinstance(size,int) or not 1<=size<=32:raise ValueError("Invalid byte width")
+        self.size=size
+        super().__init__(label,value=self.parse(value),**options)
+
+    def parse(self,raw):
+        n=int(raw,16) if isinstance(raw,str) else int(raw)
+        if not 0<=n<1<<(8*self.size):raise ValueError("Hex value out of range")
+        return f"0x{n:0{2*self.size}X}"
+
+
+def shell(content,*,toolbar=None,status=None,settings=True,**style):
+    """One global settings anchor around multiple mounted workspaces."""
+    children=[_area(x) for x in (toolbar,content,status) if x is not None]
+    return Layout("shell",children,settings=settings,**_style(style))
+
+
+def form(*pairs,**style):
+    """Align pairs of label views and editors, allowing the value column to grow."""
+    return Layout("form",[row(label,editor) for label,editor in pairs],**_style(style))
+
+
+def inspector(*items,**style):
+    """Scrollable side panel with a boundary toward adjacent content."""
+    return Layout("inspector",items,**_style(style))
+
+
+def notice(*items,**style):
+    """Inline message with optional actions."""
+    return Layout("notice",items,**_style(style))

@@ -4,3 +4,5 @@
 ## 让分区说明操作关系
 
 沿任务顺序摆放主操作、反馈和辅助设置。工具与标题放进 ui.section 的 tools，同组靠间距，相邻组用 divided，独立操作区可用 outlined 或 inset。状态短词可用 badge，单位紧邻读数。避免每个控件都套框。用 app.style 设置同类默认值，局部可覆盖。需要特殊仪表时可用 ui.custom 接入自包含 HTML，列出具名动作，保留可自动操作的入口。
+
+用 shell 统一跨页工具和状态，form 对齐标签与编辑器，inspector 分隔次区，notice 只展示当前异常。

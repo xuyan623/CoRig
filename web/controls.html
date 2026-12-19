@@ -212,11 +212,11 @@ body:has(main>.desk:only-child){padding:0;max-width:none}
 .rail{width:7px;cursor:col-resize;touch-action:none;background:linear-gradient(90deg,transparent 3px,var(--border) 3px 4px,transparent 4px)}
 .rail:hover{background:var(--accent)}
 .channels{flex:none;max-width:44%;background:var(--surface);padding:6px 7px;overflow:auto}
-.channel{height:34px;border-bottom:1px solid var(--border)}
+.channel{min-height:34px;border-bottom:1px solid var(--border)}
 .scope .channel input[type=checkbox]{appearance:auto;accent-color:var(--accent);width:14px;height:14px;padding:0;flex:none}
 .channel input[type=checkbox]:before{display:none}
 .scope .channel input[type=color]{border:none;background:none;width:19px;height:21px;cursor:pointer;padding:0;flex:none}
-.scope .channel button{background:none;flex:1;font:13px var(--family);padding:0;border:0;text-align:left}
+.scope .channel button{background:none;flex:1;white-space:normal;overflow-wrap:anywhere;min-height:30px;font:13px var(--family);padding:0;border:0;text-align:left}
 .channel b{font:13px Consolas}
 .channel:has(:not(:checked)[type=checkbox]) :is(button,b){opacity:.45}
 .channel:hover{background:var(--hover)}
@@ -373,7 +373,7 @@ main>.canvas:only-child{margin-top:46px}
 .parameter_grid table{width:100%;text-align:left;border-collapse:collapse;font-size:inherit}
 .parameter_grid th{position:sticky;top:0;background:var(--raised);text-align:left;resize:horizontal;overflow:auto;cursor:pointer}
 .parameter_grid :is(th,td){padding:3px 6px;border-bottom:1px solid var(--border);white-space:nowrap}
-.parameter_grid td input{width:100%;min-width:84px;font:inherit;padding-inline:6px}
+.parameter_grid td :is(input:not([type=checkbox]),select){width:100%;min-width:84px;font:inherit;padding-inline:6px}
 .parameter_grid tr.changed input{border-color:var(--warning)}
 .parameter_grid .issue{color:var(--danger);white-space:normal}
 .parameter_grid button{padding-inline:8px}
@@ -439,6 +439,27 @@ main:not(:has(>.workspace)){font-size:calc(1rem * var(--reading,1))}
 [data-focused]:focus-within{outline:2px solid var(--ui-focus)}
 [data-pressed]:active{background:var(--ui-pressed)}
 [data-disabled]:is([data-locked],[inert]){background:var(--ui-disabled)}
+.scope .channel button,.scope .channel b,.scope .scope-read{font-size:14px}
+.scope .channel input[type=color],.scope .channel button{min-height:26px;min-width:24px}
+.scope .bar :is(button,input,select){min-height:26px;font-size:14px}
+.workspace .scope :is(label,select,input,button,.scope-read,.channel b){font-size:calc(14px * var(--reading,1))}
+body:has(main>.shell){padding:0}
+.layout.shell{display:flex;flex-direction:column;height:100dvh;min-height:0;gap:0}
+.layout.shell>.toolbar{display:flex;flex-wrap:wrap;gap:8px;padding:6px 12px;border-bottom:1px solid var(--border);background:var(--surface)}
+.layout.shell>.toolbar>.row{min-height:0;padding:0;border:0;display:flex}
+.layout.shell>.toolbar #settings{position:static;margin-left:auto}
+.layout.shell>.tabs>.workspace{min-height:0;height:100%}
+.layout.shell .workspace>.tools:empty,.layout.shell .workspace>.tools:not(:has(>:not([hidden]))){display:none}
+.layout.shell .workspace>.tools:has(>button:not([hidden])){display:flex}
+.layout.shell>.workspace,.layout.shell>.tabs{flex:1;min-height:0}
+.layout.form{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.layout.form>.horizontal{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.4fr);gap:8px;align-items:center}
+.layout.form>.horizontal>.row{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px}
+.layout.form>.horizontal>.row label{overflow-wrap:break-word}
+.layout.inspector{border-inline-start:1px solid var(--border);padding:12px;overflow:auto}
+.layout.notice{padding:8px 12px;border-left:3px solid var(--accent);background:var(--surface)}
+[data-density=compact]{--spacing:5px}
+[data-density=comfortable]{--spacing:12px}
 </style>
 <aside id="settings"><button></button><div popover class="rig-menu plot-menu">
 <label><span data-tr="text_scale"></span><select id="reading"><option value="1">100%</option><option value="1.1">110%</option><option value="1.25">125%</option><option value="1.5">150%</option></select></label>
@@ -507,7 +528,24 @@ function style(el,s){
     if(s.radius)input.style.borderRadius=px(s.radius)
   }
 }
+// Navigation actions carry no business operation. They only disclose an existing UI subtree.
+function disclosure(button,body,id,kind){
+  button.dataset.navigation=id
+  button.dataset.kind=kind
+  body.disclosure=button
+}
+function hiddenBy(node){
+  for(let p=node;p;p=p.parentElement){
+    if(p.classList.contains('suppressed'))return {reason:'condition'}
+    if(p.matches('details')&&p.disclosure?.contains(node))continue
+    if(p.matches('details:not([open]),dialog:not([open]),[popover]:not(:popover-open),[hidden]')){
+      const button=p.disclosure
+      return {reason:button?'collapsed':'container',reveal:button?.dataset.navigation}
+    }
+  }
+}
 function layout(parent,s,params){
+  const nav=s.navigation||s.kind+'.'+nodes.length
   if(s.kind==='dialog'||s.kind==='popover'){
     const open=add(parent,'button','',s.title)
     const modal=s.kind==='dialog'
@@ -518,6 +556,8 @@ function layout(parent,s,params){
     close.ariaLabel=rigUI.resolve(s.title)
     close.onclick=()=>modal?panel.close():panel.hidePopover()
     style(panel,s)
+    disclosure(open,panel,nav,s.kind)
+    close.dataset.navigation=nav+'.close'
     panel.trigger=open
     return panel
   }
@@ -535,12 +575,17 @@ function layout(parent,s,params){
     }else if(s.element==='divider')el.role='separator'
     else if(s.element!=='spacer')el.caption=add(el,/^h[1-6]$/.test(s.element)?s.element:'span','',s.text)
   }
-  if(s.kind==='drawer')add(el,'summary','',s.title)
+  if(s.kind==='drawer')disclosure(add(el,'summary','',s.title),el,nav,'drawer')
   if(s.density)el.dataset.density=s.density
   const key='layout:'+nodes.length+':'+s.kind
   if(s.kind==='drawer'){
     el.open=remember(key)==='true'
     el.ontoggle=()=>remember(key,el.open)
+  }
+  if(s.kind==='shell')el.finish=()=>{
+    const settings=document.getElementById('settings')
+    settings.hidden=s.settings==='false'||s.settings==='False'
+    if(!settings.hidden&&el.firstElementChild.matches('.toolbar'))el.firstElementChild.append(settings)
   }
   if(s.kind==='workspace')el.finish=()=>{
     const region=role=>el.querySelector(':scope > [data-role="'+role+'"]')
@@ -553,6 +598,7 @@ function layout(parent,s,params){
     for(const side of ['left','right']){
       if(!region(side))continue
       const b=buttons[side]=add(tools,'button','',side==='left'?'@tr:panel_left':'@tr:panel_right')
+      disclosure(b,region(side),nav+'.'+side,'region')
       b.onclick=()=>{opened=opened===side?'':side;arrange()}
     }
     const arrange=()=>{
@@ -569,6 +615,7 @@ function layout(parent,s,params){
         panel.style.resize=small?'none':'horizontal'
       }
       center.hidden=!!opened
+      center.disclosure=buttons[opened]
       el.style.gridTemplateColumns=[left&&!left.hidden?(opened?'minmax(0,1fr)':'auto'):'',
         center.hidden?'':'minmax(0,1fr)',right&&!right.hidden?(small?'minmax(0,1fr)':'auto'):''].join(' ')
     }
@@ -603,6 +650,7 @@ function layout(parent,s,params){
     const trigger=rigUI.action(add(el,'button'),'ellipsis','@tr:more')
     const body=add(el,'div','toolbar')
     content=body
+    disclosure(trigger,body,nav,'overflow')
     const compact=()=>{
       const narrow=innerWidth<1100
       if(body.matches(':popover-open'))body.hidePopover()
@@ -625,6 +673,7 @@ function layout(parent,s,params){
     const trigger=rigUI.action(add(el,'button'),s.icon,s.tooltip)
     content=add(el,'div','rig-menu')
     content.popover='auto'
+    disclosure(trigger,content,nav,'menu')
     trigger.popoverTargetElement=content
     content.ontoggle=()=>{
       if(!content.matches(':popover-open'))return
@@ -664,6 +713,7 @@ function layout(parent,s,params){
   if(s.kind==='tabs'){
     const bar=add(el,'div','tabbar')
     const select=i=>Array.from(el.children).slice(1).forEach((child,k)=>{
+      disclosure(bar.children[k],child,nav+'.'+k,'tab')
       child.hidden=i!==k
       bar.children[k].setAttribute('aria-selected',i===k)
     })
@@ -1249,18 +1299,30 @@ function parameterGrid(parent,s){
     const end=selected.length>120?first+Math.ceil(list.clientHeight/height)+24:selected.length
     start=first
     const spacer=n=>{if(n>0)add(body,'tr').style.height=n*height+'px'}
+    const active=body.contains(document.activeElement)?document.activeElement:null
+    const focused=active?.dataset.key
     body.replaceChildren()
     spacer(first)
     for(const r of selected.slice(first,end)){
       const tr=add(body,'tr',r.dirty?'changed':'')
       add(tr,'td','',r.label).title=r.key
       add(tr,'td').textContent=r.current??'—'
-      const edit=add(add(tr,'td'),'input')
+      const edit=add(add(tr,'td'),r.choices?'select':'input')
+      edit.dataset.key=r.key
       edit.setAttribute('aria-label',rigUI.resolve(r.label))
-      edit.value=r.value
+      if(r.choices)r.choices[0].forEach((v,i)=>edit.add(new Option(rigUI.resolve(r.choices[1][i]??v),v)))
+      if(r.bounds)Object.assign(edit,{type:'number',min:r.bounds.min,max:r.bounds.max,step:r.bounds.step})
+      if(r.toggle){edit.type='checkbox';edit.checked=r.value}
+      else edit.value=r.value
+      if(focused===r.key&&!edit.disabled&&edit.type===active.type){
+        if(!r.toggle&&!r.choices)edit.value=active.value
+        edit.focus({preventScroll:true})
+        if(active.selectionStart!=null)edit.setSelectionRange(active.selectionStart,active.selectionEnd)
+      }
+      const draft=()=>r.toggle?String(edit.checked):edit.value
       edit.disabled=!r.enabled||r.readonly
-      edit.onchange=()=>call('edit',{key:r.key,value:edit.value})
-      edit.onkeydown=e=>{if(e.key==='Enter'){if(single&&!edit.disabled)call('submit_row',{key:r.key,value:edit.value});else edit.blur()}}
+      edit.onchange=()=>call('edit',{key:r.key,value:draft()})
+      edit.onkeydown=e=>{if(e.key==='Enter'){if(single&&!edit.disabled)call('submit_row',{key:r.key,value:draft()});else edit.blur()}}
       add(tr,'td','',r.unit)
       const actions=add(tr,'td')
       for(const [action,glyph,title] of [['read_rows','↻','grid_read'],['write','↵','grid_write']]){
@@ -1482,7 +1544,7 @@ function auditLayout(issues,advice,shown,rect){
     warn('excessive_whitespace','page','Check max_width and layout')
 }
 // Read rendered geometry after layout. Never change tabs during inspection.
-function model(){
+function model(includeHidden=false){
   const issues=[],controls=[],tabs=[],advice=[]
   const shown=e=>!!e.getClientRects().length&&e.checkVisibility({visibilityProperty:true})
   const rect=e=>{const r=e.getBoundingClientRect();return [r.x,r.y,r.width,r.height].map(Math.round)}
@@ -1490,8 +1552,10 @@ function model(){
   nodes.forEach((node,i)=>{
     const id=node.dataset.name||String(i)
     if(!shown(node)){
-      if(node.dataset.name&&!node.closest('[hidden],.suppressed,details:not([open])')&&node.dataset.declared==='True')
-        issue('visibility_mismatch',id,rect(node))
+      const cause=hiddenBy(node)
+      if(node.dataset.name&&!cause&&node.dataset.declared==='True')issue('visibility_mismatch',id,rect(node))
+      if(includeHidden&&node.dataset.name)controls.push({id,kind:node.dataset.kind,visible:false,mounted:true,
+        locked:!!node.closest('[inert],[data-locked]'),...(cause||{reason:'unrendered'})})
       return
     }
     if(node.classList.contains('tabs')){
@@ -1514,7 +1578,8 @@ function model(){
     const offPane=pane&&!['bottom','top'].includes(pane.dataset.role)&&
       (y+h/2>pane.getBoundingClientRect().bottom||y+h/2<pane.getBoundingClientRect().top)
     const locked=!!input.closest('[inert]')||!!input.disabled
-    controls.push({id,kind:node.dataset.kind,rect:[x,y,w,h],locked,covered,reason:node.title,
+    controls.push({id,kind:node.dataset.kind,visible:true,mounted:true,offscreen:!!offPane||y+h<=0||y>=innerHeight||x+w<=0||x>=innerWidth,
+                   rect:[x,y,w,h],locked,covered,reason:node.title,
                    label:node.querySelector(':scope > label')?.innerText||input.innerText?.slice(0,80),
                    choices:input.options?[...input.options].map(o=>[o.value,o.text]):undefined,
                    value:node.querySelector('[data-option][aria-pressed=true]')?.dataset.option??(input.type==='checkbox'?input.checked:input.value)})
@@ -1546,12 +1611,50 @@ function model(){
   })
   auditLayout(issues,advice,shown,rect)
   if(document.documentElement.scrollWidth>innerWidth+2)issue('horizontal_scroll','page',[])
+  for(const b of document.querySelectorAll('[data-navigation]')){
+    if(!shown(b))continue
+    controls.push({id:b.dataset.navigation,kind:b.dataset.kind||'navigation',navigation:true,
+      label:b.innerText||b.title,visible:true,locked:b.disabled||!!b.closest('[inert]'),rect:rect(b),
+      expanded:b.getAttribute('aria-expanded')||b.getAttribute('aria-selected')})
+  }
+  for(const item of advice){
+    const owner=nodes.find(n=>n.dataset.name===item.id)
+    if(owner?.classList.contains('scope'))item.component='waveform'
+  }
   return {size:[innerWidth,innerHeight],locale:document.documentElement.lang,pixel_ratio:devicePixelRatio,controls,tabs,issues,advice}
 }
 async function automate(cmd){
   const paint=()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))
   try{
-    await paint()
+    if(cmd.action==='explain'||cmd.action==='reveal'){
+      const matches=nodes.filter(n=>n.dataset.name===cmd.target)
+      if(matches.length!==1)throw Error('Specify one mounted control')
+      const node=matches[0]
+      if(cmd.action==='reveal'){
+        const chain=[]
+        for(let p=node;p;p=p.parentElement)chain.unshift(p)
+        for(const p of chain){
+          if(p.classList.contains('suppressed'))throw Error('Hidden by application policy')
+          const b=p.disclosure
+          if(!b||!p.matches('details:not([open]),dialog:not([open]),[popover]:not(:popover-open),[hidden]'))continue
+          if(!b.getClientRects().length||b.disabled||b.closest('[inert]'))throw Error('Navigation unavailable')
+          b.click()
+          await paint()
+        }
+        node.scrollIntoView({block:'nearest'})
+        await paint()
+      }
+      return model(true).controls.find(c=>c.id===cmd.target)||{id:cmd.target,visible:false}
+    }
+    if(cmd.action==='click'){
+      const nav=[...document.querySelectorAll('[data-navigation]')].filter(b=>b.dataset.navigation===cmd.target&&b.getClientRects().length)
+      if(nav.length){
+        if(nav.length!==1||nav[0].disabled||nav[0].closest('[inert]'))throw Error('Navigation unavailable')
+        nav[0].click()
+        await paint()
+        return {ok:true}
+      }
+    }
     if(cmd.action==='select'&&cmd.value!=null){
       const matches=nodes.filter(n=>n.dataset.name===cmd.target&&n.getClientRects().length)
         .flatMap(n=>Array.from(n.querySelectorAll('tbody th button')).filter(b=>b.dataset.item===cmd.value))
@@ -1594,7 +1697,7 @@ async function automate(cmd){
       if(!scripted.dispatch)throw Error('No control action')
       return {...scripted,ok:true}
     }
-    return model()
+    return model(cmd.include_hidden)
   }finally{scripted=null}
 }
 
@@ -1650,6 +1753,7 @@ bridge.addEventListener('message',async event=>{
     applyReading()
     const settings=document.getElementById('settings')
     const trigger=rigUI.action(settings.firstElementChild,'settings','@tr:appearance')
+    disclosure(trigger,settings.lastElementChild,'appearance.open','settings')
     trigger.popoverTargetElement=settings.lastElementChild
     const tools=document.querySelector('main>:is(.desk,.bench)>.tools')
     if(tools)tools.append(settings)
@@ -1664,7 +1768,7 @@ bridge.addEventListener('message',async event=>{
         el.classList.add('readings')
       if(el.classList.contains('group')&&el.children.length>=5&&!el.querySelector('h2')&&el.querySelector('.waveform'))el.classList.add('auto')
       if(el.finish)el.finish()
-      if(el.classList.contains('workspace'))el.querySelector('.tools').append(settings)
+      if(el.classList.contains('workspace')&&el.parentElement===document.querySelector('main'))el.querySelector('.tools').append(settings)
     }
   }
   const frame=nodes.map((node,i)=>{

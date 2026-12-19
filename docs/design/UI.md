@@ -104,3 +104,7 @@ workspace 使用 CSS Grid，ResizeObserver 根据容器宽度和文字比例决�
 section 将标题、tools 和内容放在一起。appearance 可选 plain、divided、outlined、filled、inset、raised、collapsible。box、frame、divider、spacer 用于局部分隔，heading、caption、badge、icon、image 用于引导。dialog、popover 与 overlay 按需使用。app.style 设置控件类型默认值，局部传入 **ui.Style 或直接给属性覆盖。预设可以拆分组合。
 
 挂载和后续帧共用可见性与可用性判断。初始隐藏的子树也建立绑定，重新显示时同步标签、选项、单位、范围与值。通过 verify --exercise 检查状态往返，几何与对比度再用响应式审查。
+
+## 观察与交互
+
+布局容器公开独立导航入口。折叠、容器隐藏、业务隐藏、锁定与屏外分别判定。审查只遍历可达标签页，显式 reveal 才展开控件所在的容器。隐藏 Web 视图采用独立缓存与离屏合成，可通过环境变量选择系统配置。观察按视图复用未变化的字段包，调色板变化时失效。截图来自 WebView 内部，局部区域由 CSS 几何与实际像素比例换算。连续流按各自帧号推进，修订号仅适用于界面。详见[使用指南](../USAGE.md#beta-6-快速迭代)。
