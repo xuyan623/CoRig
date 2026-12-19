@@ -3,7 +3,7 @@
 **用 Python 和 AI 快速搭建 Windows 上位机。** 组合串口、解码器、波形和记录器，就能从一段离线数据开始调试。界面和命令行共用同一个 `corig.exe`，应用可打包给没有 Python、CoRig 或 AI 的同事使用。
 
 <!-- downloads -->
-**[CoRig 1.0.0 Beta 7](https://github.com/xuyan623/CoRig/releases/tag/v1.0.0-beta.7)** · [Windows x64 安装包](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.7/CoRig-1.0.0-beta.7-win-x64-Setup.exe) · [便携 ZIP](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.7/CoRig-1.0.0-beta.7-win-x64.zip) · [扩展资源](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.7/CoRig-resources-1.0.0-beta.7.zip) · [SHA-256](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.7/SHA256SUMS.txt)
+**[CoRig 1.0.0 Beta 8](https://github.com/xuyan623/CoRig/releases/tag/v1.0.0-beta.8)** · [Windows x64 安装包](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.8/CoRig-1.0.0-beta.8-win-x64-Setup.exe) · [便携 ZIP](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.8/CoRig-1.0.0-beta.8-win-x64.zip) · [扩展资源](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.8/CoRig-resources-1.0.0-beta.8.zip) · [SHA-256](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.8/SHA256SUMS.txt)
 <!-- /downloads -->
 
 ![SignalDesk 用内置 CSV 回放六通道波形，右侧显示各通道当前值](docs/images/signal-dark.png)
@@ -118,9 +118,9 @@ app.run()
 ## 当前版本变化
 
 <!-- changes -->
-- 服务与界面分离，提供显式演示时钟、按目标失效的参数回读、任务归属和带时间戳的多通道历史。
-- 结构化 HTML 模板复用官方组件，自定义面板支持内联内容、相对资源与具名交互验证。
-- 支持工程声明探查、分支技能查询、预览重载、增量字段传输、局部画面及批量场景证据。
+- 自动化可限定实例范围，停止、调用及批处理需要明确实例 ID。服务与读数共享状态并独立标识，支持带目标的异步回读。
+- 历史曲线按视口和通道提取数据，支持清空、分段轮换与多视图。原生读数和自定义状态可按同一交互路径复核。
+- 公开运行时能力查询，补充技能示例、紧凑布局和多尺寸检查。
 
 [历史版本](https://github.com/xuyan623/CoRig/releases)
 <!-- /changes -->
@@ -128,11 +128,11 @@ app.run()
 ## 实测表现
 
 <!-- results -->
-**1.0.0-beta.7** · 2026-12-19 · Windows x64 单机离线测试，中位数
+**1.0.0-beta.8** · 2026-12-19 · Windows x64 单机离线测试，中位数
 
 | 16 通道绘图 | 复用配置启动 | CLI 读取单项 | 后台截图 |
 |---:|---:|---:|---:|
-| 136.7 FPS | 1152.5 ms | 23.5 ms | 94.1 ms |
+| 140.9 FPS | 1123.8 ms | 20.6 ms | 93.6 ms |
 <!-- /results -->
 
 [查看测试环境、样本数、P95、适用范围和复现命令](docs/EVALUATION.md)。实际 AI 从收到需求到完成交付的耗时需要单独测试。
