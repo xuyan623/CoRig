@@ -66,3 +66,7 @@ python -B tests/setup.py
 ## Beta 7 回归
 
 运行 python -B tests/beta7.py dist/CoRig 验证出包后的公开入口、演示时钟、服务、参数、分段历史和面板交互。tests/desk_copy.py 只适用于已经核对过离线边界的指定副本来源，传入工具包可执行文件与源目录。实机验收单列。
+
+## Beta 8 回归
+
+运行 `python -B tests/beta8.py dist/CoRig` 验证实例隔离、任务交付、设备事务、技能示例和真实隐藏面板。运行 `python -B tests/history_perf.py dist/CoRig` 测量持续追加下的历史查询，结果仅代表 SDK。经核实的离线工作副本可用 tests/desk_copy.py（传工具包 exe 与源目录）和 tests/hosts_copy.py（传工具包目录与源目录）验证，脚本会在临时副本切换版本并替换历史访问，比较原件内容哈希。不得传入未经检查的工程。
