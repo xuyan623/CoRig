@@ -24,7 +24,6 @@ os.environ["LOCALAPPDATA"] = str(out/"profile")
 events = []
 owned = {}
 
-
 def cli(*args, error=None):
     result = subprocess.run([exe, *args], capture_output=True, timeout=40)
     events.append(dict(args=list(map(str, args)), code=result.returncode,
@@ -112,7 +111,9 @@ def verify():
     hidden = run()
     assert not hidden["visible"] and not hidden["shows"]
     first = snap(hidden, "hidden-0", 0)
-    cli("call", "increment", "--app", hidden["app"])
+    # Full calls pass through observation after exactly one mutation.
+    receipt = cli("call", "increment", "--full", "--app", hidden["app"])
+    assert receipt["value"] == "1" and receipt["app"] == hidden["app"], receipt
     second = snap(hidden, "hidden-1", 1)
     assert focus != hidden["hwnd"] and gui.GetForegroundWindow() != hidden["hwnd"]
     diff = ImageChops.difference(first, second)

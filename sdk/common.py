@@ -1,6 +1,5 @@
 """Local application discovery and authenticated, data-only CLI exchange."""
 import os
-from pathlib import Path
 
 from storage import DIR
 ROOT = DIR["config"]

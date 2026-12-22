@@ -1,6 +1,7 @@
 """Live CLI grammar. Only the requesting client may create an output file."""
 import argparse
 import json
+import os
 from pathlib import Path
 import shlex
 import struct
@@ -24,6 +25,38 @@ def arguments(fields):
             raise ValueError("Expected unique key=value arguments")
         params[key]=value
     return params
+
+
+def capture_conflicts(values):
+    """Reject conflicting capture options before creating output files or sending requests."""
+    output=values.get("output")
+    folder=values.get("output_dir")
+    overwrite=values.get("overwrite")
+    operation=values.get("op","")
+    mode=values.get("mode") or "full"
+    region=values.get("region")
+    after=values.get("after")
+    digest=values.get("digest")
+    view=values.get("view") or "dashboard"
+    if folder is not None:
+        if output:raise ValueError("Choose --output-dir or --output")
+        if overwrite:raise ValueError("--overwrite cannot be combined with --output-dir")
+    if operation=="observe" and overwrite and not output:raise ValueError("--overwrite requires --output")
+    if operation=="capture":
+        if not output and folder is None:raise ValueError("Supply --output or --output-dir")
+        if values.get("summary"):raise ValueError("--summary is only valid with observe")
+    if operation=="observe" and view!="dashboard":
+        raise ValueError("Use capture --view for secondary views")
+    if values.get("size") and view!="dashboard":
+        raise ValueError("Resize the dashboard only")
+    if mode=="region":
+        if not region:raise ValueError("Supply --target with --mode region")
+    elif region:
+        raise ValueError("--target requires --mode region")
+    if mode=="after" and after is None:raise ValueError("Supply --after revision")
+    if digest is not None and mode!="changed":raise ValueError("--digest requires --mode changed")
+    width=values.get("width")
+    if width is not None and not 0<=width<=8192:raise ValueError("Invalid width")
 
 
 def capture_options(cmd):
@@ -59,14 +92,14 @@ def parser():
         if op=="batch":
             p.add_argument("steps",nargs="+")
         if op=="ui":
-            p.add_argument("action",choices=("tree","check","click","set","select","reveal","explain"))
+            p.add_argument("action",choices=("tree","check","click","set","select","hover","focus","key","drag","scroll","reveal","explain"))
             p.add_argument("target",nargs="?")
             p.add_argument("value",nargs="?")
             p.add_argument("--include-hidden",action="store_true")
         if op in ("capture","observe","ui"):
             p.add_argument("--size")
         if op in ("read","capture","observe"):
-            p.add_argument("--output",required=op=="capture")
+            p.add_argument("--output")
         if op in ("capture","observe"):
             capture_options(p)
     return root
@@ -76,13 +109,16 @@ def parse(args):
     cmd=vars(PARSER.parse_args(args))
     if cmd.get("output_dir") or cmd.get("overwrite"):
         raise ValueError("File options must be handled by the client")
+    if cmd.get("op") in ("capture","observe"):
+        capture_conflicts(cmd)
     if "arguments" in cmd:
         cmd["params"]=arguments(cmd.pop("arguments"))
     if "steps" in cmd:
         steps=[]
         for s in cmd["steps"]:
-            name,*args=shlex.split(s)
-            steps.append((name,arguments(args)))
+            parts=shlex.split(s)
+            if not parts:raise UsageError("Empty batch step")
+            steps.append((parts[0],arguments(parts[1:])))
         cmd["steps"]=steps
     return cmd
 
@@ -93,6 +129,13 @@ def external(value):
     if value is cbor2.undefined:
         return None
     raise TypeError(type(value).__name__)
+
+
+def bound_error_value(value, path):
+    """Return a small error-receipt view and the paths it had to summarize."""
+    from runtime_ops.state import project
+    omitted = []
+    return project(value, path, omitted), omitted
 
 
 def serialize(cmd,result):
@@ -121,10 +164,24 @@ def serialize(cmd,result):
 PARSER=parser()
 
 
+def output_target(path,overwrite=False):
+    """Validate an output path and its nearest existing ancestor before any file work."""
+    path=Path(path).absolute()
+    if not overwrite and os.path.lexists(path):
+        raise FileExistsError("Output file already exists: "+str(path))
+    ancestor=path.parent
+    while not os.path.lexists(ancestor) and ancestor.parent!=ancestor:
+        ancestor=ancestor.parent
+    if os.path.lexists(ancestor) and not ancestor.is_dir():
+        raise FileExistsError("Cannot create output directory: "+str(path.parent))
+    return path
+
+
 def write_image(path,data,overwrite=False):
     """Publish only completed bytes. Windows rename refuses an existing target."""
     from tempfile import NamedTemporaryFile
-    from pathlib import Path
+    path=output_target(path,overwrite)
+    path.parent.mkdir(parents=True,exist_ok=True)
     with NamedTemporaryFile(dir=path.parent,delete=False) as stream:
         temp=Path(stream.name)
         try:stream.write(data)
@@ -162,6 +219,7 @@ def execute(exe,args):
             command.setdefault("params",{})
         elif op in ("capture","observe"):
             command.setdefault("view","dashboard")
+            capture_conflicts(command)
         elif op=="read":
             command.setdefault("since",0)
             command.setdefault("limit",50)
@@ -196,7 +254,18 @@ def execute(exe,args):
                 ("enabled" not in cmd or (row and row["locked"]!=cmd["enabled"]))):
                 return dict(ok=True,revision=tree["revision"])
             if cmd["op"]=="assert" or time.monotonic()>=until:
-                raise ValueError(f"Expected {cmd}, found {row}")
+                expected, expected_omitted = bound_error_value(cmd, "expected")
+                found, found_omitted = bound_error_value(row, "found")
+                omitted = [*expected_omitted, *found_omitted]
+                message = f"Expected {expected}, found {found}"
+                if omitted:
+                    details = ", ".join(f"{item['path']}({item['kind']}, {item['length']})"
+                                        for item in omitted)
+                    hint = f"corig ui tree --app {o.app}"
+                    if cmd.get("target"):
+                        hint += f" or corig ui explain {cmd['target']} --app {o.app}"
+                    message += f" [summarized omissions: {details}; inspect with {hint}]"
+                raise ValueError(message)
             time.sleep(.025)
 
     with Client(endpoint(o.app),family="AF_PIPE",authkey=(SESSIONS/o.app).read_bytes()) as pipe:
@@ -224,7 +293,7 @@ def failure(args,error):
     """Keep readable detail alongside machine fields for non-interactive clients."""
     text=str(error) or type(error).__name__
     operation=next(iter(args),"")
-    option=next((word for word in text.split() if word.startswith("--")),"")
+    option=next((word.rstrip(":,") for word in text.split() if word.startswith("--")),"")
     code=text.split(":")[0]
     if code not in ("busy","disabled","expired","target_changed","confirm"):
         code="exists" if isinstance(error,FileExistsError) else type(error).__name__

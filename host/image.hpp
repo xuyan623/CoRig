@@ -1,9 +1,13 @@
 // Resample an internal WebView capture. Never consult screen coordinates or desktop pixels.
 #include <wincodec.h>
+#include <vector>
+#include <utility>
 #pragma comment(lib,"windowscodecs.lib")
 struct CaptureOptions {
     unsigned width{},x{},y{},w{},h{};
     bool jpeg{};
+    // Hidden review only. Sample compositor witnesses before accepting the new surface.
+    std::vector<std::pair<int,int>> probes;
     std::string transform(IStream *stream) const {
         Microsoft::WRL::ComPtr<IWICImagingFactory> factory;
         const auto check=[](HRESULT hr){if(FAILED(hr))throw std::runtime_error("Image conversion failed");};
@@ -16,6 +20,20 @@ struct CaptureOptions {
         Microsoft::WRL::ComPtr<IWICBitmapSource> source=frame;
         UINT a,b;
         check(frame->GetSize(&a,&b));
+        if(!probes.empty()) {
+            Microsoft::WRL::ComPtr<IWICFormatConverter> pixels;
+            check(factory->CreateFormatConverter(&pixels));
+            check(pixels->Initialize(frame.Get(),GUID_WICPixelFormat32bppRGBA,WICBitmapDitherTypeNone,
+                                     nullptr,0,WICBitmapPaletteTypeCustom));
+            for (auto [cx,cy] : probes) {
+                if (cx<0 || cy<0 || cx>=int(a) || cy>=int(b)) return "pending";
+                WICRect area{cx,cy,1,1};
+                BYTE rgba[4]{};
+                check(pixels->CopyPixels(&area,4,4,rgba));
+                if (rgba[0]<235 || rgba[1]>35 || rgba[2]<175 || rgba[2]>215) return "pending";
+            }
+            return "ready";
+        }
         if(w&&h) {
             if(x>=a||y>=b)throw std::runtime_error("Region outside view");
             a=std::min(w,a-x);b=std::min(h,b-y);

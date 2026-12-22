@@ -63,6 +63,16 @@ struct Surface
     }
 
     // Capture the browser's own composited surface without restoring its parent.
+    CaptureOptions captureRequest(const string &line) const
+    {
+        CaptureOptions opts;
+        istringstream values(line.substr(7));
+        values>>opts.width>>opts.x>>opts.y>>opts.w>>opts.h>>opts.jpeg;
+        int cx,cy;
+        while(hidden && values>>cx>>cy) opts.probes.emplace_back(cx,cy);
+        return opts;
+    }
+
     void capture(CaptureOptions opts)
     {
         ComPtr<IStream> stream;
@@ -80,6 +90,11 @@ struct Surface
                     FAILED(GetHGlobalFromStream(stream.Get(), &data)))
                 {
                     send("error capture\n");
+                    return S_OK;
+                }
+                if(!opts.probes.empty()) {
+                    try { send("probe "+opts.transform(stream.Get())+"\n"); }
+                    catch(const exception&) { send("error probe\n"); }
                     return S_OK;
                 }
                 if(opts.width||opts.w) {
@@ -155,9 +170,11 @@ struct Surface
         theme = "window.rigWindow='" + surfaceName + "';\n" + theme;
         // The view library is only needed by composite dashboards.
         if (pagePath.filename() == L"controls.html") {
-            ifstream library(themeScript.parent_path() / "instruments.js", ios::binary);
-            if (!library) return E_FAIL;
-            theme += "\n" + string((istreambuf_iterator<char>(library)), {});
+            for (auto module : {"instruments.js","layout.js","panels.js","tables.js","inspection.js","controls.js","collections.js","sync.js"}) {
+                ifstream library(themeScript.parent_path() / module, ios::binary);
+                if (!library) return E_FAIL;
+                theme += "\n;\n" + string((istreambuf_iterator<char>(library)), {});
+            }
         }
         auto at = html.find("<script");
         if (at != string::npos)
@@ -209,6 +226,57 @@ struct Surface
     }
 
     // Commands are ASCII records. Web payloads use percent-encoded UTF-8 fields.
+    // A child surface larger than the hidden HWND can retain the old compositor clip.
+    bool viewport(int width, int height)
+    {
+        if (width < 320 || width > 4096 || height < 200 || height > 2400) return false;
+        const int dpi = GetDpiForWindow(window);
+        RECT area{0,0,MulDiv(width,dpi,96),MulDiv(height,dpi,96)};
+        RECT outer=area;
+        if (!AdjustWindowRectExForDpi(&outer,GetWindowLongW(window,GWL_STYLE),FALSE,
+                                      GetWindowLongW(window,GWL_EXSTYLE),dpi)) return false;
+        if (!SetWindowPos(window,nullptr,0,0,outer.right-outer.left,outer.bottom-outer.top,
+                          SWP_NOMOVE|SWP_NOACTIVATE|SWP_NOZORDER)) return false;
+        RECT client{}, actual{};
+        if (!GetClientRect(window,&client) || !EqualRect(&client,&area)) return false;
+        return SUCCEEDED(controller->put_Bounds(area)) &&
+               SUCCEEDED(controller->get_Bounds(&actual)) && EqualRect(&area, &actual);
+
+    }
+
+    void createChild(const string &line)
+    {
+        istringstream args(line.substr(7));
+        string name;
+        int width, height;
+        if (!(args >> name >> width >> height) || children.contains(name)) {
+            send("error window\n");
+            return;
+        }
+        auto child = make_unique<Surface>();
+        child->hidden = hidden;
+        child->owner = this;
+        if (name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_") != string::npos) {
+            send("error window name\n");
+            return;
+        }
+        child->surfaceName = name;
+        child->worker = worker;
+        child->themeScript = themeScript;
+        int dpi = GetDpiForWindow(window);
+        child->window = CreateWindow(L"CoRigSurface", L"CoRig", WS_OVERLAPPEDWINDOW,
+                                     CW_USEDEFAULT, CW_USEDEFAULT,
+                                     MulDiv(width,dpi,96), MulDiv(height,dpi,96),
+                                     nullptr, nullptr, GetModuleHandle(nullptr), nullptr);
+        if (!child->window) {
+            send("error window\n");
+            return;
+        }
+        SetWindowLongPtr(child->window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(child.get()));
+        children.emplace(name, std::move(child));
+        send("created\n");
+    }
+
     void dispatch(const string &line)
     {
         // Share a private mapping with the worker. JavaScript receives read-only access
@@ -238,37 +306,7 @@ struct Surface
         }
         // Secondary views have independent WebViews and share the serialized Python session.
         if (line.starts_with("window ") && !owner)
-        {
-            istringstream args(line.substr(7));
-            string name;
-            int width, height;
-            if (!(args >> name >> width >> height) || children.contains(name)) {
-                send("error window\n");
-                return;
-            }
-            auto child = make_unique<Surface>();
-            child->hidden = hidden;
-            child->owner = this;
-            if (name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_") != string::npos) {
-                send("error window name\n");
-                return;
-            }
-            child->surfaceName = name;
-            child->worker = worker;
-            child->themeScript = themeScript;
-            int dpi = GetDpiForWindow(window);
-            child->window = CreateWindow(L"CoRigSurface", L"CoRig", WS_OVERLAPPEDWINDOW,
-                                         CW_USEDEFAULT, CW_USEDEFAULT,
-                                         MulDiv(width,dpi,96), MulDiv(height,dpi,96),
-                                         nullptr, nullptr, GetModuleHandle(nullptr), nullptr);
-            if (!child->window) {
-                send("error window\n");
-                return;
-            }
-            SetWindowLongPtr(child->window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(child.get()));
-            children.emplace(name, std::move(child));
-            send("created\n");
-        }
+            createChild(line);
         else if (line.starts_with("to ") && !owner)
         {
             auto end = line.find(' ',3);
@@ -297,9 +335,7 @@ struct Surface
             int width{}, height{};
             istringstream dimensions(line.substr(9));
             dimensions >> width >> height;
-            const int dpi = GetDpiForWindow(window);
-            if (width < 320 || width > 4096 || height < 240 || height > 2400 ||
-                FAILED(controller->put_Bounds({0,0,width*dpi/96,height*dpi/96})))
+            if (!dimensions || !viewport(width,height))
                 send("error viewport\n");
             else
                 send("viewport\n");
@@ -324,11 +360,11 @@ struct Surface
             send("configured\n");
         }
         else if (line.starts_with("capture") && web) {
-            CaptureOptions opts;
-            istringstream values(line.substr(7));
-            values>>opts.width>>opts.x>>opts.y>>opts.w>>opts.h>>opts.jpeg;
-            capture(opts);
+            capture(captureRequest(line));
         }
+        // Auxiliary windows retain their WebView and shared device state when hidden.
+        else if (line == "hide" && owner)
+            ShowWindow(window, SW_HIDE);
         else if (line == "show" && !hidden && !closing)
             ShowWindow(window, showMode);
         else if (line.starts_with("palette ") && web)
@@ -387,6 +423,15 @@ static LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM w, LPARAM l)
                 ++surface->showCount;
             break;
         case WM_GETMINMAXINFO:
+            if (surface->hidden)
+            {
+                // The offline viewport can exceed the monitor. Avoid an intermediate
+                // screen-clamped resize that leaves child renderers at the wrong size.
+                auto bounds = reinterpret_cast<MINMAXINFO *>(l);
+                bounds->ptMaxTrackSize = {32767,32767};
+                bounds->ptMinTrackSize = {1,1};
+                return 0;
+            }
             if (surface->minWidth)
             {
                 auto bounds = reinterpret_cast<MINMAXINFO *>(l);
@@ -599,12 +644,23 @@ static int launch(HINSTANCE instance, bool host, bool hidden, const fs::path &py
 
 #include "fast.hpp"
 
+static string operationName(int argc, wchar_t **argv)
+{
+    return argc > 1 ? winrt::to_string(wstring(argv[1])) : string{};
+}
+
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
 {
     int argc{};
     auto argv = CommandLineToArgvW(GetCommandLine(), &argc);
     if (!argv)
         return 1;
+    // Release only a console created for this GUI launch, never a caller's console.
+    DWORD owner{};
+    if ((argc == 1 || wstring(argv[1]) == L"--host" || wstring(argv[1]) == L"run" ||
+         wstring(argv[1]) == L"launcher") && GetConsoleProcessList(&owner, 1) == 1 &&
+        owner == GetCurrentProcessId() && GetFileType(GetStdHandle(STD_OUTPUT_HANDLE)) == FILE_TYPE_CHAR)
+        FreeConsole();
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     bool host = argc >= 3 && wstring(argv[1]) == L"--host";
     bool hidden = host && wstring(argv[2]) == L"hidden";
@@ -647,11 +703,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     if(!host) {
         try {
             if(auto result=fast::run(root,argc,argv))return *result;
+        } catch(const fast::Failure& e) {
+            return fast::report(operationName(argc,argv),e);
         } catch(const exception& e) {
-            auto msg=string("corig: ")+e.what()+"\n";
-            DWORD n{};
-            WriteFile(GetStdHandle(STD_ERROR_HANDLE),msg.data(),DWORD(msg.size()),&n,nullptr);
-            return 1;
+            return fast::report(operationName(argc,argv),e);
         }
     }
     if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)))return 1;
