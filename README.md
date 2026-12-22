@@ -9,7 +9,7 @@ Build Windows HMI and data acquisition tools with Python and AI. · [English](RE
 把串口收发、实时绘图、参数调试和数据记录组合成桌面应用。可直接写 Python，也可以让 AI 通过同一个 `corig.exe` 建工程、看界面、验证操作。打包后，同事无需安装 Python、CoRig 或 AI。
 
 <!-- downloads -->
-**[CoRig 1.0.0 Beta 8](https://github.com/xuyan623/CoRig/releases/tag/v1.0.0-beta.8)** · [Windows x64 安装包](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.8/CoRig-1.0.0-beta.8-win-x64-Setup.exe) · [便携 ZIP](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.8/CoRig-1.0.0-beta.8-win-x64.zip) · [扩展资源](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.8/CoRig-resources-1.0.0-beta.8.zip) · [SHA-256](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.8/SHA256SUMS.txt)
+**[CoRig 1.0.0 Beta 9](https://github.com/xuyan623/CoRig/releases/tag/v1.0.0-beta.9)** · [Windows x64 安装包](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.9/CoRig-1.0.0-beta.9-win-x64-Setup.exe) · [便携 ZIP](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.9/CoRig-1.0.0-beta.9-win-x64.zip) · [扩展资源](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.9/CoRig-resources-1.0.0-beta.9.zip) · [SHA-256](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.9/SHA256SUMS.txt)
 <!-- /downloads -->
 
 > 我想看单片机发来的六路波形。暂停查看时继续记录，选一段数据导出 CSV。先用离线样本试一下。
@@ -82,7 +82,7 @@ $c = 'D:\Apps\CoRig\corig.exe'
 & $c ui review .\main.py --quick --output .\review
 ```
 
-对于动态页面，工程可登记 `app.exercise`，让 AI 在同一实例内切页、编辑并确认状态恢复。[交互验证与版本管理](docs/USAGE.md#交互验证与版本管理)
+对于动态页面，工程可登记 `app.exercise`，让 AI 在同一实例内切页、编辑并确认状态恢复；已有工程也可不改源码，用 `corig verify 工程 --steps steps.json` 或 `--steps -` 执行临时 JSON 步骤，需要保护原件时加 `--copy`。[交互验证与版本管理](docs/USAGE.md#交互验证与版本管理)
 
 ## 用 Python 写一个控制面板
 
@@ -126,9 +126,10 @@ app.run()
 ## 当前版本变化
 
 <!-- changes -->
-- 自动化可限定实例范围，停止、调用及批处理需要明确实例 ID。服务与读数共享状态并独立标识，支持带目标的异步回读。
-- 历史曲线按视口和通道提取数据，支持清空、分段轮换与多视图。原生读数和自定义状态可按同一交互路径复核。
-- 公开运行时能力查询，补充技能示例、紧凑布局和多尺寸检查。
+- **免改源码验证交互**。用 `corig verify 工程 --copy --steps steps.json` 在临时副本上操作界面、核对状态变化、保存截图和检查导出文件。步骤也可从标准输入读取。
+- **曲线与历史记录**。运行时可以改通道名称、颜色和显隐，暂停观察时继续采集，选区联动统计与导出。Windows 下追加历史记录时会阻止其他写入者同时修改文件。
+- **更精简的 CLI 回执**。`inspect` 默认返回摘要，可用 `--fields` 选字段、`--full` 查看完整状态。读取大量原始采样时支持分页。
+- **上位机界面与技能**。改进串口收发、文件选择、读数布局和自定义面板。九个配套技能共用公开接口指南，支持新建、修改、审查和交付。
 
 [历史版本](https://github.com/xuyan623/CoRig/releases)
 <!-- /changes -->
@@ -136,11 +137,11 @@ app.run()
 ## 实测表现
 
 <!-- results -->
-**1.0.0-beta.8** · 2026-12-19 · Windows x64 单机离线测试，中位数
+**1.0.0-beta.9** · 2026-12-22 · Windows x64 单机离线测试，中位数
 
 | 16 通道绘图 | 复用配置启动 | CLI 读取单项 | 后台截图 |
 |---:|---:|---:|---:|
-| 140.9 FPS | 1123.8 ms | 20.6 ms | 93.6 ms |
+| 140.8 FPS | 1236.3 ms | 20.4 ms | 109.6 ms |
 <!-- /results -->
 
 [查看测试环境、样本数、P95、适用范围和复现命令](docs/EVALUATION.md)。实际 AI 从收到需求到完成交付的耗时需要单独测试。

@@ -125,6 +125,8 @@ def render():
     for label,name in (("Windows x64 安装包",installer.SETUP),("便携 ZIP",installer.PORTABLE),
                        ("扩展资源",installer.EXTRAS),("SHA-256",installer.CHECKSUMS)):
         links.append(f"[{label}]({BASE}/download/{tag}/{name})")
+    if "本地候选版" in notes:
+        links = [f"**{title} 本地候选版**", f"[已发布版本]({BASE})"]
     text = replace_block(text,"downloads"," · ".join(links))
     text = replace_block(text,"changes",changes+"\n\n[历史版本]("+BASE+")")
     # Only shipped manifests count. User-installed resources never enter public totals.

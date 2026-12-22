@@ -65,7 +65,7 @@ python -B tests/setup.py
 
 ## AI 组建测试
 
-[CoRig Lab](../../tests/lab/README.md) 使用独立指令和产品需求。用 `python -B tests/lab/test_lab.py` 验证工作区配置，无需启动 AI 任务。运行 `python tests/lab/run.py --jobs 2 --background` 会使用本机模型额度。执行器仅保存批次状态和任务工作区，不自动验收。
+[CoRig Lab](../../tests/lab/README.md) 使用独立指令和产品需求。默认模型 `opencode-go/muse-ember-1.1`、档位 `max`，默认并发 8（`--jobs 1` 至 `16`）；可用 `--model opencode-go/deepseek-v4.1-flash --effort max` 显式选择保留的 DeepSeek V4.1 Flash 1214 max（1214 为显示名），模型与档位仅在新批次设置并冻结于 tasks.json，续跑只读快照。每项在批次 `.runtime/<任务ID>/` 隔离运行缓存与回执，权限模板不放宽。用 `python -B tests/lab/test_lab.py` 验证工作区配置，无需启动 AI 任务。运行 `python tests/lab/run.py --background` 会使用本机模型额度。执行器仅保存批次状态和任务工作区，不自动验收；metrics 分开统计正常退出、反馈存在、工程验收（固定 not_assessed）及不同性质的校验。
 
 ## Beta 7 回归
 
@@ -74,3 +74,49 @@ python -B tests/setup.py
 ## Beta 8 回归
 
 运行 `python -B tests/beta8.py dist/CoRig` 验证实例隔离、任务交付、设备事务、技能示例和真实隐藏面板。运行 `python -B tests/history_perf.py dist/CoRig` 测量持续追加下的历史查询，结果仅代表 SDK。经核实的离线工作副本可用 tests/desk_copy.py（传工具包 exe 与源目录）和 tests/hosts_copy.py（传工具包目录与源目录）验证，脚本会在临时副本切换版本并替换历史访问，比较原件内容哈希。不得传入未经检查的工程。
+
+## Beta 9 候选回归
+
+用 `python -B tests/beta9.py dist/CoRig` 执行示例、脚本、选区、告警、导出断言、面板异常和副窗检查。用 `python -B tests/lab/test_lab.py dist/CoRig` 检查项目权限、候选技能和进程回收，不发送模型请求。
+
+运行 `python -B tests/decision.py dist/CoRig` 检查组件组合、分段、工程资源发现和实际合成像素。`python -B tests/contracts.py dist/CoRig` 检查按字段查询、项目资源闭包、交付与验证依赖一致性、规格及增量证据。两者独立于历史工作区。
+
+需要复现真实问题时，`python -B tests/lab_copies.py dist/CoRig 工程目录` 只接受明确列出的可信离线工程根目录，最多五个。单工程可选 --scenario、--exercise 和 --demo。专项批次可单独传 --plan 已审核清单.json，每个任务包含 source 绝对路径和 checks 列表，仅支持显式 --scenario、--exercise 和 --demo。脚本不扫描批次，不推测前置条件，在临时副本使用 --candidate 保留版本固定和原始断言。输出 sample.json，核对候选包与输入哈希，失败和部分验证均返回非零。只把复现产品缺陷所需的最小用例纳入日常测试。批次管理见 [Lab](../../tests/lab/README.md)。
+
+第三次返工用 python -B tests/third_pass.py dist/CoRig 检查独立模拟、数据往返、参数重试、离线时钟、交互和证据导出。测试生成的程序和证据均隔离。Lab 技能发现检查只启动临时本机接口，读取 build 智能体清单后结束，不启动模型。
+
+## Beta 9 第四轮回归
+
+用候选工具包目录执行以下离线回归，输出和临时工程由各脚本隔离：
+
+```powershell
+python -B tests/r4serial.py dist/CoRig
+python -B tests/r4traffic.py dist/CoRig
+python -B tests/r4simulation.py dist/CoRig
+python -B tests/r4ui.py dist/CoRig
+python -B tests/r4layout.py dist/CoRig
+python -B tests/r4steps.py dist/CoRig
+python -B tests/r4evidence.py dist/CoRig
+python -B tests/r4contracts.py dist/CoRig
+python -B tests/r4project.py dist/CoRig
+python -B tests/r4visibility.py dist/CoRig
+python -B tests/r4export.py dist/CoRig
+python -B tests/r4reuse.py dist/CoRig
+```
+
+r4serial 与 r4traffic 只覆盖串口回环模拟、帧格式、流控、控制线校验、分片、失败边界和打开前拒绝路径；真实 COM 口、硬件断链、部分写入及实机 DTR/RTS 未测。r4simulation 检查确定性波形、显式/实时通道与 App 时钟。r4ui 与 r4layout 检查终端区域组合、工作区宽度边界、读数卡片布局和紧凑视口。r4steps 与 r4evidence 检查 checkpoint/style/wait 断言、证据摘要、导出、复用和篡改拒绝。r4contracts 检查 find/examples、契约字段、new --init-existing 和 SDK 模拟/终端路径。r4project 检查已有目录初始化、快捷方式创建与只读 --check、运行时核对及 capture 参数冲突。r4visibility 检查首屏关键内容、滚动裁切、遮挡和隐藏控件的可见性证据。r4export 检查 Series 导出单位换算与独占写入、已有目标保留、预览导出拒绝和错误反馈；r4reuse 检查重复取消订阅、按物理量分面的曲线行选择及日志、事件、表格的 CSV 转义导出，其中隐藏页面检查使用真实 WebView2。以上仅为候选包离线自验，不替代实机、真实窗口验收或用户验收。
+
+## Beta 9 第五轮回归
+
+用候选工具包目录执行以下离线回归，输出和临时工程由各脚本隔离：
+
+```powershell
+python -B tests/r4history.py dist/CoRig
+python -B tests/r5api.py dist/CoRig
+python -B tests/r5output.py dist/CoRig
+python -B tests/r5series.py dist/CoRig
+python -B tests/r5verify.py dist/CoRig
+python -B tests/r5steps.py dist/CoRig
+```
+
+r4history 检查 History.append 安全追加、恢复、并发、原子替换与 Recorder/RecordGroup 保护，并覆盖写入前外部修改、同名同大小替换、Windows 独占共享句柄（CreateFileW/FILE_SHARE_READ，拒绝并发 raw writer/deleter、普通 reader 可读、预持 writer 报 busy）、目录内固定侧车锁（不同 TEMP 进程）、回滚 fsync 失败报 unsynced、无法安全回滚时保留有效数据并附 unsafe 细节与重试诊断；POSIX 只验证合作侧车锁/校验边界；r5api 检查文件行句柄、plot 诊断、终端/日志/自定义选项与契约指南；r5output 检查摘要、--fields、read 分页、资源钩子、输出回执、Terminal hex 点路径提示与 call/batch 业务结果；r5series 检查动态通道、暂停恢复、选区统计/导出与 Waveform 状态；r5verify 检查相对断言（含浮点容差与 bool 拒绝）、结构化未验证原因、隐藏面板与多点遮挡、硬件覆盖、尺寸压力及 `--copy` 临时副本（含链接、输出边界与清理）；r5steps 检查 `verify --steps`（文件/stdin）不修改工程、复用 app.exercise 操作、步骤先于页面审查、checkpoint/回执/manifest、exercise=null 与 steps_sha256、空白格式摘要一致、组合选项/互斥、显式空路径启动前失败、NaN/Infinity 行列号与溢出步骤号诊断、worker 摘要校验拒绝篡改、启动前失败回执含正常 verify 字段、--copy 隔离与 --reuse 仅同内容命中，证据保存在 build/verification/r6-steps/latest。以上仅为候选包离线自验，真实设备、实际窗口交互与用户验收另列。

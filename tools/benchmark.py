@@ -3,7 +3,6 @@ from datetime import date
 from math import ceil
 from statistics import median
 from time import perf_counter, sleep
-import json
 import os
 import sys
 import winreg
