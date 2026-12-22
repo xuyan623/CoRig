@@ -1,7 +1,7 @@
 """Send 16 changing channels through a real loopback decoder and native curve plugin."""
 import json
 import time
-from appearance import root, cli, out, capture, kit, events
+from appearance import root, cli, out, capture, events
 
 script = (root / "tests/scenarios/mixed.py").read_text("utf8")
 entry=out/"main.py"

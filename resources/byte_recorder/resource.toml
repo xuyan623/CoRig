@@ -3,6 +3,6 @@ category = { id = "recording", name = "记录与回放", icon = "◷", order = 6
 id = "byte_recorder"
 version = "0.3.0"
 description = "SDK 2 instrument: ByteRecorder"
-tags = ["data.recorder", "字节记录", "记录原始字节或带时间戳的 HEX；原样继续传递"]
+tags = ["串口", "serial", "data.recorder", "字节记录", "记录原始字节或带时间戳的 HEX；原样继续传递"]
 assets = ["instrument.crpl"]
 instrument_sha256 = "1fffc5993510de24abc036f5bc861eff49b8b6fe318e99cdfd6412acaa5abf66"

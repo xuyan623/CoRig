@@ -13,12 +13,31 @@ class Stream(Generic[T]):
         self._subscribers: list[Callable[[T], None]] = []
 
     def subscribe(self, sink: Callable[[T], None]) -> Callable[[], None]:
-        self._subscribers.append(sink)
-        return lambda: self._subscribers.remove(sink)
+        def deliver(batch: T) -> None:
+            sink(batch)
+
+        self._subscribers.append(deliver)
+        active = True
+
+        def unsubscribe() -> None:
+            nonlocal active
+            if not active:
+                return
+            active = False
+            for index, subscriber in enumerate(self._subscribers):
+                if subscriber is deliver:
+                    del self._subscribers[index]
+                    break
+
+        return unsubscribe
 
     def publish(self, batch: T) -> None:
         for sink in tuple(self._subscribers):
             sink(batch)
+
+    def state(self) -> dict:
+        """Read-only subscriber count for the public observation contract."""
+        return {"subscribers": len(self._subscribers)}
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,3 +52,7 @@ class SampleStream(Stream[Samples]):
     def __init__(self, channels: int):
         super().__init__()
         self.channels = channels
+
+    def state(self) -> dict:
+        """Read-only channel count and subscriber count."""
+        return {"channels": self.channels, "subscribers": len(self._subscribers)}

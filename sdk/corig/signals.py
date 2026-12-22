@@ -164,6 +164,20 @@ class Group:
                         rows=[{k:None if k in stale else f.values[i] for k,f in self.fields.items()}
                               for i in range(len(self.items))])
 
+    def state_summary(self):
+        """Bound large row sets without materializing one mapping per item."""
+        if len(self.items) <= 32:
+            return self.state()
+        with self.lock:
+            now=time.perf_counter_ns()
+            stale=[k for k,f in self.fields.items() if f.expired(now)]
+            length=len(self.items)
+            return dict(metadata={k:f.meta for k,f in self.fields.items()},
+                        items={"$omitted":{"kind":"list","length":length}},
+                        selected=self.selected.copy(),count=self.count,stale=stale,
+                        timestamps={k:f.timestamp for k,f in self.fields.items()},
+                        rows={"$omitted":{"kind":"list","length":length}})
+
     def close(self):
         self.listeners.clear()
         for f in self.fields.values():
