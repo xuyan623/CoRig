@@ -1,4 +1,4 @@
-"""Install only the bundled app authoring skill. Preserve local edits and legacy skills."""
+"""Install the same versioned authoring tree for every client. Preserve local edits."""
 from hashlib import sha256
 from pathlib import Path
 import os
@@ -78,18 +78,16 @@ def install_one(operation, dest=None, *, source=SOURCE, preserve=False,name=NAME
 
 
 def manage(operation,dest=None,*,source=SOURCE,preserve=False):
-    """Keep one shared guide and install only small discoverable entry files."""
+    """Keep installation byte-identical to the plugin, including relative links."""
+    from profiles import BUILTINS
+    required={NAME,*("corig-"+key for key in ("create","modify","review","deliver",*BUILTINS))}
+    branches={item.parent.name:item.parent for item in source.parent.glob("corig-*/SKILL.md")}
+    if set(branches)!=required:
+        raise ValueError("Incomplete official skill set")
     result=install_one(operation,dest,source=source,preserve=preserve)
     if operation=="path": return result
-    branches={}
-    for item in sorted((source.parent/"corig/skills").glob("*/SKILL.md")):
-        name="corig-"+item.parent.name
-        with TemporaryDirectory() as folder:
-            path=Path(folder)
-            text=item.read_text("utf8").replace("name: "+item.parent.name+"\n","name: "+name+"\n",1)
-            text=text.replace("若使用插件，参考 ../../references/workflow.md。","参考 ../corig-app/references/workflow.md。")
-            (path/"SKILL.md").write_text(text,"utf8")
-            branches[name]=install_one(operation,dest,source=path,name=name,preserve=preserve)["status"]
+    branches={name:install_one(operation,dest,source=branch,name=name,preserve=preserve)["status"]
+              for name,branch in sorted(branches.items()) if name!=NAME}
     if any(v!="current" for v in branches.values()) and result["status"]=="current":
         result["status"]="preserved" if preserve else "outdated"
     return dict(result,branches=branches)
@@ -105,5 +103,5 @@ def expose(profile,dest=None):
     with TemporaryDirectory() as folder:
         path=Path(folder)
         (path/"SKILL.md").write_text(f"---\nname: {name}\ndescription: 显式使用 {profile} 规格创建 CoRig 工程。\n---\n\n"
-            f"按 ../corig-app/SKILL.md 工作，先运行 corig profile resolve {profile}，新建时传递 --profile {profile}。\n","utf8")
+            f"仅新建。按 [创建规则](../corig-create/SKILL.md) 传入 --profile {profile}，显式覆盖优先。若目录已存在则停止，不覆盖原工程。\n","utf8")
         return install_one("install",dest,source=path,name=name)
