@@ -24,11 +24,20 @@ class Job:
         self.error=""
         self.closed=self.pending=self.timed_out=False
         self.key=None
+        self.simulated=False
+        self.due_ms=None
 
     @action
     def start(self):
         """Start once. Preview never starts a device worker."""
         import os
+        if self.simulated and self.app.mode in ("preview","demo"):
+            if self.closed:raise ValueError("Job closed")
+            if self.due_ms is None:
+                self.cancel.clear()
+                self.generation+=1
+                self.due_ms=self.app.elapsed_ms+round(self.delay*1000)
+            return
         if os.getenv("CORIG_PREVIEW")=="1":
             return
         with self.lock:
@@ -112,13 +121,14 @@ class Job:
         """Wait for the current bounded callback to finish before returning."""
         with self.lock:
             self.cancel.set()
+            self.due_ms=None
             worker=self.worker
         if worker and worker is not current_thread():
             worker.join(timeout=1)
             if worker.is_alive():self.error='Worker still stopping'
 
     def state(self):
-        return dict(generation=self.generation,running=bool(self.worker and self.worker.is_alive()),count=self.count,
+        return dict(generation=self.generation,running=self.due_ms is not None or bool(self.worker and self.worker.is_alive()),count=self.count,
                     progress=self.progress,cancelled=self.cancel.is_set(),missed=self.missed,period=self.period,error=self.error)
 
     def close(self):

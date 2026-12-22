@@ -123,3 +123,30 @@ class Command:
             self.job=self.app.submit(lambda:self.fn(**args),timeout=self.timeout)
             return self.job
         return self.fn(**args)
+
+
+class Simulation:
+    """Deterministic clocked service. sample(milliseconds) must return a fresh mapping."""
+    def __init__(self,sample):
+        self.sample=sample
+        self.elapsed_ms=0
+        self.faults={}
+        self.values=dict(sample(0))
+
+    def advance(self,ms):
+        """A failed sample leaves the previous clock and values intact."""
+        if type(ms) is not int or ms<0:raise ValueError("Expected nonnegative integer milliseconds")
+        self.values=dict(self.sample(self.elapsed_ms+ms))
+        self.elapsed_ms+=ms
+
+    def inject(self,**fields):
+        """Override existing readings until explicitly recovered."""
+        if fields.keys()-self.values.keys():raise KeyError("Unknown simulation field")
+        self.faults.update(fields)
+
+    def recover(self,*keys):
+        for key in keys or tuple(self.faults):
+            self.faults.pop(key,None)
+
+    def state(self):
+        return {**self.values,**self.faults,"elapsed_ms":self.elapsed_ms,"faults":list(self.faults)}

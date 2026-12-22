@@ -1,7 +1,7 @@
 name = "Csv Replay"
 category = { id = "recording", name = "记录与回放", icon = "◷", order = 6 }
 id = "csv_replay"
-version = "0.1.0"
+version = "0.2.0"
 description = "Replay a CoRig recording at its original batch timing, inspect traces and export clips."
 tags = ["csv", "playback", "recording", "回放", "波形", "记录"]
 assets = ["replay.html", "trace.csv", "README.md"]

@@ -3,7 +3,7 @@ import json
 import time
 import secrets
 from corig import action as expose
-from corig.signals import Group, Series, scale
+from corig.signals import Series, scale
 
 
 def columns(label,*fields,unit=""):
@@ -117,6 +117,29 @@ class Matrix:
                                  prompt=op.prompt(),result=op.result) for op in self.operations]
         return data
 
+    def state_summary(self):
+        """Bound large matrices without evaluating every row's action reasons."""
+        if len(self.group.items) <= 32:
+            return self.state()
+        if self.group.revision!=self.revision:
+            self.cancel()
+            self.revision=self.group.revision
+        data=self.group.state_summary()
+        if self.standalone:
+            data["items"]=data["selected"] if len(data["selected"])==1 else []
+        for op in self.operations:
+            if self.standalone and op.pending and [op.pending[0]]!=data["selected"]:
+                op.pending=None
+        data["operations"]=[]
+        for op in self.operations:
+            if isinstance(data["items"], list):
+                reasons=[op.reason(i) for i in data["items"]]
+            else:
+                reasons={"$omitted":{"kind":"list","length":len(self.group.items)}}
+            data["operations"].append(dict(label=op.label,reasons=reasons,
+                                           prompt=op.prompt(),result=op.result))
+        return data
+
     def close(self):
         self.cancel()
 
@@ -152,9 +175,9 @@ def plot(*signals,groups=None,selection=None,unit="",name="",sample_rate_hz=0,wi
     from corig.resources.waveform import Waveform
     from corig.series import Series as History
     if len(signals)==1 and isinstance(signals[0],History):
-        if groups or selection or unit or sample_rate_hz or window!=512:
+        if groups or unit or sample_rate_hz or window!=512:
             raise ValueError("For Series use keys, pixels and tail instead of waveform settings")
-        return signals[0].view(name=name or "history",**style)
+        return signals[0].view(name=name or "history",selection=selection,**style)
     from corig.ui import tabs
     if groups:
         group,=signals

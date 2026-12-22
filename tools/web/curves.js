@@ -52,6 +52,11 @@ export function plot(el,bar,s,call,index){
   const stats=add(bar,'span','scope-read')
   let state,raw,zoom=prefs.zoom,drag,mouse,keys='',rows=[],frame,rate=prefs.rate??+s.rate
   let fft=false,paused=false,span=512
+  // Stable channel keys drive preferences; display names, colors and visibility
+  // may also come from the resource's configure() metadata without remounting.
+  let channelKeys=(s.names||[]).slice()
+  let channelNames=channelKeys.slice()
+  let appliedColors={},metaRevisions={names:0,colors:0,visible:0}
   // A lane changes its own Y range but shares time navigation and the cursor.
   const lanes=el.closest('.lanes')
   const sync=detail=>lanes?.dispatchEvent(new CustomEvent('scope-sync',{detail:{index,fft,...detail}}))
@@ -114,9 +119,9 @@ export function plot(el,bar,s,call,index){
     return pop
   }
   const config=menu('sliders-horizontal','plot_settings')
-  function field(key,value,min,max,change){
+  function field(option,value,min,max,change){
     const label=add(config,'label')
-    add(label,'span','','@tr:'+key)
+    add(label,'span','','@tr:'+option)
     const input=add(label,'input')
     Object.assign(input,{type:'number',min,max,step:'any',value})
     input.onchange=()=>{
@@ -156,6 +161,7 @@ export function plot(el,bar,s,call,index){
           send('_export',{extension,owner:s.name,node:s.node})
           return
         }
+        raw.names=channelNames.slice()
         const lines=[['sample',...raw.names].map(v=>'"'+v.replaceAll('"','""')+'"').join(',')]
         for(let i=0;i<raw.values.length;i+=raw.names.length)
           lines.push([raw.first+i/raw.names.length,...raw.values.subarray(i,i+raw.names.length)].join(','))
@@ -185,10 +191,10 @@ export function plot(el,bar,s,call,index){
   let selected='',pinned=false
   const stride=+s.stride||1
   const dashed=c=>['reference','target','command'].includes(s.roles?.[c.index%stride])
-  const ink=(c,i)=>state.colors?.[c.name]||s.palette?.[s.series?.[i]??i]||rigTheme['trace'+(1+Math.floor((c.index??s.series?.[i]??i)/stride)%6)]
+  const ink=(c,i)=>state.colors?.[c.key]||s.palette?.[s.series?.[i]??i]||rigTheme['trace'+(1+Math.floor((c.index??s.series?.[i]??i)/stride)%6)]
   let highlight=null
   function channels(){
-    const sig=JSON.stringify(state.channels.map((c,i)=>[c.name,c.visible,ink(c,i)]))
+    const sig=JSON.stringify(state.channels.map((c,i)=>[c.key,c.name,c.visible,ink(c,i)]))
     if(sig===keys)return
     keys=sig
     side.replaceChildren()
@@ -203,10 +209,21 @@ export function plot(el,bar,s,call,index){
     rows=state.channels.map((c,i)=>{
       const row=add(side,'div','channel')
       function change(type,value){
-        const map=type==='colors'?{...state.colors}:Object.fromEntries(state.channels.map(v=>[v.name,v.visible]))
-        map[c.name]=value
-        if(!stream)call('configure',{[type]:JSON.stringify(map)})
-        else{prefs[type]=map;save();updateStream()}
+        if(stream&&type==='colors'){
+          prefs.colors={...(prefs.colors||{}),[c.key]:value}
+          save();updateStream()
+          call('configure',{colors:JSON.stringify({[c.key]:value})})
+        }else if(stream){
+          const visibility=Object.fromEntries(channelKeys.map(k=>[k,prefs.visibility?.[k]??true]))
+          visibility[c.key]=value
+          prefs.visibility=visibility
+          save();updateStream()
+          call('configure',{visible:JSON.stringify(channelKeys.filter(k=>visibility[k]))})
+        }else{
+          const map=type==='colors'?{...state.colors}:Object.fromEntries(state.channels.map(v=>[v.name,v.visible]))
+          map[c.name]=value
+          call('configure',{[type]:JSON.stringify(map)})
+        }
       }
       const toggle=add(row,'input')
       Object.assign(toggle,{type:'checkbox',checked:c.visible,ariaLabel:c.name})
@@ -217,7 +234,7 @@ export function plot(el,bar,s,call,index){
       const name=add(row,'button')
       name.textContent=c.name
       if(dashed(c))name.style.borderBottom='2px dashed '+ink(c,i)
-      name.onmouseenter=()=>{highlight=c.name;draw()}
+      name.onmouseenter=()=>{highlight=c.key;draw()}
       name.onmouseleave=()=>{highlight=null;draw()}
       name.title=c.name
       name.onclick=()=>toggle.click()
@@ -289,7 +306,7 @@ export function plot(el,bar,s,call,index){
       if(!c.visible)return
       ctx.beginPath();ctx.strokeStyle=ink(c,i);ctx.lineWidth=prefs.line||+s.line_width||state.line_width||2
       ctx.setLineDash(dashed(c)?[6,4]:[])
-      ctx.globalAlpha=highlight&&highlight!==c.name ? .25 :1
+      ctx.globalAlpha=highlight&&highlight!==c.key ? .25 :1
       let start=true,path=''
       for(let k=0;k<xy.length;k+=2){
         const x=left+width*(xy[k]-a)/(z-a||1),y=top+height*(u-xy[k+1])/(u-l||1)
@@ -348,40 +365,89 @@ export function plot(el,bar,s,call,index){
 
   function updateStream(){
     if(!raw)return
-    const {names,values,first}=raw,n=names.length
-    const list=names.map((name,i)=>{
+    const {values,first}=raw,n=channelKeys.length
+    raw.names=channelNames.slice()
+    const list=channelKeys.map((channelKey,i)=>{
+      const name=channelNames[i]??channelKey
       const points=new Float64Array(values.length/n*(fft?1:2))
       for(let j=0;j<values.length/n;j++){
         if(fft)points[j]=values[j*n+i]
         else{points[2*j]=(first+j-(rate?1:0))/(rate||1);points[2*j+1]=values[j*n+i]}
       }
-      return {name,index:i,points:fft?spectrum(points,rate):points,visible:prefs.visibility?.[name]??true}
+      return {key:channelKey,name,index:i,points:fft?spectrum(points,rate):points,visible:prefs.visibility?.[channelKey]??true}
     })
-    const series=selected?selected.split(',').flatMap(row=>Array.from({length:stride},(_,k)=>Number(row)*stride+k)):s.series
+    const selectedRows=selected?new Set(selected.split(',').filter(row=>row!=='').map(Number)):null
+    const series=selectedRows?
+      (s.series?.length?s.series.filter(i=>selectedRows.has(Math.floor(i/stride))):[...selectedRows].flatMap(row=>Array.from({length:stride},(_,k)=>row*stride+k))):
+      s.series
     state={channels:series?.length?series.map(i=>list[i]):list,colors:prefs.colors}
     channels();draw()
   }
+  function applyMeta(data){
+    const encoded=data.get('meta')
+    if(!encoded)return false
+    let meta
+    try{meta=JSON.parse(encoded)}catch{return false}
+    if(!meta||!Array.isArray(meta.keys)||!Array.isArray(meta.names))return false
+    let repaint=false
+    const rev=meta.revisions||{}
+    if(meta.keys.length!==channelKeys.length||meta.keys.some((k,i)=>k!==channelKeys[i])){
+      channelKeys=meta.keys.slice();repaint=true
+    }
+    const nextNames=channelKeys.map((k,i)=>meta.names[i]??k)
+    if(nextNames.length!==channelNames.length||nextNames.some((v,i)=>v!==channelNames[i])){
+      channelNames=nextNames;repaint=true
+    }
+    if((rev.colors??0)!==(metaRevisions.colors??0)){
+      metaRevisions.colors=rev.colors??0
+      const overrides=meta.colors&&typeof meta.colors==='object'?meta.colors:{}
+      const cleared=new Set(Array.isArray(meta.cleared)?meta.cleared:[])
+      const colors=prefs.colors?{...prefs.colors}:{}
+      for(const k of Object.keys(appliedColors)){
+        if(!(k in overrides))delete colors[k]
+      }
+      for(const k of cleared)delete colors[k]
+      for(const [k,v] of Object.entries(overrides)){
+        colors[k]=v
+      }
+      appliedColors={...overrides}
+      if(Object.keys(colors).length)prefs.colors=colors;else delete prefs.colors
+      repaint=true
+    }else if(!appliedColors||Object.keys(appliedColors).length===0){
+      appliedColors=meta.colors&&typeof meta.colors==='object'?{...meta.colors}:{}
+    }
+    if((rev.visible??0)!==(metaRevisions.visible??0)){
+      metaRevisions.visible=rev.visible??0
+      const visibleKeys=new Set(Array.isArray(meta.visible)?meta.visible:channelKeys)
+      prefs.visibility=Object.fromEntries(channelKeys.map(k=>[k,visibleKeys.has(k)]))
+      repaint=true
+    }
+    metaRevisions.names=rev.names??metaRevisions.names??0
+    if(repaint)save()
+    return repaint
+  }
   if(stream){
-    raw={names:s.names,values:new Float32Array(),first:0}
+    raw={names:channelNames.slice(),values:new Float32Array(),first:0}
     updateStream()
     rigStream(index,bytes=>{
       const values=new Float32Array(bytes,8)
-      raw={names:s.names,values,first:new DataView(bytes).getFloat64(0,true)-values.length/s.names.length+1}
+      raw={names:channelNames.slice(),values,first:new DataView(bytes).getFloat64(0,true)-values.length/channelKeys.length+1}
       updateStream()
     })
-    let pin,follow=''
+    let pin,followedChannel=''
     let lastExport=''
     return data=>{
+      if(applyMeta(data)&&raw)updateStream()
       if(data.has('selected')){
-        follow=data.get('selected')
+        followedChannel=data.get('selected')
         if(!pin){
           pin=add(bar,'button')
           const refresh=()=>{pin.textContent=rigUI.t(pinned?'pin_locked':'pin_follow');pin.ariaPressed=String(pinned)}
-          pin.onclick=()=>{pinned=!pinned;refresh();if(!pinned){selected=follow;updateStream()}}
+          pin.onclick=()=>{pinned=!pinned;refresh();if(!pinned){selected=followedChannel;updateStream()}}
           window.addEventListener('palettechange',refresh)
           refresh()
         }
-        if(!pinned&&selected!==follow){selected=follow;highlight=null;updateStream()}
+        if(!pinned&&selected!==followedChannel){selected=followedChannel;highlight=null;updateStream()}
       }
       paused=data.get('paused')==='True';span=+data.get('window');draw()
       const request=data.get('request')

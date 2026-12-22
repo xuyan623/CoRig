@@ -179,7 +179,7 @@ def check_snapshot():
                     deadline = time.monotonic()+3
                     while not stream.latest and time.monotonic()<deadline:
                         time.sleep(.01)
-                    stamp,packet,error = stream.latest
+                    _stamp,packet,error = stream.latest
                     if route=="/reading.json":
                         assert packet=={"reading":0} and not error
                     else:
