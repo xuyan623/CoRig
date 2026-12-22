@@ -2,6 +2,7 @@
 from pathlib import Path
 from hashlib import sha256
 from functools import lru_cache
+import json
 import os
 import subprocess
 import tomllib
@@ -89,25 +90,70 @@ def project_icon(folder: Path, app: dict) -> Path:
     return _render_icon(path,path.stat().st_mtime_ns)
 
 
-def shortcut(exe: str, entry: Path, output: Path | None = None) -> dict:
-    """Create a Windows link to the editable project. Do not replace existing links."""
+def _project_link(entry):
     script = catalog.project_entry(entry)
     folder = script.parent
     app = catalog.project_settings(folder).get("app",{})
     name = app.get("name",folder.name if script.name=="main.py" else script.stem)
+    lookup = Path(entry).resolve()
+    target = folder if lookup.is_dir() or lookup.name=="corig.toml" else script
+    return script,folder,app,name,target
+
+
+def _shortcut_location(name,output):
     if not output:
         desktop = shell("[Environment]::GetFolderPath('DesktopDirectory')")
         if not desktop:
             raise ValueError("Desktop directory unavailable")
         output = Path(desktop)/(name+".lnk")
-    output = output.absolute()
+    return Path(output).absolute()
+
+
+def _runtime_choice(script):
+    """Resolve the entry runtime without registering or rewriting installation records."""
+    import storage
+    if script.is_relative_to(storage.KIT):
+        return None
+    import lifecycle as life
+    import updates
+    import versions
+    try:
+        version=versions.declared(script)
+    except TypeError as error:
+        raise ValueError("Invalid release version") from error
+    root=storage.HOME
+    if not (root/life.STATE).is_file():
+        if version and version!=versions.CURRENT:
+            raise ValueError(f"Project requires {version}. Use its portable kit or an installed runtime.")
+        return None
+    state,_active=life.read_state(root)
+    request=state.get("pins",{}).get(str(script.resolve())) or version
+    if not request:return None
+    if request not in state["versions"]:
+        raise ValueError(f"Missing {request}. Run corig runtime fetch {request} or corig migrate preview on the project")
+    folder=life.directory(root,request)
+    if request!=versions.CURRENT:
+        data=life.manifest(folder,state["public"])
+        if data["version"]!=request or not all(updates.intact(folder,p["files"]) for p in data["parts"].values()):
+            raise ValueError("Historical runtime integrity check failed")
+    selected=folder/"corig.exe" if request!=versions.CURRENT else None
+    if selected is not None and not selected.is_file():
+        raise ValueError(f"Runtime executable missing: {selected}")
+    return selected
+
+
+def shortcut(exe: str, entry: Path, output: Path | None = None) -> dict:
+    """Create a Windows link to the editable project. Do not replace existing links."""
+    script,folder,app,name,target = _project_link(entry)
+    _runtime_choice(script)
+    output = _shortcut_location(name,output)
     if output.suffix.lower()!=".lnk" or os.path.lexists(output):
         raise ValueError("Choose a new .lnk file")
     output.parent.mkdir(parents=True,exist_ok=True)
     icon = project_icon(folder, app)
-    target = folder if entry.is_dir() or entry.name=="corig.toml" else script
     shell("""$w=New-Object -ComObject WScript.Shell
 $l=$w.CreateShortcut($env:RIG_LINK)
+$l.WindowStyle=7
 $l.TargetPath=$env:RIG_EXE
 $l.Arguments=$env:RIG_ARGS
 $l.WorkingDirectory=$env:RIG_DIR
@@ -118,3 +164,91 @@ $l.Save()""",LINK=output,EXE=exe,DIR=folder,ICON=icon,NAME=name,
     if not output.is_file():
         raise OSError("Shortcut creation failed")
     return dict(shortcut=str(output), target=str(target))
+
+
+def _read_shortcut(link):
+    """Read WScript.Shell link properties without calling Save."""
+    script = ("$w=New-Object -ComObject WScript.Shell;$l=$w.CreateShortcut($env:RIG_LINK);"
+              "@{target=$l.TargetPath;arguments=$l.Arguments;working_directory=$l.WorkingDirectory}"
+              "|ConvertTo-Json -Compress")
+    try:
+        data=json.loads(shell(script,LINK=link))
+    except ValueError as error:
+        raise ValueError(f"Cannot read shortcut: {link}") from error
+    return {key:str(data.get(key) or "") for key in ("target","arguments","working_directory")}
+
+
+def _same_path(left,right):
+    try:
+        return os.path.samefile(left,right)
+    except OSError:
+        return os.path.normcase(os.path.abspath(str(left)))==os.path.normcase(os.path.abspath(str(right)))
+
+
+def _split_arguments(arguments):
+    if not arguments:
+        return []
+    import ctypes
+    from ctypes import wintypes
+    shell32=ctypes.windll.shell32
+    shell32.CommandLineToArgvW.argtypes=[wintypes.LPCWSTR,ctypes.POINTER(ctypes.c_int)]
+    shell32.CommandLineToArgvW.restype=ctypes.POINTER(wintypes.LPWSTR)
+    free=ctypes.windll.kernel32.LocalFree
+    free.argtypes=[ctypes.c_void_p]
+    free.restype=ctypes.c_void_p
+    count=ctypes.c_int()
+    argv=shell32.CommandLineToArgvW(arguments,ctypes.byref(count))
+    if not argv:
+        raise OSError("Cannot parse shortcut arguments")
+    try:
+        return [argv[i] for i in range(count.value)]
+    finally:
+        free(ctypes.cast(argv,ctypes.c_void_p))
+
+
+def _check_arguments(arguments,expected_target,folder):
+    expected=subprocess.list2cmdline(["run",str(expected_target)])
+    parts=_split_arguments(arguments)
+    if len(parts)!=2 or parts[0]!="run":
+        raise ValueError(f"Shortcut arguments mismatch: expected {expected}, found {arguments or '<empty>'}")
+    argument=Path(parts[1])
+    if not argument.is_absolute():
+        argument=folder/argument
+    if not argument.exists():
+        raise FileNotFoundError(f"Shortcut argument target not found: {parts[1]}")
+    try:
+        resolved=catalog.project_entry(argument)
+    except (ValueError,OSError) as error:
+        raise ValueError(f"Shortcut arguments mismatch: expected {expected}, found {arguments}") from error
+    return resolved,expected
+
+
+def check_shortcut(exe: str, entry: Path, output: Path | None = None) -> dict:
+    """Verify an existing shortcut's properties, runtime selection and targets without writing."""
+    script,folder,_app,name,target = _project_link(entry)
+    link = _shortcut_location(name,output)
+    if link.suffix.lower()!=".lnk":
+        raise ValueError(f"Expected a .lnk shortcut: {link}")
+    if not link.is_file():
+        raise FileNotFoundError(f"Shortcut not found: {link}")
+    actual = _read_shortcut(link)
+    selected = _runtime_choice(script)
+    expected_exe = Path(exe)
+    if not expected_exe.is_file():
+        raise FileNotFoundError(f"Executable not found: {expected_exe}")
+    actual_exe = actual["target"].strip()
+    if not actual_exe or not Path(actual_exe).is_file():
+        raise FileNotFoundError(f"Shortcut target not found: {actual_exe or link}")
+    allowed = [expected_exe] + ([selected] if selected is not None else [])
+    if not any(_same_path(actual_exe,candidate) for candidate in allowed):
+        raise ValueError(f"Shortcut target mismatch: expected {expected_exe}, found {actual_exe}")
+    workdir = actual["working_directory"].strip()
+    if not workdir or not _same_path(workdir,folder):
+        raise ValueError(f"Shortcut working directory mismatch: expected {folder}, found {workdir or '<empty>'}")
+    arguments = actual["arguments"]
+    resolved,expected = _check_arguments(arguments,target,folder)
+    if not _same_path(resolved,script):
+        raise ValueError(f"Shortcut arguments mismatch: expected {expected}, found {arguments}")
+    runtime = str(selected) if selected is not None else actual_exe
+    return dict(ok=True,shortcut=str(link),target=actual_exe,entry=str(script),
+                arguments=arguments,working_directory=workdir,runtime=runtime)

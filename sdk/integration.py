@@ -1,6 +1,5 @@
 """Current-user installation preferences, shell registration and maintenance dialogs."""
 import ctypes
-import os
 from pathlib import Path
 import json
 import winreg

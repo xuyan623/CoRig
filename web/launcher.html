@@ -100,7 +100,7 @@ let waiting=''
 function preferencePanel(data){
   const form=prefs.firstElementChild
   form.replaceChildren()
-  const title=create(form,'strong','',ui.t(data.mode))
+  create(form,'strong','',ui.t(data.mode))
   const field=(root,label,val,choices)=>{
     const row=create(root,'label','',label)
     const input=create(row,choices?'select':'input')
@@ -110,20 +110,20 @@ function preferencePanel(data){
     return input
   }
   const values={}
-  let name,selected,preferred
+  let name,profileSelect,preferred
   if(data.mode==='creation'){
-    selected=field(form,ui.t('creation'),data.default,Object.keys(data.profiles))
+    profileSelect=field(form,ui.t('creation'),data.default,Object.keys(data.profiles))
     name=field(form,ui.t('pref_as'),'')
     preferred=field(form,ui.t('pref_default'),false)
     const grid=create(form,'div')
-    selected.onchange=()=>{
+    profileSelect.onchange=()=>{
       grid.replaceChildren()
-      for(const [k,v] of Object.entries(data.profiles[selected.value])){
+      for(const [k,v] of Object.entries(data.profiles[profileSelect.value])){
         if(['profile','git'].includes(k))continue
         values[k]=field(grid,ui.t('pref_'+k),v,data.choices[k])
       }
     }
-    selected.onchange()
+    profileSelect.onchange()
   }else{
     values.data=field(form,ui.t('storage_data'),data.paths.data)
     for(const [k,v] of Object.entries(data.paths)){
@@ -136,7 +136,7 @@ function preferencePanel(data){
   const actions=create(form,'section')
   const button=(key,fn)=>{const b=create(actions,'button','',ui.t('pref_'+key));b.type='button';b.onclick=fn;return b}
   button('close',()=>prefs.close())
-  if(!selected)button('open',()=>command('storage_open'))
+  if(!profileSelect)button('open',()=>command('storage_open'))
   button('save',()=>form.requestSubmit()).classList.add('open')
   form.onsubmit=e=>{
     e.preventDefault()
@@ -145,9 +145,9 @@ function preferencePanel(data){
       if(input.dataset.original===input.value)continue
       changed[k]=input.type==='checkbox'?input.checked:k==='locales'?input.value.split(',').map(x=>x.trim()).filter(Boolean):input.value
     }
-    if(selected){
+    if(profileSelect){
       const id=name.value.trim()
-      command('profile_save',JSON.stringify({name:id||selected.value,base:id?(data.bases.includes(selected.value)?selected.value:'quick'):null,values:changed,default:preferred.checked}))
+      command('profile_save',JSON.stringify({name:id||profileSelect.value,base:id?(data.bases.includes(profileSelect.value)?profileSelect.value:'quick'):null,values:changed,default:preferred.checked}))
     }else command('storage_save',JSON.stringify(changed))
     prefs.close()
   }

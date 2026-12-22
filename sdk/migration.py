@@ -26,7 +26,7 @@ def diagnose(tree):
 
 def migrate(o):
     """Copy source materials only. Never import a project or infer business behavior."""
-    import authoring
+    from commands.project import check
     import re
     entry=catalog.project_entry(o.entry).resolve()
     source=entry.read_text("utf-8-sig")
@@ -78,7 +78,7 @@ def migrate(o):
         digest=sha256((dest/entry.name).read_bytes()).hexdigest()
         raw=re.sub('(?m)^entry_sha256 = .*$',f'entry_sha256 = "{digest}"',raw)
         lock.write_text(re.sub('(?m)^project_sha256 = .*$',f'project_sha256 = "{catalog.project_hash(dest)}"',raw),"utf8")
-        result=authoring.check(dest/entry.name,False)
+        result=check(dest/entry.name,False)
         if not result["ok"]:
             raise ValueError(str(result["issues"]))
         dest.rename(output)

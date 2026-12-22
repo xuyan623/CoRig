@@ -47,7 +47,7 @@ static int offlineSetup(const fs::path &exe, int argc, wchar_t **argv)
     }
     struct Cleanup {
         fs::path path;
-        ~Cleanup() { error_code ec; fs::remove_all(path,ec); }
+        ~Cleanup() { error_code ignored; fs::remove_all(path,ignored); }
     } cleanup{dir};
     auto zip=dir/L"kit.zip";
     stream.seekg(-16-static_cast<streamoff>(size),ios::end);

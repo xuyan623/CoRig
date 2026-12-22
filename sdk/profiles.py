@@ -3,7 +3,6 @@ from pathlib import Path
 import json
 import os
 import re
-import shutil
 import tomllib
 
 from common import ROOT
@@ -19,7 +18,7 @@ BUILTINS={
     "product":dict(extends="portable",theme_switch=True,test_files=True,verification="full")
 }
 CHOICES=dict(language=["zh-CN","en-US","system"],theme=["dark","graphite","light","system"],
-             density=["compact","standard","comfortable"],layout=["instrument","workbench","monitor","experiment","analysis","workspace","tuning","acquisition","calibration","maintenance"],
+             density=["compact","standard","comfortable","touch"],layout=["instrument","workbench","monitor","experiment","analysis","workspace","tuning","acquisition","calibration","maintenance"],
              verification=["essential","standard","delivery","full"])
 
 
@@ -101,7 +100,7 @@ def commands(cmds):
     profile=cmds.add_parser("profile",help="Explicit creation profiles and personal defaults")
     profile.add_argument("operation",choices=("list","show","resolve","create","set","default"))
     profile.add_argument("name",nargs="?")
-    profile.add_argument("--from",dest="base",choices=BUILTINS,default="quick")
+    profile.add_argument("--from",dest="base",choices=BUILTINS)
     profile.add_argument("--set",action="append",default=[])
     suggest=cmds.add_parser("suggest",help="Rank catalog resources without changing creation options")
     suggest.add_argument("query")
@@ -199,9 +198,11 @@ def execute(o,exe):
             with dest.open("xb") as f: f.write(o.icon.read_bytes())
         if props: path.write_text(body,"utf8")
         return dict(created=extras(folder,dict(shortcut=o.shortcut,readme=o.readme,test_files=o.test_files,locales=o.locale),exe))
+    if o.base and (o.operation not in ("create","resolve") or (o.operation=="resolve" and o.name)):
+        raise ValueError("Use --from for create or resolve without a second profile")
     if o.operation=="list": return dict(default=default(),profiles=names())
     changes=overrides(o.set)
-    if o.operation in ("resolve","show"): return resolve(o.name,changes)
+    if o.operation in ("resolve","show"): return resolve(o.name or o.base,changes)
     if o.operation=="default": return set_default(o.name) if o.name else dict(default=default())
     if not o.name: raise ValueError("Missing profile name")
-    return save(o.name,changes,o.base if o.operation=="create" else None)
+    return save(o.name,changes,(o.base or "quick") if o.operation=="create" else None)

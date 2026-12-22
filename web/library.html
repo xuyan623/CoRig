@@ -94,7 +94,7 @@ bridge.addEventListener('message',event=>{
   search.ariaLabel=rigUI.t("search")
   if(last===event.data){bridge.postMessage('painted');return}
   last=event.data
-  const [title,...fields]=event.data.split('|').map(decodeURIComponent)
+  const [,...fields]=event.data.split('|').map(decodeURIComponent)
   document.querySelector('h1').textContent=rigUI.t('library')
   const nav=document.querySelector('nav')
   nav.replaceChildren()

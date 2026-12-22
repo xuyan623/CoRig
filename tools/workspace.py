@@ -181,6 +181,7 @@ def publish(directory):
         # Static facts belong to this exact signed kit. Never cache user resource lists.
         from argparse import Namespace
         import authoring
+        from contracts.examples import runnable, EXAMPLES
         import json as codec
         api=kit/"api"
         api.mkdir()
@@ -190,7 +191,9 @@ def publish(directory):
             return row
         store("capabilities",op="capabilities")
         for name in store("catalog",op="ui",action="catalog"):
-            store("ui-"+name,op="ui",action="describe",target=name)
+            row=store("ui-"+name,op="ui",action="describe",target=name)
+            if name not in EXAMPLES:continue
+            (api/("guide-"+name+".json")).write_text(codec.dumps(dict(row,guide=runnable(name),guide_kind="recipe")),"ascii")
         from public_docs import example
         example(work,kit=kit)
         (kit/"update.pub").write_text(installer.public(key),"ascii")

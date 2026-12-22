@@ -47,9 +47,26 @@ def atomic(path,value):
             json.dump(value,out)
             out.flush()
             os.fsync(out.fileno())
-        tmp.replace(path)
+        for attempt in range(25):
+            try:
+                tmp.replace(path)
+                return
+            except PermissionError:
+                if attempt==24:raise
+                time.sleep(.05)
     finally:
         tmp.unlink(missing_ok=True)
+
+
+def _open_lock(lock):
+    deadline=time.monotonic()+10
+    while True:
+        try:
+            return open(lock,"x+b",opener=lambda p,f:os.open(p,f|os.O_TEMPORARY))
+        except (FileExistsError,PermissionError):
+            if time.monotonic()>=deadline:
+                raise ValueError("busy: "+str(lock)) from None
+            time.sleep(.02)
 
 
 @contextmanager
@@ -58,7 +75,7 @@ def exclusive(root):
     import msvcrt
     root.parent.mkdir(parents=True,exist_ok=True)
     lock=root.with_name("."+root.name+".corig-lock")
-    with open(lock,"x+b",opener=lambda p,f:os.open(p,f|os.O_TEMPORARY)) as file:
+    with _open_lock(lock) as file:
         msvcrt.locking(file.fileno(),msvcrt.LK_NBLCK,1)
         yield
 
@@ -74,8 +91,8 @@ def directory(root,name):
 def read_state(root):
     if not (root/STATE).is_file():
         raise ValueError("Installed toolkit required. Use corig install --path <directory> from a portable kit.")
-    state=json.loads((root/STATE).read_bytes())
     name=json.loads((root/POINTER).read_bytes())
+    state=json.loads((root/STATE).read_bytes())
     if name not in state["versions"] or state["format"]!=3:
         raise ValueError("Invalid installation record")
     return state,directory(root,name)
@@ -109,7 +126,7 @@ def pinned(folder,filename="VERSION"):
     return False
 
 
-def retire(folder,key):
+def retire(folder,key,*,collecting=False):
     """Retain unknown files and edited examples. Never recursively delete user trees."""
     if pinned(folder): return False
     info=manifest(folder,key)
@@ -124,7 +141,9 @@ def retire(folder,key):
             try: p.rmdir()
             except OSError: pass
     try: folder.rmdir()
-    except OSError: pass
+    except OSError:
+        # Only the verified, retired version may move. Never adopt a user-selected root.
+        if collecting:folder.rename(folder.with_name(folder.name+".retained-"+uuid4().hex[:8]))
     return True
 
 
@@ -135,7 +154,7 @@ def collect(root,state,keep):
         if name not in keep:
             folder=directory(root,name)
             try:
-                if not folder.exists() or retire(folder,state["public"]):
+                if not folder.exists() or retire(folder,state["public"],collecting=True):
                     state["versions"].remove(name)
             except (ValueError,OSError):
                 continue
@@ -301,13 +320,15 @@ def upgrade(root,state,old,*,options=None,offline=None):
     dest=directory(root,name)
     with tempfile.TemporaryDirectory(dir=dest.parent) as work:
         candidate=Path(work)/name
-        if not dest.exists():
+        if dest.exists() and name in state["versions"]:
+            if check(dest,state["public"])!=name:
+                raise ValueError("Existing version directory is not managed")
+        else:
             if offline: copy_kit(offline,candidate,state["public"])
             else: updates.assemble(old,candidate,plan,data,options.source)
             if check(candidate,state["public"])!=name: raise ValueError("Version mismatch")
+            if dest.exists(): raise ValueError(f"Unmanaged directory: {dest}")
             place(candidate,dest)
-        elif name not in state["versions"] or check(dest,state["public"])!=name:
-            raise ValueError("Existing version directory is not managed")
         result=activate(root,state,dest,old)
         if not offline: result.update(download_bytes=plan["download_bytes"],components=plan["components"])
         return result
