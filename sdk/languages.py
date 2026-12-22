@@ -2,7 +2,6 @@
 import ctypes
 from functools import lru_cache
 from pathlib import Path
-import os
 import re
 import sys
 import tomllib

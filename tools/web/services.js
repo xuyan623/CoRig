@@ -1,4 +1,4 @@
-import {button} from './entry.js'
+import {button} from './primitives.js'
 
 const fieldName=key=>rigUI.t(key,'')?'@tr:'+key:key.replaceAll('_',' ')
 // Forms and actions are derived from the installed plugin contract.

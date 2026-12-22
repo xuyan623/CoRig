@@ -32,6 +32,32 @@ def action(fn: Callable) -> Callable:
     return fn
 
 
+class SecondaryWindow:
+    """Control a mounted secondary view. Closing hides it until reopened or the app exits."""
+    def __init__(self, app, name):
+        self.app, self.name = app, name
+
+    def _request(self, operation):
+        if not hasattr(self.app, "_window_request"):
+            raise RuntimeError("Window controls require a running application")
+        return self.app._window_request(self.name, operation)["visible"]
+
+    @property
+    def visible(self):
+        """Actual host visibility, including a manual close."""
+        return self._request("status")
+
+    def show(self):
+        """Reopen a view without activating a hidden review."""
+        return self._request("show")
+
+    def hide(self):
+        """Keep the view alive while its window is not displayed."""
+        return self._request("hide")
+
+    close = hide
+
+
 class App:
     def __init__(self, title: str, *, theme: str = "", accent: str = "", language="", theme_switch=True, window=None):
         self.window = window or {}
@@ -42,13 +68,17 @@ class App:
         self.exercises = {}
         self.styles={}
         import os
-        self.mode=("replay" if os.getenv("CORIG_REPLAY") else "preview" if os.getenv("CORIG_PREVIEW")=="1"
-                   else "demo" if os.getenv("CORIG_DEMO")=="1" else "live")
+        self.mode=("replay" if os.getenv("CORIG_REPLAY") else "demo" if os.getenv("CORIG_DEMO")=="1"
+                   else "preview" if os.getenv("CORIG_PREVIEW")=="1" else "live")
+        import secrets
+        self._offline_id=os.environ.get("CORIG_OFFLINE_ID") or secrets.token_hex(12)
         self._services={}
+        self._simulations=[]
         self._claims=ExitStack()
         self._closing=ExitStack()
         self._keyed={}
         self.elapsed_ms=0
+        self._clock_error=""
         self._epoch=0
         from queue import SimpleQueue
         self._posted=SimpleQueue()
@@ -78,19 +108,75 @@ class App:
         service.fields=fields
         service.start,service.stop=start,stop
         self._services[name]=service
+        if getattr(obj,"_corig_simulation",False):
+            obj.attach(self)
         if poll is not None and self.mode=="live":
             service.worker=self.every(poll,lambda:obj.tick() if ready is None or ready() else None)
         return service
 
+    def _attach_simulation(self,source):
+        """Register a simulation source once for offline advance or live refresh."""
+        if not any(attached is source for attached in self._simulations):
+            self._simulations.append(source)
+
+    def _has_explicit_simulation(self):
+        return bool(self._simulations) or any(
+            getattr(service.obj,"_corig_simulation",False) for service in self._services.values())
+
+    def _advance_services(self,delta,*,simulated_only=False):
+        """Advance clocked targets together or abort after an unrecoverable partial failure."""
+        advanced=False
+        targets=[]
+        known=set()
+        for name,service in self._services.items():
+            if simulated_only and not getattr(service.obj,"_corig_simulation",False):
+                continue
+            targets.append((name,service.obj))
+            known.add(id(service.obj))
+        for source in self._simulations:
+            if id(source) not in known:
+                targets.append((getattr(source,"_corig_name",type(source).__name__),source))
+                known.add(id(source))
+        for name,target in targets:
+            fn=getattr(target,"advance",None)
+            if not fn:continue
+            try:fn(delta)
+            except Exception as error:
+                if advanced:
+                    self._clock_error=f"Simulation aborted after partial advance: {name}.advance failed: {error}"
+                raise
+            advanced=True
+
     def advance(self,ms:int):
         """Advance explicitly simulated time. Rendering never advances the clock."""
-        if self.mode!="demo" or ms<0:
-            raise ValueError("Expected nonnegative demo time")
-        for service in self._services.values():
-            fn=getattr(service.obj,"advance",None)
-            if fn:fn(ms)
-        self.elapsed_ms+=ms
-        self._epoch+=1
+        if type(ms) is not int or ms<0 or self.mode not in ("demo","preview"):
+            raise ValueError("Expected nonnegative offline milliseconds")
+        if self._clock_error:raise RuntimeError(self._clock_error)
+        if self.mode=="preview" and not any(j.simulated for j in self._jobs) and not self._has_explicit_simulation():
+            raise ValueError("Preview requires an explicitly simulated job")
+        end=self.elapsed_ms+ms
+        # Advance services to each deadline before dispatching simultaneous ticks in order.
+        for _ in range(100001):
+            due=min((j.due_ms for j in self._jobs if j.due_ms is not None),default=end)
+            now=min(end,int(due))
+            delta=now-self.elapsed_ms
+            if delta and (self.mode=="demo" or self._has_explicit_simulation()):
+                self._advance_services(delta,simulated_only=self.mode!="demo")
+            self.elapsed_ms=now
+            self._epoch+=1
+            for job in tuple(self._jobs):
+                if job.due_ms==now:
+                    job.due_ms+=round(job.delay*1000)
+                    job.count+=1
+                    try:
+                        job.fn()
+                        self._drain()
+                    except Exception as error:
+                        # A tick can already have changed other services. Do not replay it.
+                        self._clock_error=f"Simulation aborted at {now} ms: {error}"
+                        raise
+            if now==end:return
+        raise ValueError("Too many ticks in one advance")
 
     def on_close(self,fn):
         """Run a cleanup once, after workers stop and before services close."""
@@ -131,6 +217,13 @@ class App:
         from corig.series import Series
         return Series(channels,capacity,time)
 
+    def alarms(self, name="alarms", *, capacity=200):
+        """Register bounded transition history for telemetry and event views."""
+        from corig.alarms import Alarms
+        source=Alarms(capacity)
+        self.add(name,source)
+        return source
+
     def signal(self,label,*,name="",**options):
         """Create a scalar channel with a stable CLI name."""
         from corig.signals import Signal
@@ -155,11 +248,30 @@ class App:
         for method, fn in getmembers(type(device), isfunction):
             if getattr(fn, "__corig_action__", False):
                 self.actions[f"{name}.{method}"] = getattr(device, method)
+        if getattr(device, "_corig_simulation", False):
+            device.attach(self)
 
     def snapshot(self,read):
         """Share one business read per state evaluation. Use source.field or source[key]."""
         from corig.tasks import Snapshot
         return Snapshot(self,read)
+
+    def secondary(self, name):
+        """Bind a named ui.window. Operations run on the app thread after startup."""
+        return SecondaryWindow(self, name)
+
+    def path(self, area="data", *, key=None):
+        """Create an app-owned directory under the configured CoRig storage root."""
+        import storage, hashlib, sys
+        if area not in ("data", "cache", "recordings", "temp", "config", "logs"):
+            raise ValueError("Unknown storage area")
+        identity = key or str(Path(sys.argv[0]).resolve()).casefold()
+        scope = hashlib.sha256(identity.encode()).hexdigest()[:24]
+        folder = storage.DIR[area] / "apps" / scope
+        if self.mode != "live":
+            folder = storage.DIR["temp"] / "offline" / scope / self._offline_id / area
+        folder.mkdir(parents=True, exist_ok=True)
+        return folder
 
     def style(self,**rules):
         """Set per-kind application defaults before mounting a form."""
@@ -178,6 +290,8 @@ class App:
             if value is not None:
                 self.value = value
             return
+        for key,fn in getattr(heading,"table_actions",{}).items():
+            self.action(key,fn)
         self.view = heading
         self.heading = self.title
         self.page = heading.page.resolve(strict=True)
@@ -229,10 +343,13 @@ class App:
         for fn in tuple(self._listeners.get(event,())):
             self.post(fn,*args)
 
-    def every(self,seconds,callback):
-        """Create a stopped periodic worker. Start explicitly after checking the target."""
+    def every(self,seconds,callback,*,simulated=False):
+        """Start explicitly. simulated=True allows deterministic ticks via advance in demo or preview."""
         from corig.tasks import Job
         job=Job(self,callback,seconds,True)
+        if simulated and (seconds<.001 or abs(seconds*1000-round(seconds*1000))>1e-9):
+            raise ValueError("Simulated intervals require whole milliseconds")
+        job.simulated=simulated
         self._jobs.append(job)
         return job
 
@@ -345,3 +462,6 @@ class App:
                     if service.start:service.start()
                     if hasattr(service,"worker"):service.worker.start()
             serve(self, cleanup)
+
+
+from . import simulation as simulation

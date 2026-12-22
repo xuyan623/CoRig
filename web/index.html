@@ -33,10 +33,10 @@ footer {color:var(--muted);font-size:13px;justify-content:space-between}
 </main>
 <script>
 const bridge = window.chrome.webview
-const find = selector => document.querySelector(selector)
+const element = selector => document.querySelector(selector)
 // Render a ten-step dial alongside the exact Python value.
 function draw(value) {
-  const pen = find('canvas').getContext('2d')
+  const pen = element('canvas').getContext('2d')
   pen.clearRect(0,0,480,480)
   const n = Number(value) || 0
   for (let i=0;i<50;i++) {
@@ -59,12 +59,12 @@ function draw(value) {
 let actions
 bridge.addEventListener('message', event => {
   const [title,heading,value,...names] = event.data.split('|').map(decodeURIComponent)
-  find('#title').textContent = title
-  find('h1').textContent = heading
-  find('output').textContent = value
+  element('#title').textContent = title
+  element('h1').textContent = heading
+  element('output').textContent = value
   if (actions !== names.join('|')) {
     actions = names.join('|')
-    find('.controls').replaceChildren(...names.map(name => {
+    element('.controls').replaceChildren(...names.map(name => {
       const button = document.createElement('button')
       const icon = {increment:'plus', reset:'rotate-ccw'}[name]
       if(icon)rigUI.action(button,icon,'@tr:'+name)

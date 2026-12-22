@@ -6,7 +6,7 @@ import win32con
 import win32process
 import win32gui
 
-from appearance import root, cli, out, kit, events
+from appearance import root, cli, out, events
 
 
 def costs(handles):

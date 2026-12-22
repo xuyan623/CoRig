@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {button} from './entry.js'
+import {button} from './primitives.js'
 
 // The plugin supplies vertices, triangle indices and the body-to-world matrix.
 export function scenePanel(el,bar,s,call){

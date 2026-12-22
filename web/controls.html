@@ -5,6 +5,10 @@
 <title>CoRig</title>
 <style>
 *{box-sizing:border-box}
+/* Inherited by both native controls and custom panels. */
+:root{--body-size:var(--size);--label-size:max(12px,calc(var(--size) - 1px));--numeric-size:1.35em;
+ --unit-size:.85em;--heading-size:1.15em;--spacing:8px;--density:1;--elevation:0 2px 8px #0002;
+ --hover-color:color-mix(in srgb,var(--accent) 12%,var(--surface));--focus-color:var(--accent)}
 :root{--line:var(--border);--muted:var(--muted);--accent:var(--accent);--panel:var(--surface);background:var(--background);color:var(--text);font:var(--size) var(--family),"Microsoft YaHei UI",sans-serif}
 body{margin:0 auto;padding:0 clamp(16px,4vw,60px) 16px;max-width:none}
 button,input,select{color:inherit;background:var(--input);font:inherit;border:1px solid var(--border);border-radius:7px;padding:0 12px;height:var(--control_height);min-width:0}
@@ -34,13 +38,7 @@ input[type=range]::-webkit-slider-thumb{appearance:none;background:var(--accent)
 .unit{white-space:nowrap;flex:none;font-size:14px;color:var(--muted)}
 output{color:var(--accent);font-size:24px;overflow-wrap:anywhere;min-width:0}
 .row.button{display:flex;justify-content:end}
-.readings{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:18px 24px}
-.readings h2{font-size:15px;color:var(--muted);padding:0 22px 0 0}
-.readings .row{display:block;flex:1 1 190px;border:0;border-left:1px solid var(--line);padding:2px 20px}
-.readings .editor{justify-content:start;align-items:baseline}
-.readings label{color:var(--muted);font-size:14px}
-.readings output{text-align:left;font:600 38px "Segoe UI Variable",sans-serif;letter-spacing:-1px}
-@media(max-width:700px){.readings h2{width:100%}.readings .row{border:0;padding:0}.row{grid-template-columns:1fr 1.4fr}section{padding-inline:16px}}
+@media(max-width:700px){.row{grid-template-columns:1fr 1.4fr}section{padding-inline:16px}}
 
 
 main:has(>.layout:only-child){display:block}
@@ -50,12 +48,6 @@ main>.row{background:var(--surface);padding:16px;border-radius:var(--radius)}
 .layout.stack{position:relative}
 .layout.stack>*{min-width:0}
 .layout.group{display:block}
-.layout.readings{display:flex;align-items:center}
-.layout.readings .row{flex-basis:135px}
-.layout.readings .row:first-child{border-left:0}
-.layout.readings .row:only-child{padding-left:0}
-.layout.readings h2:has(+.row:last-child){width:100%}
-.layout.readings h2+.row:last-child{padding-left:0;border:0}
 .layout.group:not(.readings):not(:has(>h2)){padding-top:10px}
 .layout.group>.waveform{min-height:0}
 .layout.group.auto>.waveform{padding-bottom:16px}
@@ -65,10 +57,6 @@ main>.row{background:var(--surface);padding:16px;border-radius:var(--radius)}
 .auto>.waveform{grid-column:1/-1;grid-row:1;border-bottom:1px solid var(--border);height:246px}
  .auto>.slider{grid-row:span 2}.auto>.button:last-child{grid-column:1/-1}.auto>.row{min-height:54px;padding-block:8px}
 .auto>.row.value{border-top:1px solid var(--border)}}
-.layout.readings h2{margin:0}
-.layout.readings .row{min-width:120px}
-.layout.readings .row+.row{border-top:none}
-.layout.readings .row{padding-block:2px}
 .layout.group{gap:0}
 .layout.group:not(.readings)>.row.button{padding-block:8px}
 .group>.layout{margin-block:10px}
@@ -83,8 +71,8 @@ main>.row{background:var(--surface);padding:16px;border-radius:var(--radius)}
 .place>.layout.group:has(.slider){padding-block:4px}
 .layout.split{gap:0;overflow:hidden}
 .split>*{overflow:auto}
-.divider{cursor:col-resize;touch-action:none;position:relative}
-.divider:after{content:'';position:absolute;inset:40% 5px;background:var(--muted);border-radius:2px}
+.divider:not(.decor){cursor:col-resize;touch-action:none;position:relative}
+.divider:not(.decor):after{content:'';position:absolute;inset:40% 5px;background:var(--muted);border-radius:2px}
 .vertical>.divider{cursor:row-resize}
 .vertical>.divider:after{inset:5px 40%}
 .divider:hover:after{background:var(--accent)}
@@ -103,10 +91,8 @@ main>.row{background:var(--surface);padding:16px;border-radius:var(--radius)}
 button:disabled,input:disabled,select:disabled,[inert]{opacity:.57;cursor:default}
 .row .editor output{color:var(--accent)}
 .layout .row :is(input,button,select){font-size:var(--user-font-size,inherit);font-weight:var(--user-font-weight,inherit)}
-.layout.readings .row label{font-size:var(--user-font-size,14px)}
 .layout .row button{font-weight:var(--user-font-weight,600)}
 .layout .row input[type=number]{font-size:var(--user-font-size,17px)}
-.layout.readings .row output{font-size:var(--user-font-size,38px);font-weight:var(--user-font-weight,600)}
 .row.large{min-height:78px}
 .row.small{min-height:44px;padding-block:5px}
 .outline button{border-color:var(--accent);color:var(--accent);background:transparent}
@@ -149,7 +135,7 @@ button:disabled,input:disabled,select:disabled,[inert]{opacity:.57;cursor:defaul
 .instrument .error:empty{display:none}
 .instrument .scale{height:6px;padding:0}
 .instrument .row{min-height:48px}
-@media(max-width:740px){.layout.horizontal,.layout.grid{grid-template-columns:1fr!important;grid-auto-flow:row!important}.row{min-width:0}.group{padding-inline:14px}.readings .row{padding:0}}
+@media(max-width:740px){.layout.horizontal,.layout.grid{grid-template-columns:1fr!important;grid-auto-flow:row!important}.row{min-width:0}.group{padding-inline:14px}}
 .rig-menu{position:fixed;inset:auto;margin:0;max-width:95vw;max-height:75vh;background:var(--surface);color:var(--text);border:1px solid var(--border);padding:6px;border-radius:10px;box-shadow:0 8px 30px #0003}
 .rig-menu .row.button{display:block;padding:4px}
 .rig-menu .row.button button{width:100%}
@@ -160,8 +146,6 @@ section{border-radius:var(--radius);padding-inline:14px}
 h2{padding:12px 0 9px;font-size:16px}
 .row:not(.large){min-height:46px;padding-block:7px}
 .layout .row input[type=number]{font-size:var(--user-font-size,15px)}
-.layout.readings .row output{font-size:var(--user-font-size,26px)}
-.layout.readings{padding:10px 14px}
 .tools .rig-menu{width:min(420px,95vw)}
 .tools .rig-menu .row:not(.button){display:grid;padding:5px;grid-template-columns:minmax(96px,1fr) minmax(0,1.4fr)}
 .tools .rig-menu .row output{font:13px Consolas}
@@ -170,7 +154,7 @@ h2{padding:12px 0 9px;font-size:16px}
 #settings{position:absolute;right:8px;top:9px}
 #settings>.rig-menu{right:8px;top:46px}
 body:has(main>.desk:only-child){padding:0;max-width:none}
-.layout.desk{display:flex;flex-direction:column;gap:0;height:100dvh;min-height:320px;font-size:13px;--control_height:30px;--radius:5px}
+.layout.desk{display:flex;flex-direction:column;gap:0;height:100%;min-height:0;font-size:13px;--control_height:30px;--radius:5px}
 .desk:has(>.scope:first-child) .scope>.bar{padding-right:48px}
 .desk>:not(.tools,.strip){flex:1;min-height:0;overflow:auto}
 .layout.tools,.layout.strip,.timeline,.tools>.serial,.bar,.channel,.plot-body{display:flex;align-items:center;gap:6px}
@@ -187,8 +171,8 @@ body:has(main>.desk:only-child){padding:0;max-width:none}
 .tools .row.button .editor{width:auto}
 .tools .row .error:not(:empty),.serial .error:not(:empty){max-width:380px;font-size:12px}
 .layout.strip{border-top:1px solid var(--border);gap:6px 20px;color:var(--muted);padding-block:4px;min-height:26px}
-.strip .row.value output{font:13px Consolas;color:var(--text)}
-.strip .row.value{white-space:nowrap;overflow:hidden}
+.strip .row.value{--accent:var(--text);white-space:nowrap;overflow:hidden}
+.strip .row.value output{font:13px Consolas;color:var(--accent)}
 .strip .row.value .editor{min-width:0}
 .strip .editor output,.timeline span:first-child,.channel button{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .timeline{width:100%;gap:8px;flex-wrap:wrap}
@@ -235,7 +219,7 @@ body:has(main>.desk:only-child){padding:0;max-width:none}
 .suppressed{display:none!important}
 .locked{opacity:.65}
 body:has(main>.bench:only-child){padding:0;max-width:none}
-.layout.bench{display:flex;height:100dvh;flex-direction:column;gap:6px;padding:8px;font-size:14px}
+.layout.bench{display:flex;height:100%;flex-direction:column;gap:6px;padding:8px;font-size:14px}
 .bench[data-density=compact]{--control_height:27px;--spacing:5px;font-size:13px}
 .bench[data-density=comfortable]{--control_height:38px;--spacing:12px;font-size:15px}
 .bench>.tools,.bench>.strip{border-radius:var(--radius)}
@@ -245,10 +229,12 @@ body:has(main>.bench:only-child){padding:0;max-width:none}
 .bench .strip{flex-wrap:wrap}
 .bench .group{padding:10px 14px}
 .bench .group h2{font-size:14px;margin:0 0 6px}
-.layout.metrics{background:var(--surface);grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));padding:8px;gap:4px}
-.layout.metrics .row{display:block;min-height:0;padding:2px 12px;border:0}
-.metrics label{color:var(--muted);font-size:13px}
-.metrics output{font:600 22px Consolas;font-variant-numeric:tabular-nums}
+.layout.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(128px,100%),1fr));gap:8px;align-items:stretch;align-content:start;padding:8px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius)}
+.layout.metrics .row{display:flex;flex-direction:column;justify-content:center;align-items:stretch;gap:1px;min-width:0;min-height:0;padding:6px 10px;border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:calc(var(--radius,5px) - 1px);background:var(--input)}
+.layout.metrics .row .editor{display:flex;justify-content:flex-start;align-items:baseline;gap:.25em;flex-wrap:wrap;min-width:0;max-width:100%}
+.layout.metrics label{color:var(--muted);font-size:var(--user-font-size,13px);line-height:1.25}
+.layout.metrics .row output{text-align:left;color:var(--accent);font-family:Consolas,"Microsoft YaHei UI",monospace;font-weight:var(--user-font-weight,600);font-size:var(--user-font-size,22px);line-height:1.2;font-variant-numeric:tabular-nums;min-width:0;max-width:100%;overflow-wrap:anywhere}
+.layout.metrics .row .unit{font-size:12px}
 .layout.panes,.layout.primary{flex:1;min-height:0;grid-template-rows:minmax(0,1fr)}
 .layout.panes{grid-template-columns:clamp(245px,var(--sidebar),60%) minmax(0,1fr)}
 :is(.panes,.primary)>*{min-height:0;overflow:auto;align-content:start}
@@ -262,13 +248,18 @@ body:has(main>.bench:only-child){padding:0;max-width:none}
 .actions .row.button .editor,.actions button{width:100%}
 .actions .row+.row{border:none}
 .drawer summary{cursor:pointer;color:var(--accent);padding:8px}
-#notice{position:fixed;z-index:1000;bottom:46px;right:16px;max-width:min(450px,80vw);max-height:30vh;overflow:auto;white-space:normal;text-align:left;height:auto;padding:10px 16px;background:var(--raised);border-left:4px solid var(--accent);box-shadow:0 4px 18px #0003}
+/* Keep alerts in a separate track so they never intercept underlying actions. */
+body:has(>#notice:not([hidden])){display:grid;height:100dvh;grid-template-rows:minmax(0,1fr) auto}
+body:has(>#notice:not([hidden]))>main{grid-row:1;min-width:0;min-height:0;overflow:auto}
+body:has(>#notice:not([hidden]))>main:has(>:is(.desk,.bench,.workspace,.shell):only-child){grid-template-rows:minmax(0,1fr)}
+body:has(>#notice:not([hidden]))>main>:is(.desk,.bench,.workspace,.shell):only-child{height:100%}
+#notice{grid-row:2;width:100%;max-height:30dvh;overflow:auto;white-space:normal;text-align:left;height:auto;padding:10px 16px;background:var(--raised);border-left:4px solid var(--accent);box-shadow:0 4px 18px #0003}
 #notice.warning{border-left-color:var(--warning)}
 #notice.error{border-left-color:var(--danger)}
 .row:has(.editor)>.error{display:none}
 .row:has(>.error:not(:empty)) .editor input{border-color:var(--danger)}
 .data{min-width:0;overflow:auto;padding:8px;background:var(--surface)}
-.data-list{font:13px Consolas;white-space:pre-wrap;overflow:auto;height:calc(100% - 38px);max-height:55vh}
+.data-list{font:13px Consolas;white-space:pre-wrap;overflow:auto;height:calc(100% - 38px);min-height:0}
 .data table{width:100%;border-collapse:collapse}
 .data th{position:sticky;top:0;background:var(--raised);cursor:pointer}
 .data td,.data th{padding:7px;text-align:right;border-bottom:1px solid var(--border)}
@@ -278,8 +269,6 @@ body:has(main>.bench:only-child){padding:0;max-width:none}
 .filters input,progress{flex:1;min-width:0;accent-color:var(--accent)}
 @media(max-width:760px){
  .layout.panes{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) minmax(0,1.2fr)}
- .layout.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
- .metrics output{font-size:17px}
 }
 .bench .strip #settings{position:static;margin-left:auto}
 .layout.lanes{min-height:0;grid-auto-rows:minmax(168px,1fr);overflow:auto;align-content:stretch}
@@ -338,7 +327,7 @@ dialog button{margin-right:6px}
 .filters select{width:auto}
 /* A workspace reflows whole regions. Resizing never remounts business controls. */
 body:has(main>.workspace){padding:0}
-.layout.workspace{--type:15px;--control_height:34px;--spacing:8px;display:grid;height:100dvh;min-width:0;gap:6px;padding:6px;grid-template-rows:auto minmax(0,1fr) auto;font-size:calc(var(--type)*var(--reading,1));font-variant-numeric:tabular-nums}
+.layout.workspace{--type:15px;--control_height:34px;--spacing:8px;display:grid;height:100%;min-width:0;row-gap:6px;column-gap:0;padding:6px;grid-template-rows:auto minmax(0,1fr) auto;font-size:calc(var(--type)*var(--reading,1));font-variant-numeric:tabular-nums}
 .workspace[data-density=compact]{--type:14px;--control_height:30px}
 .workspace[data-density=comfortable]{--type:16px;--control_height:40px}
 .workspace .region{display:block;min-width:0;min-height:0;overflow:auto;scrollbar-width:thin;grid-row:2;background:var(--surface);border:1px solid var(--border);border-radius:7px;padding:10px}
@@ -354,17 +343,27 @@ body:has(main>.workspace){padding:0}
 .workspace label:empty{display:none}
 .workspace .toolbar,.workspace .strip,.workspace .tools{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:3px}
 .workspace :is(.toolbar,.strip,.tools)>.row{display:flex;border:0;padding:0}
-.workspace .toolbar .editor{max-width:12em}
+.workspace .toolbar .editor{min-width:0;max-width:100%}
 .workspace .group{padding:6px 10px;border-radius:5px}
 .workspace h2{font-size:1.08em;padding:6px 0}
 .workspace .row.button button{min-height:var(--control_height);height:auto;padding:5px 10px}
 .workspace .row.button button[aria-pressed=true],.workspace .tools button[aria-expanded=true]{background:var(--accent);color:var(--on_accent)}
-.workspace .tools{min-height:38px}
+.workspace .tools:not(:has(>:not([hidden]))){display:none}
+.workspace .tools:has(>:not([hidden])){min-height:38px}
+.data-list .fixed-column :is(th,td):first-child{position:sticky;left:0;background:var(--surface)}
+.data-list tr[aria-selected]{cursor:pointer}
+.data-list tr[aria-selected=true] td{background:color-mix(in srgb,var(--accent) 22%,var(--surface))!important}
+@media(max-height:360px){main:not(:has(.artboard)) .horizontal>.row{min-height:0;padding-block:2px}}
+
 .workspace .region[hidden],.workspace .tabs>[hidden]{display:none!important}
 .workspace .drawer{padding:6px}
 .workspace .drawer summary{cursor:pointer;font-weight:600}
 .workspace .modes,.workspace .mode{display:block}
-.workspace .region[data-role=left],.workspace .region[data-role=right]{resize:horizontal;max-width:36vw}
+.workspace .region[data-role=left],.workspace .region[data-role=right]{min-width:0}
+.region-resizer{position:relative;grid-row:2;width:8px;min-width:8px;align-self:stretch;cursor:col-resize;touch-action:none;border-radius:4px}
+.region-resizer:after{content:'';position:absolute;inset:38% 3px;background:var(--border);border-radius:2px}
+.region-resizer:hover:after,.region-resizer:focus-visible:after,.region-resizer.dragging:after{background:var(--accent);inset:26% 3px}
+.region-resizer:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .held{touch-action:none;user-select:none}
 main>.canvas:only-child{margin-top:46px}
 .parameter_grid{display:flex;flex-direction:column;min-height:0;height:100%;gap:6px;overflow:auto}
@@ -397,9 +396,6 @@ main>.canvas:only-child{margin-top:46px}
 .parameter_grid[data-role=single] :is(table,tbody){display:block;width:100%}
 .parameter_grid[data-role=single] td:nth-child(3){flex:1 1 84px}
 .parameter_grid[data-role=single] td:nth-child(5){display:flex;flex-wrap:wrap}
-.workspace .region:is([data-role=left],[data-role=right]) .readings{display:block}
-.workspace .region:is([data-role=left],[data-role=right]) .readings .row{display:flex;justify-content:space-between;border-left:none;padding:5px 0}
-.workspace .region:is([data-role=left],[data-role=right]) .readings .row output{font-size:1em;letter-spacing:normal}
 .parameter_grid td:nth-child(4){color:var(--muted)}
 .parameter_grid:not([data-role=single]) td:first-child{min-width:8em}
 .parameter_grid input::placeholder{color:var(--muted);opacity:1}
@@ -428,7 +424,12 @@ main:not(:has(>.workspace)){font-size:calc(1rem * var(--reading,1))}
 .decor h1{font-size:1.35em}.decor h2{font-size:1.12em}
 .decor.caption{font-size:max(12px,.9em);color:var(--muted)}
 .decor.badge{padding:3px 8px;background:var(--hover);border-radius:5px;width:fit-content}
-.decor.divider{height:1px;background:var(--border);align-self:stretch}
+.decor.divider{height:1px;min-height:1px;background:var(--line);align-self:stretch;flex:none}
+.decor.divider:not(.vertical){width:100%}
+.row .editor,.row .editor :is(input,select){min-width:0}
+.row .editor input[type=number]{min-width:min(86px,100%)}
+.row.slider .editor{flex-wrap:wrap}
+.row.slider input[type=range]{flex:1 1 100px}
 .decor.divider.vertical{width:1px;height:auto;min-height:1.2em}
 .decor img{max-width:100%;max-height:100%;object-fit:contain}
 .layout.dialog,.layout.popover{padding:14px;color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:8px;max-width:95vw}
@@ -444,7 +445,7 @@ main:not(:has(>.workspace)){font-size:calc(1rem * var(--reading,1))}
 .scope .bar :is(button,input,select){min-height:26px;font-size:14px}
 .workspace .scope :is(label,select,input,button,.scope-read,.channel b){font-size:calc(14px * var(--reading,1))}
 body:has(main>.shell){padding:0}
-.layout.shell{display:flex;flex-direction:column;height:100dvh;min-height:0;gap:0}
+.layout.shell{display:flex;flex-direction:column;height:100%;min-height:0;gap:0}
 .layout.shell>.toolbar{display:flex;flex-wrap:wrap;gap:8px;padding:6px 12px;border-bottom:1px solid var(--border);background:var(--surface)}
 .layout.shell>.toolbar>.row{min-height:0;padding:0;border:0;display:flex}
 .layout.shell>.toolbar #settings{position:static;margin-left:auto}
@@ -476,6 +477,108 @@ body:has(main>.shell){padding:0}
 .row.value[data-variant=hero] output{font-size:var(--user-font-size,clamp(24px,4vw,52px))}
 .row.value output{max-width:100%;overflow-wrap:anywhere}
 .layout.toolbar[data-overflow=auto]{flex-wrap:nowrap;overflow:auto}
+/* Wrap short action groups by their real button widths before stacking. */
+@media(max-width:740px){
+  .layout.horizontal:has(>.button):not(:has(>:not(.button))){display:flex;flex-wrap:wrap;gap:8px}
+  .layout.horizontal:has(>.button):not(:has(>:not(.button)))>.button{border:0;max-width:100%;flex:0 1 auto}
+}
+/* Only a standalone work surface owns viewport height. Nested regions may shrink. */
+main>:is(.desk,.bench,.workspace,.shell):only-child{height:100dvh}
+.layout :is(.desk,.bench,.workspace,.shell){min-height:0;min-width:0}
+.desk>.log,.workspace>.region>.log{display:flex;flex-direction:column;min-height:0}
+.log>.data-list{flex:1;overflow:auto}
+.layout[data-density=touch]{--spacing:14px;--type:20px;--control_height:56px;font-size:20px}
+.layout[data-density=touch] :is(button,input,select){font-size:1em;min-height:52px;min-width:52px}
+.layout[data-density=touch] .row.value output{font-size:1.6em}
+.layout[data-density=touch] :is(.toolbar,.tools,.strip){gap:12px;flex-wrap:wrap}
+.workspace .desk{font-size:var(--type,15px)}
+.desk .data-list{font:14px/1.45 Consolas,monospace}
+.desk .tools select{min-width:7em}
+.workspace .toolbar .row:has(input[type=text]){flex:1 1 180px}
+.workspace .toolbar .row:has(input[type=text]) .editor{flex:1}
+/* Readout cards: clear value hierarchy, state-linked accents and compact container fit. */
+.layout.readings{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(112px,100%),1fr));gap:8px;align-items:stretch;align-content:start;padding:8px 10px;min-width:0}
+.layout.readings>h2{grid-column:1/-1;margin:0;padding:0;font-size:13px;font-weight:600;color:var(--muted);letter-spacing:.02em;line-height:1.25}
+.layout.readings .row{display:flex;flex-direction:column;justify-content:center;align-items:stretch;gap:1px;flex:none;min-width:0;min-height:0;margin:0;padding:6px 10px;border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:calc(var(--radius,5px) - 1px);background:var(--input);text-align:left;overflow-wrap:anywhere}
+.layout.readings .row+.row{border-top:1px solid var(--line)}
+.layout.readings .row .editor{display:flex;justify-content:flex-start;align-items:baseline;gap:.25em;flex-wrap:wrap;min-width:0;max-width:100%}
+.layout.readings .row label{color:var(--muted);font-size:var(--user-font-size,14px);line-height:1.25}
+.layout.readings .row output{display:inline-block;min-width:0;max-width:100%;text-align:left;color:var(--accent);font-family:"Segoe UI Variable","Microsoft YaHei UI",sans-serif;font-weight:var(--user-font-weight,600);font-size:var(--user-font-size,26px);line-height:1.15;letter-spacing:-.5px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.layout.readings .row .unit{font-size:13px;line-height:1.2}
+.layout.readings[data-fit=compact]{gap:6px;padding:6px 8px}
+.layout.readings[data-fit=compact] .row{padding:5px 8px}
+.layout.readings[data-fit=compact] .row:not([data-variant]) output{font-size:var(--user-font-size,21px)}
+.layout.readings[data-fit=compact] .row label{font-size:var(--user-font-size,13px)}
+.layout.readings[data-fit=tiny]{gap:4px;padding:4px 6px}
+.layout.readings[data-fit=tiny] .row{padding:3px 6px;gap:0}
+.layout.readings[data-fit=tiny] .row:not([data-variant]) output{font-size:var(--user-font-size,18px);letter-spacing:0}
+.layout.readings[data-fit=tiny] .row label{font-size:var(--user-font-size,13px);line-height:1.15}
+.layout.readings[data-fit=tiny] .row .unit{font-size:12px}
+.layout.readings[data-fit=tiny]>h2{font-size:12px;line-height:1.15}
+.layout.readings .row.value[data-variant=compact],.layout.readings .row.value[data-variant=inline]{display:flex;flex-direction:row;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px}
+.layout.readings .row.value[data-variant=inline]{justify-content:flex-start;gap:.4em}
+.layout.readings .row.value:is([data-variant=compact],[data-variant=inline]) output,
+.layout.metrics .row.value:is([data-variant=compact],[data-variant=inline]) output{font-size:var(--user-font-size,1em);letter-spacing:normal}
+.layout.readings .row.value[data-variant=hero] output,
+.layout.metrics .row.value[data-variant=hero] output{font-size:var(--user-font-size,clamp(24px,4vw,52px))}
+.layout.metrics[data-fit=compact]{gap:6px;padding:6px}
+.layout.metrics[data-fit=compact] .row{padding:5px 8px}
+.layout.metrics[data-fit=compact] .row output{font-size:var(--user-font-size,18px)}
+.layout.metrics[data-fit=tiny]{gap:4px;padding:4px}
+.layout.metrics[data-fit=tiny] .row{padding:3px 6px}
+.layout.metrics[data-fit=tiny] .row output{font-size:var(--user-font-size,15px)}
+.layout.metrics[data-fit=tiny] label{font-size:var(--user-font-size,13px)}
+.workspace .region:is([data-role=left],[data-role=right]) .readings{grid-template-columns:minmax(0,1fr);gap:4px}
+.workspace .region:is([data-role=left],[data-role=right]) .readings .row{flex-direction:row;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:2px 6px;padding:4px 8px}
+.workspace .region:is([data-role=left],[data-role=right]) .readings .row label{font-size:var(--user-font-size,13px)}
+.workspace .region:is([data-role=left],[data-role=right]) .readings .row:not([data-variant=hero]) output{font-size:var(--user-font-size,1em);letter-spacing:normal}
+.row.button button[aria-pressed=true]{color:var(--accent);background:var(--hover);border-color:var(--accent)}
+.row.value[data-state=on]{--accent:var(--success)}
+.row.value[data-state=off]{--accent:var(--muted)}
+@media(max-width:560px),(max-height:300px){
+ .layout.workspace{padding:4px;row-gap:4px}
+ .workspace .region{padding:6px}
+ .layout.workspace .tools,.layout.workspace .tools:has(>:not([hidden])){min-height:0;padding:2px 4px;gap:4px}
+ .layout.workspace .tools>button:not(.rig-action){height:26px;padding:0 8px;font-size:12px}
+}
+@media(max-height:420px){
+ .workspace .region[data-role=center]>.scope,.workspace .region[data-role=center]>.tabs>.scope{min-height:0}
+ .layout.desk{font-size:12px}
+ .layout.desk .tools,.layout.desk .strip{padding-block:3px}
+}
+/* Logs and composed columns fill the work surface assigned to them. */
+.data.log,.data.events{display:flex;flex-direction:column;min-height:0}
+.data.log>.filters,.data.events>.filters{flex:none}
+.data.log>.data-list,.data.events>.data-list{flex:1;height:auto;min-height:0;overflow:auto}
+.workspace>.region[data-role=center]>.log,.bench :is(.primary,.panes)>.log{height:100%}
+.workspace .region[data-role=center]>.column,.bench :is(.primary,.panes)>.column{height:100%;min-height:0}
+/* A bottom toolbar band stays compact while the work surface above it fills the rest. */
+.layout.stacked:has(>:last-child:is(.toolbar,.actions,.strip))>:first-child{flex:1 1 auto;max-height:none;min-height:0}
+.layout.stacked>:last-child:is(.toolbar,.actions,.strip){flex:none;min-height:0;align-content:center}
+/* Custom web views own their scrolling; fill mode uses the height offered by the host. */
+.custom{display:flex;flex-direction:column;min-width:0;min-height:0}
+.custom iframe{flex:1 1 auto;min-height:0}
+.custom[data-mode=fill]{width:100%;height:100%;min-height:0;flex:1 1 auto}
+.custom[data-density=compact]{--spacing:5px;--control_height:29px}
+.custom[data-density=comfortable]{--spacing:12px;--control_height:40px}
+.custom[data-density=touch]{--spacing:14px;--control_height:56px}
+body:has(>main>.custom[data-mode=fill]:only-child){display:flex;flex-direction:column;min-height:100dvh}
+main:has(>.custom[data-mode=fill]:only-child){flex:1;min-height:0;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr)}
+main>.custom[data-mode=fill]:only-child{min-height:0;height:100%}
+/* A single-view dashboard is wrapped in a group; a filling or scrolling view still owns the screen. */
+body:has(>main>.layout.group:only-child>.custom[data-mode=fill]:only-child),body:has(>main>.layout.group:only-child>.log:only-child){display:flex;flex-direction:column;min-height:100dvh}
+main:has(>.layout.group:only-child>.custom[data-mode=fill]:only-child),main:has(>.layout.group:only-child>.log:only-child){flex:1;min-height:0;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr)}
+main>.layout.group:only-child:has(>.custom[data-mode=fill]:only-child),main>.layout.group:only-child:has(>.log:only-child){max-width:none;width:100%;justify-self:stretch;flex:none;min-height:0;height:100%;padding:0;border:0;border-radius:0;background:none;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr)}
+main>.layout.group:only-child:has(>.custom[data-mode=fill]:only-child)>.custom,main>.layout.group:only-child:has(>.log:only-child)>.log{height:100%;min-height:0;width:auto;max-width:none}
+/* A lone readout band is the whole surface: use its height and scale type to it. */
+body:has(>main>.layout:only-child:is(.metrics,.readings)){display:flex;flex-direction:column;min-height:100dvh}
+main:has(>.layout:only-child:is(.metrics,.readings)){flex:1;min-height:0;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr)}
+main>.layout:only-child:is(.metrics,.readings){height:100%;min-height:0;max-width:none;width:100%;justify-self:stretch;align-content:stretch;grid-auto-rows:minmax(0,1fr);gap:clamp(8px,2vmin,18px);padding:clamp(8px,2vmin,20px);container-type:size}
+main>.layout:only-child:is(.metrics,.readings):has(>h2){grid-template-rows:auto}
+main>.layout:only-child:is(.metrics,.readings)>.row{min-height:0;padding:clamp(8px,2.4cqh,28px) clamp(12px,2.2cqw,32px);justify-content:center}
+main>.layout:only-child:is(.metrics,.readings)>.row>label{font-size:var(--user-font-size,clamp(13px,2.6cqh,20px))}
+main>.layout:only-child:is(.metrics,.readings)>.row output{font-size:var(--user-font-size,clamp(22px,min(13cqh,16cqw),96px))}
+main>.layout:only-child:is(.metrics,.readings)>.row .unit{font-size:var(--user-font-size,clamp(12px,3cqh,26px))}
 </style>
 <aside id="settings"><button></button><div popover class="rig-menu plot-menu">
 <label><span data-tr="text_scale"></span><select id="reading"><option value="1">100%</option><option value="1.1">110%</option><option value="1.25">125%</option><option value="1.5">150%</option></select></label>
@@ -484,1502 +587,6 @@ body:has(main>.shell){padding:0}
 <main></main><button hidden id="notice" role="alert"></button>
 <script>
 const bridge=window.chrome.webview, nodes=[], updates=[]
-function add(parent,tag,cls='',text=''){
-  const el=document.createElement(tag)
-  el.className=cls
-  rigUI.bind(el,text)
-  parent.append(el)
-  return el
-}
-const send=(name,args={})=>bridge.postMessage('action '+name+'?'+new URLSearchParams(args))
-const px=x=>Number.isFinite(Number(x))?x+'px':x
-const color=x=>x.startsWith('#')?x:'var(--'+x+')'
-function style(el,s){
-  if(s.border){
-    const side=['left','right','top','bottom'].includes(s.border_side)?'-'+s.border_side:''
-    el.style.setProperty('border'+side,[px(s.border_width??1),s.border_style||'solid',color(s.border)].join(' '))
-  }
-  for(const [k,attr] of Object.entries({hover:'styled',focus:'focused',pressed:'pressed',disabled:'disabled'})){
-    if(s[k]){el.dataset[attr]='';el.style.setProperty('--ui-'+k,color(s[k]))}
-  }
-  if(s.font_family)el.style.fontFamily=s.font_family
-  if(s.opacity)el.style.opacity=s.opacity
-  if(s.margin)el.style.margin=px(s.margin)
-  if(s.line_height)el.style.lineHeight=s.line_height
-  if(s.priority)el.dataset.priority=s.priority
-  if(s.grow)el.style.flexGrow=Number(s.grow)
-  if(s.shrink)el.style.flexShrink=Number(s.shrink)
-  if(s.wrap==='True')Object.assign(el.style,{display:'flex',flexWrap:'wrap'})
-  if(s.sticky==='True')Object.assign(el.style,{position:'sticky',top:0,zIndex:2,background:'var(--panel)'})
-  if(s.role)el.dataset.role=s.role
-  if(['auto','scroll','hidden'].includes(s.overflow))el.style.overflow=s.overflow
-  for(const k of ['width','height','min_width','max_width','min_height','max_height','gap','padding','font_size']){
-    if(k in s)el.style.setProperty(k.replace('_','-'),s[k]==='fill'?'100%':px(s[k]))
-  }
-  if(s.color){
-    el.style.setProperty('--accent',s.color==='accent'?'var(--root-accent)':color(s.color))
-    el.style.color='var(--accent)'
-  }
-  if(s.background)el.style.background=color(s.background)
-  if(s.radius){el.style.borderRadius=px(s.radius);el.style.setProperty('--radius',px(s.radius))}
-  if(s.font_weight)el.style.fontWeight=s.font_weight
-  if(s.font_size)el.style.setProperty('--user-font-size',px(s.font_size))
-  if(s.font_weight)el.style.setProperty('--user-font-weight',s.font_weight)
-  if(s.align)Object.assign(el.style,{textAlign:s.align,justifyContent:s.align})
-  if(s.variant)el.classList.add(s.variant)
-  if(s.overflow)el.dataset.overflow=s.overflow
-  if(s.size){
-    el.classList.add(s.size)
-    el.style.setProperty('--control_height',s.size==='large'?'46px':s.size==='small'?'30px':'38px')
-  }
-  const button=el.querySelector(':scope > .editor > button')
-  if(button){
-    if(s.width)el.classList.add('fit')
-    if(s.height){el.style.paddingBlock='0';el.style.minHeight='0';button.style.height=px(s.height)}
-    if(s.color && !s.variant)el.classList.add('outline')
-  }
-  for(const input of el.querySelectorAll(':scope > .editor > *:not(.unit)')){
-    if(s.align)input.style.textAlign=s.align
-    if(s.font_size)input.style.fontSize=px(s.font_size)
-    if(s.font_weight)input.style.fontWeight=s.font_weight
-    if(s.radius)input.style.borderRadius=px(s.radius)
-  }
-}
-// Navigation actions carry no business operation. They only disclose an existing UI subtree.
-function disclosure(button,body,id,kind){
-  button.dataset.navigation=id
-  button.dataset.kind=kind
-  body.disclosure=button
-}
-function hiddenBy(node){
-  for(let p=node;p;p=p.parentElement){
-    if(p.classList.contains('suppressed'))return {reason:'condition'}
-    if(p.matches('details')&&p.disclosure?.contains(node))continue
-    if(p.matches('details:not([open]),dialog:not([open]),[popover]:not(:popover-open),[hidden]')){
-      const button=p.disclosure
-      return {reason:button?'collapsed':'container',reveal:button?.dataset.navigation}
-    }
-  }
-}
-function layout(parent,s,params){
-  const nav=s.navigation||s.kind+'.'+nodes.length
-  if(s.kind==='dialog'||s.kind==='popover'){
-    const open=add(parent,'button','',s.title)
-    const modal=s.kind==='dialog'
-    const panel=add(parent,modal?'dialog':'div','layout '+s.kind)
-    if(!modal)panel.popover='auto'
-    open.onclick=()=>modal?panel.showModal():panel.showPopover()
-    const close=add(panel,'button','','×')
-    close.ariaLabel=rigUI.resolve(s.title)
-    close.onclick=()=>modal?panel.close():panel.hidePopover()
-    style(panel,s)
-    disclosure(open,panel,nav,s.kind)
-    close.dataset.navigation=nav+'.close'
-    panel.trigger=open
-    return panel
-  }
-  const el=add(parent,s.kind==='drawer'?'details':s.kind==='group'?'section':'div','layout '+s.kind)
-  if(s.kind==='fragment')el.style.cssText=s.css
-  if(s.kind==='drawer'&&s.overlay==='True')el.classList.add('overlay')
-  if(s.kind==='section')el.classList.add(s.appearance)
-  if(s.kind==='decor'){
-    el.classList.add(s.element)
-    if(s.vertical==='True')el.classList.add('vertical')
-    if(s.element==='image'){
-      const img=add(el,'img');img.src=s.src;img.alt=s.title
-    }else if(s.element==='icon'){
-      const icon=rigUI.glyph(s.glyph)
-      if(icon)el.append(icon)
-      else el.dataset.missingIcon=s.glyph
-      el.title=s.title
-    }else if(s.element==='divider')el.role='separator'
-    else if(s.element!=='spacer')el.caption=add(el,/^h[1-6]$/.test(s.element)?s.element:'span','',s.text)
-  }
-  if(s.kind==='drawer')disclosure(add(el,'summary','',s.title),el,nav,'drawer')
-  if(s.density)el.dataset.density=s.density
-  const key='layout:'+nodes.length+':'+s.kind
-  if(s.kind==='drawer'){
-    el.open=remember(key)==='true'
-    el.ontoggle=()=>remember(key,el.open)
-  }
-  if(s.kind==='shell')el.finish=()=>{
-    const settings=document.getElementById('settings')
-    settings.hidden=s.settings==='false'||s.settings==='False'
-    if(!settings.hidden&&el.firstElementChild.matches('.toolbar'))el.firstElementChild.append(settings)
-  }
-  if(s.kind==='workspace')el.finish=()=>{
-    const region=role=>el.querySelector(':scope > [data-role="'+role+'"]')
-    const left=region('left'),right=region('right'),center=region('center')
-    const tools=add(region('top')||el,'div','tools')
-    if(!region('top'))Object.assign(tools.style,{gridRow:1,gridColumn:'1/-1'})
-    else tools.prepend(region('top').firstElementChild)
-    let opened=''
-    const buttons={}
-    for(const side of ['left','right']){
-      if(!region(side))continue
-      const b=buttons[side]=add(tools,'button','',side==='left'?'@tr:panel_left':'@tr:panel_right')
-      disclosure(b,region(side),nav+'.'+side,'region')
-      b.onclick=()=>{opened=opened===side?'':side;arrange()}
-    }
-    const arrange=()=>{
-      const width=el.clientWidth/(parseFloat(getComputedStyle(el).getPropertyValue('--reading'))||1)
-      const small=width<+s.narrow,medium=width<+s.wide
-      if(!medium||(!small&&opened==='right'))opened=''
-      for(const [side,b] of Object.entries(buttons)){
-        b.hidden=side==='left'?!medium:!small
-        b.setAttribute('aria-expanded',String(opened===side))
-        const panel=region(side)
-        panel.hidden=!b.hidden&&opened!==side
-        panel.style.width=small?'auto':remember(key+side)|| (side==='left'?'234px':'286px')
-        panel.style.maxWidth=small?'none':'36vw'
-        panel.style.resize=small?'none':'horizontal'
-      }
-      center.hidden=!!opened
-      center.disclosure=buttons[opened]
-      el.style.gridTemplateColumns=[left&&!left.hidden?(opened?'minmax(0,1fr)':'auto'):'',
-        center.hidden?'':'minmax(0,1fr)',right&&!right.hidden?(small?'minmax(0,1fr)':'auto'):''].join(' ')
-    }
-    for(const panel of [left,right].filter(Boolean)){
-      panel.addEventListener('pointerup',()=>{if(panel.style.resize!=='none')remember(key+panel.dataset.role,panel.style.width)})
-      panel.style.minWidth='190px'
-    }
-    el.reflow=arrange
-    new ResizeObserver(arrange).observe(el)
-    arrange()
-  }
-  if(s.sidebar_width){
-    const set=value=>el.style.setProperty('--sidebar',px(value))
-    set(Number(remember(key))||s.sidebar_width)
-    el.finish=()=>{
-      const grip=add(el,'div','pane-resizer')
-      grip.tabIndex=0
-      grip.setAttribute('role','separator')
-      grip.setAttribute('aria-orientation','vertical')
-      const move=x=>{
-        const width=Math.round(Math.max(245,Math.min(x,el.clientWidth*.6)))
-        set(width);remember(key,width)
-      }
-      grip.onpointerdown=e=>grip.setPointerCapture(e.pointerId)
-      grip.onpointermove=e=>{if(grip.hasPointerCapture(e.pointerId))move(e.clientX-el.getBoundingClientRect().left)}
-      grip.onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key))move(el.firstChild.offsetWidth+(e.key==='ArrowLeft'?-16:16))}
-      grip.ondblclick=()=>move(+s.sidebar_width)
-    }
-  }
-  let content=el
-  if(s.kind==='adaptive'){
-    const trigger=rigUI.action(add(el,'button'),'ellipsis','@tr:more')
-    const body=add(el,'div','toolbar')
-    content=body
-    disclosure(trigger,body,nav,'overflow')
-    const compact=()=>{
-      const narrow=innerWidth<1100
-      if(body.matches(':popover-open'))body.hidePopover()
-      trigger.hidden=!narrow
-      body.className=narrow?'rig-menu':'toolbar'
-      body.popover=narrow?'auto':null
-      trigger.popoverTargetElement=narrow?body:null
-    }
-    window.addEventListener('resize',compact)
-    compact()
-    body.ontoggle=()=>{
-      if(body.matches(':popover-open')){
-        const r=trigger.getBoundingClientRect()
-        body.style.left=Math.max(4,Math.min(r.left,innerWidth-body.offsetWidth-6))+'px'
-        body.style.top=r.bottom+4+'px'
-      }
-    }
-  }
-  if(s.kind==='menu'){
-    const trigger=rigUI.action(add(el,'button'),s.icon,s.tooltip)
-    content=add(el,'div','rig-menu')
-    content.popover='auto'
-    disclosure(trigger,content,nav,'menu')
-    trigger.popoverTargetElement=content
-    content.ontoggle=()=>{
-      if(!content.matches(':popover-open'))return
-      const r=trigger.getBoundingClientRect()
-      content.style.left=Math.max(4,Math.min(r.left,innerWidth-content.offsetWidth-6))+'px'
-      content.style.top=Math.max(4,Math.min(r.bottom+5,innerHeight-content.offsetHeight-6))+'px'
-    }
-    content.onclick=e=>{if(e.target.closest('button'))content.hidePopover()}
-  }
-  if(s.kind==='group'&&s.title)add(el,'h2','',s.title)
-  if(s.kind==='row'){
-    el.classList.remove('row')
-    el.classList.add('horizontal')
-    if(params.has('widths'))el.style.gridTemplateColumns=params.getAll('widths').map(px).join(' ')
-    else Object.assign(el.style,{gridAutoFlow:'column',gridAutoColumns:'minmax(0,1fr)'})
-  }
-  if(s.kind==='column')el.style.gridTemplateRows=params.getAll('heights').map(px).join(' ')
-  if(s.kind==='grid')el.style.gridTemplateColumns='repeat('+s.columns+',minmax(0,1fr))'
-  if(s.kind==='place'){
-    const a=s.anchor
-    const dx=a.includes('right')?-100:a.includes('left')?0:-50
-    const dy=a.includes('bottom')?-100:a.includes('top')?0:-50
-    Object.assign(el.style,{left:px(s.x),top:px(s.y),zIndex:s.z,transform:'translate('+dx+'%,'+dy+'%)'})
-  }
-  if(s.kind==='canvas'){
-    const board=add(el,'div','artboard')
-    Object.assign(board.style,{width:px(s.design_width),height:px(s.design_height)})
-    new ResizeObserver(()=>{
-      const ratio=el.clientWidth/s.design_width
-      const k=s.scale==='none'?1:s.scale==='fit'?Math.min(ratio,(innerHeight-52)/s.design_height):ratio
-      if(s.scale==='none')el.style.overflow='auto'
-      board.style.transform='scale('+k+')'
-      el.style.height=px(k*s.design_height)
-    }).observe(el)
-    content=board
-  }
-  if(s.kind==='tabs'){
-    const bar=add(el,'div','tabbar')
-    const select=i=>Array.from(el.children).slice(1).forEach((child,k)=>{
-      disclosure(bar.children[k],child,nav+'.'+k,'tab')
-      child.hidden=i!==k
-      bar.children[k].setAttribute('aria-selected',i===k)
-    })
-    params.getAll('captions').forEach((caption,i)=>add(bar,'button','',caption).onclick=()=>{remember(key,i);select(i)})
-    el.finish=()=>select(Math.min(bar.children.length-1,Number(remember(key))||0))
-  }
-  if(s.kind==='split'){
-    el.finish=()=>{
-      const vertical=s.vertical==='True', key=vertical?'gridTemplateRows':'gridTemplateColumns'
-      if(vertical)el.classList.add('vertical')
-      const grip=add(el,'div','divider')
-      el.insertBefore(grip,el.children[1])
-      const move=value=>{
-        const a=Math.min(.95,Math.max(.05,value))
-        el.style[key]=a+'fr 13px '+(1-a)+'fr'
-      }
-      move(Number(remember(key))||+s.ratio)
-      grip.onpointerup=e=>{const r=el.getBoundingClientRect();remember(key,vertical?(e.clientY-r.top)/r.height:(e.clientX-r.left)/r.width)}
-      grip.onpointerdown=e=>grip.setPointerCapture(e.pointerId)
-      grip.onpointermove=e=>{
-        if(!grip.hasPointerCapture(e.pointerId))return
-        const rect=el.getBoundingClientRect()
-        move(vertical?(e.clientY-rect.top)/rect.height:(e.clientX-rect.left)/rect.width)
-      }
-    }
-  }
-  style(el,s)
-  return content
-}
-// Views of the same resource always send to its single action binding.
-function serial(parent,s){
-  const el=add(parent,'div','serial')
-  const key=rigWindow+'.'+s.name+'.port'
-  const prefs=JSON.parse(rigPreferences[key]||'{}')
-  const report=add(el,'div','stats')
-  const state=add(report,'span','status')
-  let port,baud,connect,log,rx,tx
-  if(['statistics','full'].includes(s.view)){
-    state.style.flexBasis='100%'
-    rx=add(add(report,'span','','RX  '),'b')
-    tx=add(add(report,'span','','TX  '),'b')
-  }
-  if(['connection','compact','full'].includes(s.view)){
-    const bar=add(el,'div','serialbar')
-    bar.style.marginTop='10px'
-    port=add(bar,'select')
-    rigUI.bind(port,'@tr:serial_port','ariaLabel')
-    if(s.show_refresh==='True')rigUI.action(add(bar,'button'),'refresh-cw','@tr:scan').onclick=()=>send(s.name+'.scan')
-    if(s.show_baudrate==='True'){
-      baud=add(bar,'input')
-      baud.type='number'
-      rigUI.bind(baud,'@tr:baudrate','ariaLabel')
-    }
-    connect=add(bar,'button')
-    connect.onclick=()=>connect.classList.contains('online')?send(s.name+'.close'):
-      send(s.name+'.open',{port:port.value,...(baud?{baudrate:baud.value}:{})})
-    port.onchange=()=>{
-      const value=JSON.stringify({port:port.value,baud:baud?.value})
-      rigPreferences[key]=value
-      send('_preferences',{key,value})
-    }
-    if(baud)baud.onchange=port.onchange
-    if(s.view==='full')log=add(el,'pre')
-  }
-  const error=add(el,'div','error')
-  return [el,(value,message)=>{
-    const p=new URLSearchParams(value), online=p.get('connected')==='True'
-    state.textContent=online?p.get('port')+' '+rigUI.t('connected'):rigUI.t('disconnected')
-    state.classList.toggle('online',online)
-    if(rx){rx.textContent=p.get('rx_bytes')+' B';tx.textContent=p.get('tx_bytes')+' B'}
-    if(port){
-      const ports=p.getAll('ports'), selected=port.value||p.get('port')||prefs.port
-      if(Array.from(port.options,o=>o.value).join()!==ports.join())port.replaceChildren(...ports.map(v=>new Option(v,v)))
-      if(ports.includes(selected))port.value=selected
-      if(online)port.value=p.get('port')
-      port.disabled=online
-      if(baud){if(!baud.value||online)baud.value=!online&&prefs.baud||p.get('baudrate');baud.disabled=online}
-      connect.classList.toggle('online',online)
-      rigUI.action(connect,online?'unplug':'plug',online?'@tr:disconnect':'@tr:connect')
-      connect.disabled=!online&&(!port.value||p.get('blocked')==='True')
-      if(log)log.textContent=p.get('rx_hex').replace(/../g,'$& ').toUpperCase()
-    }
-    error.textContent=rigUI.resolve(message||p.get('error'))
-  }]
-}
-function waveform(parent,s,params,index){
-  const el=add(parent,'div','waveform')
-  const bar=add(el,'div','bar')
-  s.series=params.getAll('series').map(Number)
-  s.names=params.getAll('names')
-  s.roles=params.getAll('roles')
-  s.palette=params.getAll('colors')
-  const update=rigPlot(el,bar,s,(method,args)=>send(s.name+'.'+method,args),index)
-  const error=add(el,'div','error')
-  if(s.view==='statistics')el.classList.add('statistics')
-  const stale=add(bar,'span','','@tr:stale_samples')
-  stale.style.color='var(--warning)'
-  return [el,(value,message)=>{
-    const data=new URLSearchParams(value)
-    stale.hidden=data.get('stale')!=='True'
-    update(data)
-    error.textContent=rigUI.resolve(message)
-  }]
-}
-
-// Bind an optional playback strip to a resource with seek and speed actions.
-function timeline(parent,s){
-  const el=add(parent,'div','timeline')
-  const file=add(el,'span')
-  const mode=add(el,'strong')
-  const track=add(el,'input')
-  track.type='range';track.min=0
-  rigUI.bind(track,'@tr:cursor','ariaLabel')
-  const jump=add(el,'input')
-  jump.type='number';jump.min=0
-  rigUI.bind(jump,'@tr:cursor','ariaLabel')
-  const total=add(el,'span')
-  const speed=add(el,'select')
-  rigUI.bind(speed,'@tr:speed','ariaLabel')
-  for(const k of [.25,.5,1,2,4,8])speed.add(new Option(k+'×',k))
-  speed.onchange=()=>send(s.name+'.set_speed',{speed:speed.value})
-  track.oninput=()=>jump.value=track.value
-  for(const entry of [track,jump])entry.onchange=()=>send(s.name+'.seek',{cursor:entry.value})
-  const error=add(el,'span','error')
-  return [el,(value,message)=>{
-    const p=new URLSearchParams(value)
-    error.textContent=rigUI.resolve(message||p.get('error')||'')
-    el.hidden=!p.get('file')&&!error.textContent
-    if(el.hidden)return
-    file.textContent=file.title=p.get('file')
-    mode.textContent=rigUI.t('replay')+' · '+rigUI.t(p.get('playing')==='True'?'play':'paused')
-    speed.value=String(+p.get('speed'))
-    total.textContent='/ '+p.get('total')
-    jump.max=track.max=p.get('total')
-    if(!track.matches(':active')){
-      track.value=p.get('cursor')
-      if(document.activeElement!==jump)jump.value=track.value
-    }
-    track.style.setProperty('--fill',100*track.value/track.max+'%')
-  }]
-}
-
-// Release on every loss of ownership. A backend deadline also covers a lost renderer.
-function bindHold(input,name){
-  let owner=''
-  input.classList.add('held')
-  const release=()=>{
-    if(!owner)return
-    const token=owner
-    owner=''
-    send(name+'.release',{token})
-  }
-  const start=()=>{
-    if(owner||input.disabled)return
-    owner=Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-')
-    send(name+'.press',{token:owner})
-  }
-  input.onpointerdown=e=>{
-    if(e.button!==0||!e.isPrimary)return
-    input.setPointerCapture(e.pointerId)
-    start()
-  }
-  input.onpointermove=e=>{
-    const r=input.getBoundingClientRect()
-    if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)release()
-  }
-  input.onpointerup=input.onpointercancel=input.onlostpointercapture=input.onblur=release
-  input.onkeydown=e=>{if([' ','Enter'].includes(e.key)){e.preventDefault();if(!e.repeat)start()}}
-  input.onkeyup=e=>{if([' ','Enter'].includes(e.key))release()}
-  for(const event of ['blur','pagehide'])window.addEventListener(event,release)
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)release()})
-  new IntersectionObserver(entries=>{if(!entries[0].isIntersecting)release()}).observe(input)
-  new MutationObserver(()=>{if(input.disabled||input.closest('[inert]')||!input.getClientRects().length)release()})
-    .observe(document.querySelector('main'),{subtree:true,attributes:true,attributeFilter:['hidden','inert','disabled','class']})
-}
-function inputView(section,s,params,id,edit=postEdit){
-  let {name,kind,label,unit='',min='',max='',step='',decimals:precision,placeholder:hint=''}=s
-  let options=params.getAll('choices')
-  const row=add(section,'div','row '+kind)
-  if(kind!=='button')add(row,'label','',label).htmlFor='input-'+id
-  const editor=add(row,'div','editor')
-  const input=add(editor,({select:'select',button:'button',value:'output'})[kind]||'input')
-  input.id='input-'+id
-  const unitNode=kind==='button'?null:add(editor,'span','unit',unit)
-  if(unitNode)unitNode.hidden=!unit
-  let optionKey='',appearance=''
-  // Patch existing editors without triggering business actions or losing input focus.
-  row.bindFrame=(p,data)=>{
-    if(label!==p.label){
-      label=p.label
-      const title=kind==='button'?input:row.querySelector('label')
-      if(!p.icon){delete title.dataset.tr;rigUI.bind(title,label)}
-    }
-    if(kind==='text'&&hint!==p.placeholder){
-      hint=p.placeholder
-      rigUI.bind(input,hint||'','placeholder')
-    }
-    if(p.icon)rigUI.action(input,p.icon,p.tooltip||label,label)
-    if(unitNode&&unit!==p.unit){
-      unit=p.unit
-      delete unitNode.dataset.tr
-      unitNode.hidden=!unit
-      rigUI.bind(unitNode,unit||'')
-    }
-    if(p.min!=null){
-      min=p.min;max=p.max;step=p.step;precision=p.decimals
-      Object.assign(input,{min,max,step})
-      if(range){
-        Object.assign(range,{min,max,step})
-        row.querySelectorAll('.limits span').forEach((el,i)=>el.textContent=i?max:min)
-      }
-    }
-    if(kind==='select'){
-      const keys=data.getAll('choices'),captions=data.getAll('captions')
-      const hash=JSON.stringify([keys,captions])
-      if(hash!==optionKey){
-        optionKey=hash
-        options=keys
-        if(p.segmented==='True')rebuild(captions)
-        else input.replaceChildren(...keys.map((v,i)=>rigUI.bind(new Option('',v),captions[i]??v)))
-      }
-    }
-    const signature=JSON.stringify([p.color,p.background,p.width,p.height,p.font_size,p.radius,p.variant])
-    if(appearance!==signature){
-      if(row.dataset.variant)row.classList.remove(row.dataset.variant)
-      row.dataset.variant=p.variant||''
-      style(row,p)
-      appearance=signature
-    }
-  }
-  const send=value=>edit(name+'.set_value',{value:String(value)})
-  let range,buttons=[]
-  function rebuild(captions){
-    editor.replaceChildren()
-    buttons=options.map((option,i)=>{
-      const b=add(editor,'button','',captions[i]??option)
-      b.dataset.option=option
-      b.onclick=()=>send(option)
-      return b
-    })
-  }
-  if(s.segmented==='True'){
-    row.classList.add('segmented')
-    input.remove()
-    const error=add(row,'div','error')
-    return [row,(value,message)=>{
-      error.textContent=message
-      buttons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.option===value)))
-    }]
-  }
-  if(kind==='button'){
-    if(s.icon)rigUI.action(input,s.icon,s.tooltip||label,label)
-    else rigUI.bind(input,label)
-    if(s.hold==='True')bindHold(input,name)
-    else input.onclick=()=>edit(name+'.'+(s.method||'click'))
-  }else if(kind==='switch'){
-    input.type='checkbox'
-    input.setAttribute('role','switch')
-    input.onchange=()=>send(input.checked)
-  }else if(kind!=='value'){
-    if(kind==='select'){
-      const captions=params.getAll('captions')
-      options.forEach((option,i)=>input.add(rigUI.bind(new Option('',option),captions[i]??option)))
-    }
-    else if(kind==='text')rigUI.bind(input,hint,'placeholder')
-    else Object.assign(input,{type:'number',min,max,step})
-    input.onkeydown=e=>{if(e.key==='Enter')input.blur()}
-    input.oninput=()=>{input.dataset.editing='true'}
-    input.onblur=()=>{delete input.dataset.editing}
-    input.onchange=()=>{delete input.dataset.editing;send(input.value)}
-    if(kind==='slider'){
-      range=add(row,'input','scale')
-      Object.assign(range,{type:'range',min,max,step})
-      rigUI.bind(range,label,'ariaLabel')
-      const limits=add(row,'div','limits')
-      add(limits,'span','',min)
-      add(limits,'span','',max)
-      // Preview while dragging and commit one edit when released.
-      range.oninput=()=>{input.value=range.value;fill()}
-      range.onchange=()=>send(range.value)
-    }
-  }
-  const error=add(row,'div','error')
-  function fill(){range.style.setProperty('--fill',100*(range.value-min)/(max-min)+'%')}
-  return [row,(value,message)=>{
-    error.textContent=rigUI.resolve(message)
-    if(kind==='button'){
-      input.disabled=value==='disabled'
-      if(s.hold==='True')input.setAttribute('aria-pressed',String(value==='True'))
-    }
-    if(s.flag){
-      const active=value.toLowerCase()==='true'
-      input.value=(active?'● ':'○ ')+rigUI.t(String(active))
-      input.style.color=active?'var(--success)':'var(--muted)'
-    }
-    else if(kind==='switch')input.checked=value.toLowerCase()==='true'
-    else if(kind!=='button'){
-      if((!input.dataset.editing || kind==='select' || message) && !range?.matches(':active'))
-        input.value=min===''?(kind==='value'?rigUI.resolve(value):value):Number(value).toFixed(Number(precision))
-      if(range && !range.matches(':active')){range.value=value;fill()}
-    }
-  }]
-}
-// One command path for scripted and pointer edits. Python still authorizes every mutation.
-let scripted=null, noticeTime=0
-function postEdit(name,args={}){
-  if(scripted)scripted.dispatch=[name,args]
-  else send(name,args)
-}
-function policy(node,s){
-  if(node.trigger){
-    node.trigger.hidden=s.visible==='False'
-    node.trigger.disabled=s.enabled==='False'
-  }
-  if(node.caption&&node.caption.innerText!==rigUI.resolve(s.text)){
-    delete node.caption.dataset.tr
-    rigUI.bind(node.caption,s.text)
-  }
-  if(!s.name&&s.kind!=='canvas')style(node,s)
-  if(s.visible!=null){
-    node.dataset.declared=s.visible
-    node.classList.toggle('suppressed',s.visible==='False')
-  }
-  if(s.enabled!=null||s.readonly!=null){
-    const locked=s.enabled==='False'||s.readonly==='True'
-    if(s.name)node.toggleAttribute('data-locked',locked)
-    else node.inert=locked
-    if(s.name)node.querySelectorAll('input,select,button').forEach(e=>e.disabled=locked)
-    node.title=rigUI.resolve((locked&&s.reason)||s.tooltip||'')
-    if(s.name&&locked)node.querySelectorAll('[data-editing]').forEach(input=>delete input.dataset.editing)
-    node.classList.toggle('locked',locked)
-  }
-  if(s.notice){
-    const n=JSON.parse(s.notice)
-    if(n.time!==noticeTime){
-      noticeTime=n.time
-      const toast=document.querySelector('#notice')
-      toast.textContent=rigUI.resolve(n.message)
-      toast.className=n.level
-      toast.hidden=!n.message
-      toast.onclick=()=>toast.hidden=true
-      if(n.level!=='error')setTimeout(()=>{if(n.time===noticeTime)toast.hidden=true},4200)
-    }
-  }
-}
-// Sticky headings and fixed-height rows keep selection stable while values change.
-function matrix(parent,s){
-  const box=add(parent,'div',s.standalone?'single-action':'matrix')
-  const headers=JSON.parse(s.headers||'[]'), fields=headers.flatMap(h=>h.fields)
-  const error=add(box,'span','error')
-  const popup=add(box,'dialog'), message=add(popup,'p')
-  const cancel=add(popup,'button','','@tr:row_cancel'), accept=add(popup,'button','','@tr:row_confirm')
-  cancel.onclick=()=>send(s.name+'.cancel')
-  popup.oncancel=cancel.onclick
-  let data,body,grid,previous='',start=-1,end=-1
-  const text=(v,f)=>v==null?'—':Object.hasOwn(f.labels,v)?String(f.labels[v]):typeof v==='number'?(v*f.factor).toFixed(f.precision):String(v)
-  const operation=(root,op,index,item)=>{
-    const b=add(root,'button','',op.label)
-    b.onclick=()=>send(s.name+'.invoke',{item,index})
-    return b
-  }
-  function init(){
-    grid=add(box,'table')
-    const head=add(grid,'thead'), first=add(head,'tr'), second=add(head,'tr')
-    const tools=add(first,'th')
-    tools.rowSpan=2
-    const exportRows=csv=>{
-      const values=[[rigUI.t('item_name'),...headers.flatMap(h=>h.fields.map(f=>[h.label,f.label,h.unit||f.unit].join(' ')))],
-        ...data.items.map((item,i)=>[item,...fields.map(f=>text(data.rows[i][f.key],f))])]
-      const content=values.map(row=>row.map(x=>csv?'"'+x.replaceAll('"','""')+'"':x).join(csv?',':'\t')).join('\r\n')
-      if(csv)send('_export',{extension:'csv',data:content})
-      else navigator.clipboard.writeText(content)
-    }
-    for(const csv of [false,true]){
-      const button=add(tools,'button','',csv?'@tr:export_rows':'@tr:copy_rows')
-      button.onclick=()=>exportRows(csv)
-    }
-    for(const h of headers){
-      const title=add(first,'th','',[h.label,h.unit||h.fields[0].unit].filter(Boolean).join(' · '))
-      title.colSpan=h.fields.length
-      for(const f of h.fields){
-        const th=add(second,'th','',f.label)
-        const grip=add(th,'i')
-        let width,x
-        grip.onpointerdown=e=>{grip.setPointerCapture(e.pointerId);width=th.offsetWidth;x=e.clientX}
-        grip.onpointermove=e=>{if(grip.hasPointerCapture(e.pointerId))th.style.minWidth=Math.max(54,width+e.clientX-x)+'px'}
-        grip.ondblclick=()=>th.style.minWidth=''
-      }
-    }
-    if(data.operations.length){
-      const ops=add(first,'th')
-      ops.colSpan=data.operations.length;ops.rowSpan=2
-    }
-    body=add(grid,'tbody')
-    box.onscroll=render
-    new ResizeObserver(render).observe(box)
-  }
-  function render(){
-    const rowHeight=innerHeight<=580&&box.closest('.stacked')?25:30
-    const from=Math.max(0,Math.floor(box.scrollTop/rowHeight)-4),to=Math.min(data.items.length,from+Math.ceil(box.clientHeight/rowHeight)+12)
-    if(start!==from||end!==to){
-      start=from;end=to
-      body.replaceChildren()
-      const spacer=n=>{const tr=add(body,'tr');tr.style.height=n*rowHeight+'px'}
-      spacer(from)
-      data.items.slice(from,to).forEach(item=>{
-        const row=add(body,'tr'),button=add(add(row,'th'),'button','',item)
-        button.dataset.item=item
-        row.onclick=e=>{
-          if(e.target.closest('td button'))return
-          postEdit(s.name+'.select',{item,mode:s.multi==='True'&&(e.ctrlKey||e.shiftKey)?'toggle':'replace'})
-        }
-        for(const f of fields)add(row,'td')
-        data.operations.forEach((op,k)=>operation(add(row,'td'),op,k,item))
-      })
-      spacer(data.items.length-to)
-    }
-    for(let i=from;i<to;i++){
-      const tr=body.children[i-from+1]
-      tr.ariaSelected=String(data.selected.includes(data.items[i]))
-      fields.forEach((f,k)=>{
-        const td=tr.children[k+1],v=data.rows[i][f.key],out=text(v,f)
-        if(td.textContent!==out)td.textContent=out
-        if(f.status&&typeof v==='boolean')td.textContent=v?'● '+rigUI.t('state_ok'):'○ '+rigUI.t('state_off')
-        td.className=data.stale.includes(f.key)?'aged':f.status?(v?'online':'aged'):f.role==='feedback'?'reading':''
-        td.style.color=Object.hasOwn(f.colors,v)?'var(--'+f.colors[v]+')':''
-        td.title=data.stale.includes(f.key)?rigUI.t('stale_samples'):f.source
-      })
-      data.operations.forEach((op,k)=>lock(tr.children[fields.length+1+k].firstChild,op.reasons[i]))
-    }
-  }
-  function lock(b,reason){
-    b.disabled=!!reason
-    b.title=reason?rigUI.resolve(String(reason)):''
-  }
-  return [box,(raw,err)=>{
-    data=JSON.parse(raw)
-    error.className=err?'error':'operation-result'
-    error.textContent=err||data.operations.map(o=>rigUI.resolve(o.result)).filter(Boolean).join(' ')
-    if(previous===raw)return
-    previous=raw
-    if(s.standalone){
-      const op=data.operations[0],item=data.items[0]
-      if(box.lastChild.tagName!=='BUTTON'||box.lastChild.dataset.item!==String(item)){
-        if(box.lastChild.tagName==='BUTTON')box.lastChild.remove()
-        const b=operation(box,op,0,item)
-        b.dataset.item=item
-        b.textContent=[item,rigUI.resolve(op.label)].filter(Boolean).join(' · ')
-      }
-      lock(box.lastChild,item?op.reasons[0]:'@tr:select_one')
-    }else{
-      if(!grid)init()
-      render()
-    }
-    const index=data.operations.findIndex(o=>o.prompt)
-    if(index<0){if(popup.open)popup.close();return}
-    const {item,token,label}=data.operations[index].prompt
-    message.textContent=label
-    accept.onclick=()=>{accept.disabled=true;send(s.name+'.invoke',{item,token,index})}
-    if(!popup.open){accept.disabled=false;popup.showModal();cancel.focus()}
-  }]
-}
-// Keep drafts on the application side. Render a bounded row window for large banks.
-function repeatPanel(parent,s,params,id){
-  const root=add(parent,'div','repeat'),cache=new Map()
-  let serial=0
-  return [root,raw=>{
-    const rows=JSON.parse(raw).rows,live=new Set(rows.map(r=>r.key))
-    for(const [key,item] of cache)if(!live.has(key)){
-      item.host.remove();cache.delete(key)
-    }
-    rows.forEach(({key,fields},order)=>{
-      let entry=cache.get(key)
-      if(!entry){
-        const host=add(root,'div'),parts=[]
-        host.dataset.key=key
-        const edit=(target,args={})=>postEdit(s.name+'.invoke',{key,target,payload:JSON.stringify(args)})
-        for(let i=0;i<fields.length;i+=3){
-          const p=new URLSearchParams(fields[i]),spec=Object.fromEntries(p)
-          const parent=+spec.parent<0?host:parts[+spec.parent][0]
-          const pair=spec.name?inputView(parent,spec,p,'repeat-'+id+'-'+serial++,edit):[layout(parent,spec,p)]
-          if(spec.name){style(pair[0],spec);pair[0].dataset.name=spec.name}
-          parts.push(pair)
-        }
-        for(const [node] of parts)node.finish?.()
-        entry={host,parts};cache.set(key,entry)
-      }
-      if(root.children[order]!==entry.host){
-        const at=root.children[order]||null
-        if(root.moveBefore&&entry.host.isConnected)root.moveBefore(entry.host,at)
-        else root.insertBefore(entry.host,at)
-      }
-      entry.parts.forEach(([node,update],i)=>{
-        const p=new URLSearchParams(fields[3*i]),spec=Object.fromEntries(p)
-        node.bindFrame?.(spec,p)
-        update?.(fields[3*i+1],fields[3*i+2])
-        policy(node,spec)
-      })
-    })
-  }]
-}
-
-// Sandboxed, opaque-origin HTML. The one transferred port is the only action bridge.
-function customPanel(parent,s){
-  const root=add(parent,'div','custom'),frame=add(root,'iframe')
-  frame.title=s.name
-  frame.sandbox='allow-scripts'
-  const channel=new MessageChannel()
-  // Only the owner of this sandbox can report or interact with its controls.
-  const pending=new Map()
-  let sequence=0
-  root.panelControls=[]
-  root.panelCall=cmd=>new Promise((resolve,reject)=>{
-    const id=++sequence
-    const timer=setTimeout(()=>{pending.delete(id);reject(Error('Panel timeout'))},1500)
-    pending.set(id,result=>{clearTimeout(timer);resolve(result)})
-    channel.port1.postMessage({id,cmd})
-  })
-  channel.port1.onmessage=({data})=>{
-    if(data?.controls){
-      root.panelControls=data.controls
-      root.panelOverflow=data.overflow
-      if(pending.has(data.id)){
-        pending.get(data.id)(data)
-        pending.delete(data.id)
-      }
-      return
-    }
-    if(typeof data?.method==='string')send(s.name+'.invoke',{method:data.method,payload:JSON.stringify(data.args||{})})
-  }
-  let ready
-  const loaded=new Promise(resolve=>ready=resolve)
-  frame.onload=()=>{
-    frame.contentWindow.postMessage('corig-init','*',[channel.port2])
-    ready()
-    frame.onload=null
-  }
-  frame.srcdoc=`<style>
-    :where(html){background:var(--surface);color:var(--text);font:var(--size) var(--family),sans-serif}
-    :where(input,select,textarea,button,corig-button){font:inherit}
-    :where(corig-button,corig-plot button,.corig button,.corig select,.corig input,.corig dialog){
-      background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:5px;padding:6px 10px}
-    :where(corig-button,.corig button):hover{border-color:var(--accent)}
-    :where(.corig td,.corig th){padding:6px;border-bottom:1px solid var(--border);text-align:start}
-    :where(.corig [role=status]){border-inline-start:3px solid var(--accent);padding:6px}
-    corig-plot{display:flex;flex-direction:column;height:calc(100vh - 20px);min-height:120px}
-    corig-plot svg{flex:1;min-height:60px;touch-action:none}
-    corig-plot output{min-height:1.4em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-    corig-plot button{cursor:pointer;padding:3px 7px}
-    corig-plot button:hover{border-color:var(--accent)}
-    corig-plot>div{display:flex;gap:6px;flex-wrap:wrap}
-  </style><script>
-    let port
-    let response
-    window.corig={
-      registerControl(el,id){el.dataset.corigId=id},
-      call(method,args){
-        if(response){response.dispatch=[method,args];return}
-        port.postMessage({method,args})
-      }
-    }
-    const entries=()=>[...document.querySelectorAll('[data-corig-id]')]
-    function report(result={}){
-      result.overflow=document.documentElement.scrollWidth>innerWidth+2
-      result.controls=entries().map(el=>{
-        const r=el.getBoundingClientRect()
-        return {id:el.dataset.corigId,kind:el.localName,visible:!!el.getClientRects().length&&getComputedStyle(el).visibility!=='hidden',
-          locked:el.matches(':disabled,[aria-disabled=true]')||!!el.closest('[inert]'),
-          rect:[r.x,r.y,r.width,r.height],label:el.innerText?.slice(0,80),
-          value:el.dataset.value??(el.type==='checkbox'?el.checked:el.value??el.innerText?.slice(0,256))}
-      })
-      port.postMessage(result)
-    }
-    customElements.define('corig-button',class extends HTMLElement{
-      connectedCallback(){
-        this.role='button'
-        this.tabIndex=0
-        this.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();this.click()}}
-      }
-    })
-    document.addEventListener('click',e=>{
-      const b=e.target.closest('corig-button[action]:not([disabled])')
-      if(b)corig.call(b.getAttribute('action'),{})
-    })
-    addEventListener('message',e=>{
-      if(e.source!==parent||!e.ports.length||port)return
-      port=e.ports[0]
-      port.onmessage=({data})=>{
-        if(data.cmd){
-          const {cmd,id}=data
-          const result={id}
-          if(cmd.action==='snapshot'){
-            // A FIFO acknowledgement includes all preceding state messages, without replaying actions.
-            report(result)
-            return
-          }
-          if(cmd.action==='paint'){
-            requestAnimationFrame(()=>requestAnimationFrame(()=>report(result)))
-            return
-          }
-          const matches=entries().filter(el=>el.dataset.corigId===cmd.target)
-          const el=matches[0]
-          try{
-            if(matches.length!==1)throw Error('Unknown or duplicate panel control')
-            if(cmd.action==='reveal')el.scrollIntoView({block:'nearest'})
-            else if(cmd.action!=='explain'){
-              if(!el.getClientRects().length||el.closest('[inert]')||el.matches(':disabled,[aria-disabled=true]')||getComputedStyle(el).visibility==='hidden')throw Error('Unavailable control')
-              response=result
-              if(cmd.action==='click')el.click()
-              else if(cmd.action==='set'&&!el.readOnly&&'value' in el){
-                if(el.type==='checkbox')el.checked=['1','true'].includes(String(cmd.value))
-                else el.value=cmd.value
-                for(const type of ['input','change'])el.dispatchEvent(new Event(type,{bubbles:true}))
-              }else throw Error('Unsupported panel operation')
-            }
-          }catch(e){result.failure=String(e)}
-          finally{response=null}
-          report(result)
-          return
-        }
-        for(const [k,v] of Object.entries(data.colors))document.documentElement.style.setProperty('--'+k,v)
-        document.documentElement.style.colorScheme=data.mode
-        document.documentElement.lang=data.locale
-        dispatchEvent(new CustomEvent('corig',{detail:data}))
-        for(const el of document.querySelectorAll('corig-value[source]')){
-          el.textContent=el.getAttribute('source').split('.').reduce((o,k)=>o?.[k],data.state)??'—'
-        }
-        report()
-      }
-    })
-  <\/script>`+s.html
-  let state,invalid
-  function publish(){
-    if(state===undefined)return
-    const colors=Object.fromEntries(['accent','text','surface','background','border','muted','success','warning','danger','size','family']
-      .map(k=>[k,getComputedStyle(root).getPropertyValue('--'+k)]))
-    channel.port1.postMessage({state,invalid,colors,mode:document.documentElement.style.colorScheme,locale:document.documentElement.lang,width:root.clientWidth,height:root.clientHeight})
-  }
-  new ResizeObserver(publish).observe(root)
-  return [root,async raw=>{await loaded;const data=JSON.parse(raw);state=data.data;invalid=data.invalid;publish()}]
-}
-
-function parameterGrid(parent,s){
-  const box=add(parent,'div','parameter_grid'),single=s.role==='single'
-  const bar=add(box,'div','filters'),search=add(bar,'input')
-  rigUI.bind(search,'@tr:filter_rows','placeholder')
-  search.type='search'
-  bar.hidden=single
-  const call=(action,args={})=>send(s.name+'.'+action,args)
-  for(const action of ['read_rows','write','reset','load','export']){
-    const key=action==='write'?'grid_write':action==='read_rows'?'grid_read':'param_'+action
-    add(bar,'button','','@tr:'+key).onclick=()=>call(action)
-  }
-  const list=add(box,'div'),grid=add(list,'table'),head=add(add(grid,'thead'),'tr'),body=add(grid,'tbody')
-  list.style.overflow='auto'
-  head.hidden=single
-  let rows=[],order='key',direction=1,last='',start=-1
-  const cells=[['label','grid_name'],['current','grid_current'],['value','grid_draft'],['unit',''],['action','']]
-  for(const [key,title] of cells){
-    const th=add(head,'th')
-    if(title){
-      add(th,'span','','@tr:'+title)
-      const grip=add(th,'span','column-grip')
-      grip.onclick=e=>e.stopPropagation()
-      grip.onpointerdown=e=>{
-        const start=e.clientX,width=th.offsetWidth
-        grip.setPointerCapture(e.pointerId)
-        grip.onpointermove=event=>{
-          if(grip.hasPointerCapture(event.pointerId))th.style.width=th.style.minWidth=px(Math.max(72,width+event.clientX-start))
-        }
-      }
-      grip.ondblclick=()=>{th.style.width=th.style.minWidth=''}
-    }
-    if(title)th.onclick=()=>{direction=order===key?-direction:1;order=key;draw()}
-  }
-  function draw(scroll=false){
-    const match=search.value.toLowerCase()
-    const selected=rows.filter(r=>r.visible&&(r.key+' '+rigUI.resolve(r.label)).toLowerCase().includes(match))
-    if(order!=='key')selected.sort((a,b)=>direction*String(a[order]).localeCompare(String(b[order]),undefined,{numeric:true}))
-    const height=Number.parseFloat(getComputedStyle(box).getPropertyValue('--control_height'))+7||42
-    const first=selected.length>120?Math.max(0,Math.floor(list.scrollTop/height)-10):0
-    if(scroll&&first===start)return
-    const end=selected.length>120?first+Math.ceil(list.clientHeight/height)+24:selected.length
-    start=first
-    const spacer=n=>{if(n>0)add(body,'tr').style.height=n*height+'px'}
-    const active=body.contains(document.activeElement)?document.activeElement:null
-    const focused=active?.dataset.key
-    body.replaceChildren()
-    spacer(first)
-    for(const r of selected.slice(first,end)){
-      const tr=add(body,'tr',r.dirty?'changed':'')
-      add(tr,'td','',r.label).title=r.key
-      add(tr,'td').textContent=r.current??'—'
-      const edit=add(add(tr,'td'),r.choices?'select':'input')
-      edit.dataset.key=r.key
-      edit.setAttribute('aria-label',rigUI.resolve(r.label))
-      if(r.choices)r.choices[0].forEach((v,i)=>edit.add(new Option(rigUI.resolve(r.choices[1][i]??v),v)))
-      if(r.bounds)Object.assign(edit,{type:'number',min:r.bounds.min,max:r.bounds.max,step:r.bounds.step})
-      if(r.toggle){edit.type='checkbox';edit.checked=r.value}
-      else edit.value=r.value
-      if(focused===r.key&&!edit.disabled&&edit.type===active.type){
-        if(!r.toggle&&!r.choices)edit.value=active.value
-        edit.focus({preventScroll:true})
-        if(active.selectionStart!=null)edit.setSelectionRange(active.selectionStart,active.selectionEnd)
-      }
-      const draft=()=>r.toggle?String(edit.checked):edit.value
-      edit.disabled=!r.enabled||r.readonly
-      edit.onchange=()=>call('edit',{key:r.key,value:draft()})
-      edit.onkeydown=e=>{if(e.key==='Enter'){if(single&&!edit.disabled)call('submit_row',{key:r.key,value:draft()});else edit.blur()}}
-      add(tr,'td','',r.unit)
-      const actions=add(tr,'td')
-      for(const [action,glyph,title] of [['read_rows','↻','grid_read'],['write','↵','grid_write']]){
-        const b=add(actions,'button','',glyph)
-        b.title=rigUI.t(title)+' · '+rigUI.resolve(r.label)
-        b.disabled=action==='write'&&(edit.disabled||!r.dirty)
-        b.onclick=()=>call(action,{key:r.key})
-      }
-      if(r.error)add(actions,'span','issue').textContent=r.error
-    }
-    spacer(selected.length-end)
-  }
-  list.onscroll=()=>draw(true)
-  search.oninput=()=>{list.scrollTop=0;draw()}
-  new ResizeObserver(()=>{if(!box.contains(document.activeElement))draw()}).observe(list)
-  const error=add(box,'div','issue')
-  return [box,(raw,message)=>{
-    error.textContent=message||''
-    const id=raw+rigUI.t('grid_read')
-    if(last!==id||message){rows=JSON.parse(raw).rows;last=id;draw()}
-  }]
-}
-function dataView(parent,s,params){
-  const box=add(parent,'div','data '+s.kind)
-  if(s.kind==='level'||s.kind==='progress'){
-    add(box,'label','',s.label)
-    const meter=add(box,'progress')
-    meter.max=Number(s.maximum)
-    const out=add(box,'output')
-    return [box,value=>{
-      if(Number.isFinite(+value))meter.value=+value
-      else meter.removeAttribute('value')
-      out.textContent=Number.isFinite(+value)?value:'—'
-    }]
-  }
-  if(s.kind==='parameter_state'){
-    const host=box.parentElement,bar=document.createElement('div')
-    bar.className='filters'
-    const search=add(bar,'input'),only=add(bar,'input'),category=add(bar,'select')
-    search.type='search';search.placeholder=rigUI.t('filter_rows')
-    only.type='checkbox';add(bar,'span','','@tr:modified_only')
-    const categories=JSON.parse(s.categories)
-    category.hidden=!Object.keys(categories).length
-    category.add(new Option('—',''))
-    for(const label of new Set(Object.values(categories)))category.add(new Option(label,label))
-    let records=[],last=''
-    function filter(){
-      for(const {row,key} of records)row.hidden=(only.checked&&!row.classList.contains('changed'))||
-        (category.value&&categories[key]!==category.value)||
-        !(key+' '+row.innerText).toLowerCase().includes(search.value.toLowerCase())
-    }
-    search.oninput=only.onchange=category.onchange=filter
-    return [box,value=>{
-    if(last===value)return
-    last=value
-    const v=JSON.parse(value)
-    box.textContent=rigUI.t('param_'+v.phase)+'  '+v.dirty.join(', ')+' '+(v.error||'')
-    if(!records.length){
-      for(const row of host.querySelectorAll(':scope > .row')){
-        const key=row.dataset.name
-        if(!Object.hasOwn(v.draft,key))continue
-        const cell=add(row,'div','parameter-reading')
-        const current=add(cell,'span')
-        const apply=add(cell,'button','','↵')
-        apply.title=rigUI.t('param_apply')
-        apply.onclick=()=>send(s.name+'.apply',{key})
-        records.push({row,key,current,apply})
-      }
-      if(records.length)host.insertBefore(bar,records[0].row)
-    }
-    for(const {key,current,row,apply} of records){
-      current.textContent=rigUI.t('readback')+' '+(v.confirmed?.[key]??'—')
-      row.classList.toggle('changed',v.dirty.includes(key))
-      apply.disabled=!v.confirmed||!!v.pending||!v.dirty.includes(key)
-    }
-    filter()
-  }]}
-
-  const bar=add(box,'div','filters'), search=add(bar,'input')
-  search.type='search'
-  search.placeholder=rigUI.t('filter_rows')
-  const list=add(box,'div','data-list')
-  let paused=false,level,latest=''
-  if(s.kind==='log'){
-    level=add(bar,'select')
-    const pause=add(bar,'button','','@tr:pause')
-    pause.onclick=()=>{
-      paused=!paused
-      rigUI.bind(pause,paused?'@tr:resume':'@tr:pause')
-      if(!paused){raw=latest;rows=JSON.parse(raw);draw()}
-    }
-    level.onchange=()=>draw()
-  }
-  let raw='',rows=[],selected=[],order='',direction=1
-  const keys=params.getAll('keys')
-  function draw(){
-    const query=search.value.toLowerCase()
-    if(level){
-      const current=level.value
-      const levels=[...new Set(rows.map(r=>r?.level).filter(Boolean).map(String))]
-      level.replaceChildren(rigUI.bind(new Option('',''),'@tr:log_levels'),...levels.map(v=>new Option(v,v)))
-      level.hidden=!levels.length
-      level.value=levels.includes(current)?current:''
-    }
-    selected=rows.filter(row=>(!level?.value||String(row?.level)===level.value)&&JSON.stringify(row).toLowerCase().includes(query))
-    if(order)selected.sort((a,b)=>direction*String(a[order]).localeCompare(String(b[order]),undefined,{numeric:true}))
-    const top=list.scrollTop,follow=top+list.clientHeight>=list.scrollHeight-4
-    list.replaceChildren()
-    if(!keys.length){
-      list.textContent=selected.map(r=>typeof r==='string'?r:JSON.stringify(r)).join('\n')
-    }else{
-      const grid=add(list,'table'),header=add(grid,'tr')
-      params.getAll('headers').forEach((label,i)=>{
-        add(header,'th','',label).onclick=()=>{direction=order===keys[i]?-direction:1;order=keys[i];draw()}
-      })
-      for(const row of selected){
-        const tr=add(grid,'tr')
-        for(const k of keys)add(tr,'td').textContent=row[k]??'—'
-      }
-    }
-    list.scrollTop=follow&&s.kind==='log'?list.scrollHeight:top
-  }
-  search.oninput=draw
-  add(bar,'button','','@tr:copy_rows').onclick=()=>navigator.clipboard.writeText(list.innerText)
-  add(bar,'button','','@tr:export_rows').onclick=()=>{
-    const csv=keys.length?[keys,...selected.map(r=>keys.map(k=>r[k]))]:selected.map(r=>[JSON.stringify(r)])
-    const data=csv.map(r=>r.map(x=>'"'+String(x??'').replace(/"/g,'""')+'"').join(',')).join('\r\n')
-    send('_export',{extension:'csv',data})
-  }
-  return [box,value=>{latest=value;if(raw!==value&&!paused){raw=value;rows=JSON.parse(value);draw()}}]
-}
-
-// CSS computed font size ignores transformed ancestors. Include the board transform
-// and measure in logical CSS pixels, independent of the capture's monitor DPI.
-function auditLayout(issues,advice,shown,rect){
-  const root=document.querySelector('main')
-  const warned=new Set()
-  const warn=(code,id,tryView)=>{
-    if(!warned.has(code+id))advice.push({code,id,tryView})
-    warned.add(code+id)
-  }
-  const strict='.artboard,.workspace'
-  const names=new Map()
-  for(const el of root.querySelectorAll('label,button,output,input,select,td,th,h2,summary,.unit')){
-    if(!shown(el)||el.matches('input[type=checkbox],input[type=range]')||(!el.innerText&&!el.matches('input,select')))continue
-    const at=rect(el),[x,y,w,h]=at
-    if(!w||!h)continue
-    const board=el.closest('.artboard')
-    const scale=board?board.getBoundingClientRect().width/board.offsetWidth:1
-    const css=getComputedStyle(el),font=parseFloat(css.fontSize)*scale
-    const id=el.closest('[data-name]')?.dataset.name||el.closest('[data-role]')?.dataset.role||el.tagName
-    if(font>=11.95&&font<13.95&&el.closest('.workspace')&&el.matches('label,input,td,select'))
-      warn('small_body_text',id,'Use 14px or larger for body text')
-    if(font<11.95){
-      const problem={code:'text_too_small',id,at,actual_px:+font.toFixed(1),minimum_px:12,
-        cause:scale<1?'scaled_canvas':'font_size',suggestion:'Use ui.workspace or increase font_size'}
-      if(el.closest(strict))issues.push(problem)
-      else warn(problem.code,id,problem.suggestion)
-    }
-    if(el.matches('button,input:not([type=checkbox]),select')&&h<24)warn('small_hit_target',id,'Use a taller editor')
-    if(el.matches('button')&&el.innerText==='>>'&&!el.title)warn('ambiguous_action',id,'Add an action label')
-    if(document.documentElement.lang==='en-US'&&el.matches('button,label,h2,th')&&/[一-龥]/.test(el.innerText))
-      warn('locale_incomplete',id,'Check application language bindings')
-    if(!el.closest(strict))continue
-    // Audit text on actual panel and canvas backgrounds, including custom colors.
-    if(!el.closest('[inert],:disabled,input[type=checkbox],input[type=range]')&&el.matches('h2,summary,td,th,input,select,label,output')&&!el.children.length){
-      const luminance=color=>{
-        const rgb=color.match(/[.0-9]+/g)?.map(Number)
-        if(!rgb||rgb.length<3||rgb[3]<1)return null
-        return [.2126,.7152,.0722].reduce((sum,k,i)=>{
-          const x=rgb[i]/255
-          return sum+k*(x<=.04045?x/12.92:((x+.055)/1.055)**2.4)
-        },0)
-      }
-      const fg=luminance(css.color)
-      let bg=null
-      for(let p=el;p&&bg===null;p=p.parentElement)bg=luminance(getComputedStyle(p).backgroundColor)
-      if(fg!==null&&bg!==null){
-        const ratio=(Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05)
-        if(ratio<3)issues.push({code:'low_contrast',id,at,ratio:+ratio.toFixed(2)})
-        else if(ratio<4.5&&font<18)warn('low_contrast',id,'Use a higher contrast theme color')
-      }
-    }
-    if(el.scrollHeight>el.clientHeight+3&&el.clientHeight&&el.matches('button,label,output,th')){
-      issues.push({code:'text_clipped',id,at})
-    }
-    if(el.matches('input,select,button,output')){
-      for(let p=el.parentElement;p&&p!==root;p=p.parentElement){
-        const [a,b,c,d]=rect(p),style=getComputedStyle(p)
-        if(['auto','scroll'].includes(style.overflowY))break
-        if((style.overflowY==='hidden'&&(y<b-2||y+h>b+d+2))||
-           (style.overflowX==='hidden'&&(x<a-2||x+w>a+c+2))){
-          issues.push({code:'control_clipped',id,at});break
-        }
-      }
-      if(board){
-        for(const [other,[a,b,c,d]] of names){
-          if(other!==id&&Math.min(x+w,a+c)-Math.max(x,a)>3&&Math.min(y+h,b+d)-Math.max(y,b)>3)
-            issues.push({code:'control_overlap',id,other,at})
-        }
-        names.set(id,at)
-      }
-    }
-  }
-  for(const single of root.querySelectorAll('.parameter_grid[data-role=single]')){
-    if(!shown(single))continue
-    const list=single.querySelector('table').parentElement
-    if(list.scrollWidth>list.clientWidth+2||single.scrollWidth>single.clientWidth+2)
-      issues.push({code:'parameter_overflow',id:single.dataset.name,at:rect(single)})
-  }
-  for(const board of root.querySelectorAll('.artboard')){
-    if(!shown(board))continue
-    if(board.getBoundingClientRect().width<board.offsetWidth*.95)warn('canvas_scale','canvas','Use workspace for forms')
-    if(board.closest('main>.canvas')&&board.getBoundingClientRect().bottom<innerHeight*.75)
-      warn('unused_viewport','canvas','Let the central view fill available height')
-  }
-  const content=root.firstElementChild
-  if(content&&root.children.length===1&&content.clientWidth<innerWidth*.55)
-    warn('excessive_whitespace','page','Check max_width and layout')
-}
-// Read rendered geometry after layout. Never change tabs during inspection.
-function model(includeHidden=false){
-  const issues=[],controls=[],tabs=[],advice=[]
-  const shown=e=>!!e.getClientRects().length&&e.checkVisibility({visibilityProperty:true})
-  const rect=e=>{const r=e.getBoundingClientRect();return [r.x,r.y,r.width,r.height].map(Math.round)}
-  const issue=(code,id,at)=>issues.push({code,id,at})
-  nodes.forEach((node,i)=>{
-    const id=node.dataset.name||String(i)
-    if(!shown(node)){
-      const cause=hiddenBy(node)
-      if(node.dataset.name&&!cause&&node.dataset.declared==='True')issue('visibility_mismatch',id,rect(node))
-      if(includeHidden&&node.dataset.name)controls.push({id,kind:node.dataset.kind,visible:false,mounted:true,
-        locked:!!node.closest('[inert],[data-locked]'),...(cause||{reason:'unrendered'})})
-      return
-    }
-    if(node.classList.contains('tabs')){
-      Array.from(node.firstChild.children).forEach((b,k)=>tabs.push({id:i+'.'+k,label:b.innerText,active:b.ariaSelected==='true'}))
-    }
-    if(!node.dataset.name)return
-    const input=node.querySelector('.editor :is(button,select,input,output)')||node
-    const [x,y,w,h]=rect(input)
-    if(node.dataset.priority==='primary'&&(!w||!h||y<0||y+h>innerHeight))issue('primary_unreachable',id,rect(node))
-    if(node.dataset.role==='events'&&h<76)issue('log_too_short',id,rect(node))
-    if(!w||!h)return
-    const suggest=(code,tryView)=>advice.push({code,id,tryView})
-    if(node.classList.contains('serial')&&h>innerHeight*.18)suggest('large_connection','ui.connection in toolbar')
-    if(node.querySelectorAll('.channel input:checked').length>8)suggest('many_traces','ui.plot(selection=table.selection)')
-    if([...node.querySelectorAll('.channel button')].some(b=>/\.(fb|ref|cmd)$/.test(b.innerText)))suggest('raw_label','signal label')
-    const tab=node.closest('.tabs')?.querySelector('[aria-selected=true]')?.innerText
-    if(tab&&node.querySelector('h2')?.innerText===tab)suggest('duplicate_title','remove repeated heading')
-    const covered=!input.contains(document.elementFromPoint(x+w/2,y+h/2))
-    const pane=input.closest('.workspace>.region')
-    const offPane=pane&&!['bottom','top'].includes(pane.dataset.role)&&
-      (y+h/2>pane.getBoundingClientRect().bottom||y+h/2<pane.getBoundingClientRect().top)
-    const locked=!!input.closest('[inert]')||!!input.disabled
-    controls.push({id,kind:node.dataset.kind,visible:true,mounted:true,offscreen:!!offPane||y+h<=0||y>=innerHeight||x+w<=0||x>=innerWidth,
-                   rect:[x,y,w,h],locked,covered,reason:node.title,
-                   label:node.querySelector(':scope > label')?.innerText||input.innerText?.slice(0,80),
-                   choices:input.options?[...input.options].map(o=>[o.value,o.text]):undefined,
-                   value:node.querySelector('[data-option][aria-pressed=true]')?.dataset.option??(input.type==='checkbox'?input.checked:input.value)})
-    if(!offPane&&node.classList.contains('button')&&(x<0||x+w>innerWidth+1||y+h>innerHeight+1||y<0))
-      issue('action_offscreen',id,rect(input))
-    if(covered&&!offPane&&!locked&&input!==node)issue('obscured',id,rect(input))
-    if(input.type==='number'&&w<86)issue('input_too_narrow',id,rect(input))
-    if(node.classList.contains('scope')&&node.querySelector('canvas')?.clientWidth<220)issue('small_plot',id,rect(node))
-    for(const el of node.querySelectorAll('label,button,output,.unit,input[type=number]')){
-      if(!shown(el))continue
-      if(!locked&&el.innerText&&el.offsetWidth){
-        const lum=css=>{
-          const rgb=css.match(/[0-9.]+/g)?.map(Number)
-          if(!rgb||rgb.length<3||rgb[3]<1)return null
-          return [.2126,.7152,.0722].reduce((v,k,i)=>{
-            const channel=rgb[i]/255
-            return v+k*(channel<=.04045?channel/12.92:((channel+.055)/1.055)**2.4)
-          },0)
-        }
-        const fg=lum(getComputedStyle(el).color)
-        let ancestor=el,bg=null
-        while(ancestor&&bg==null){bg=lum(getComputedStyle(ancestor).backgroundColor);ancestor=ancestor.parentElement}
-        if(fg!=null&&bg!=null&&(Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05)<3)
-          issue('low_contrast',id,rect(el))
-      }
-      if(/<function |<bound method /.test(el.innerText||el.placeholder||''))issue('unresolved_binding',id,rect(el))
-      if(el.matches('label,button')&&el.clientHeight>parseFloat(getComputedStyle(el).fontSize)*4.8&&el.innerText.length>20)
-        suggest('long_wrap','check text width')
-      if(el.clientWidth&&el.scrollWidth>el.clientWidth+2)issue('text_clipped',id,rect(el))
-      if(/\[[\w.-]+:[\w.-]+\]|@tr:/.test(el.innerText))issue('missing_translation',id,rect(el))
-    }
-  })
-  auditLayout(issues,advice,shown,rect)
-  if(document.documentElement.scrollWidth>innerWidth+2)issue('horizontal_scroll','page',[])
-  for(const b of document.querySelectorAll('[data-navigation]')){
-    if(!shown(b))continue
-    controls.push({id:b.dataset.navigation,kind:b.dataset.kind||'navigation',navigation:true,
-      label:b.innerText||b.title,visible:true,locked:b.disabled||!!b.closest('[inert]'),rect:rect(b),
-      expanded:b.getAttribute('aria-expanded')||b.getAttribute('aria-selected')})
-  }
-  for(const item of advice){
-    const owner=nodes.find(n=>n.dataset.name===item.id)
-    if(owner?.classList.contains('scope'))item.component='waveform'
-  }
-  const unverified=[],warnings=[]
-  for(const el of document.querySelectorAll('[data-missing-icon]')){
-    warnings.push({code:'unknown_icon',id:el.dataset.name||el.dataset.missingIcon,icon:el.dataset.missingIcon})
-  }
-  const measure=document.createElement('canvas').getContext('2d')
-  for(const el of document.querySelectorAll('select,output')){
-    if(!el.offsetWidth)continue
-    const id=el.closest('[data-name]')?.dataset.name
-    if(!id)continue
-    if(el.tagName==='SELECT'){
-      const css=getComputedStyle(el)
-      measure.font=css.font
-      const room=el.clientWidth-parseFloat(css.paddingLeft)-parseFloat(css.paddingRight)-16
-      if(measure.measureText(el.selectedOptions[0]?.text||'').width>room+2)
-        warnings.push({code:'selection_clipped',id})
-    }else if(el.scrollWidth>el.clientWidth+2||el.scrollHeight>el.clientHeight+2){
-      warnings.push({code:'readout_clipped',id})
-    }
-  }
-  const shownRows=controls.filter(c=>c.visible&&c.rect&&!c.offscreen)
-  if(shownRows.length>=6&&Math.max(...shownRows.map(c=>c.rect[1]+c.rect[3]))<innerHeight*.42)
-    warnings.push({code:'unused_height',id:'page'})
-  for(const node of nodes.filter(n=>n.dataset.name&&n.offsetHeight)){
-    let depth=0
-    for(let el=node.parentElement;el;el=el.parentElement){
-      if(el.scrollHeight>el.clientHeight+4&&/auto|scroll/.test(getComputedStyle(el).overflowY))depth++
-    }
-    if(depth>=2)warnings.push({code:'nested_scroll',id:node.dataset.name})
-  }
-  for(const panel of nodes.filter(n=>n.panelControls&&n.getClientRects().length)){
-    const r=panel.querySelector('iframe').getBoundingClientRect()
-    if(!panel.panelControls.length)unverified.push(panel.dataset.name)
-    if(panel.panelOverflow)warnings.push({code:'panel_overflow',id:panel.dataset.name})
-    for(const field of panel.panelControls){
-      const [x,y,w,h]=field.rect
-      if(field.visible||includeHidden)controls.push({...field,id:panel.dataset.name+'.'+field.id,
-        rect:[x+r.x,y+r.y,w,h],mounted:true,offscreen:x+w<=0||y+h<=0||x>=r.width||y>=r.height})
-    }
-  }
-  return {warnings,unverified,size:[innerWidth,innerHeight],locale:document.documentElement.lang,pixel_ratio:devicePixelRatio,controls,tabs,issues,advice}
-}
-async function automate(cmd){
-  const paint=()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))
-  try{
-    if(cmd.size){
-      // ResizeObserver and iframe documents can trail the host viewport by a frame.
-      await paint()
-      await Promise.all(nodes.filter(n=>n.panelCall&&n.getClientRects().length)
-        .map(n=>n.panelCall({action:'paint'})))
-    }
-    if(!cmd.size&&cmd.action==='tree'){
-      await Promise.all(nodes.filter(n=>n.panelCall&&n.getClientRects().length)
-        .map(n=>n.panelCall({action:'snapshot'})))
-    }
-    const panel=nodes.find(n=>n.panelCall&&cmd.target?.startsWith(n.dataset.name+'.'))
-    if(panel){
-      if(!panel.getClientRects().length||panel.closest('[inert]'))throw Error('Unavailable panel')
-      const result=await panel.panelCall({...cmd,target:cmd.target.slice(panel.dataset.name.length+1)})
-      if(result.failure)throw Error(result.failure)
-      if(result.dispatch){
-        const [method,args]=result.dispatch
-        return {dispatch:[panel.dataset.name+'.invoke',{method,payload:JSON.stringify(args||{})}]}
-      }
-      return model(true).controls.find(c=>c.id===cmd.target)||{id:cmd.target}
-    }
-    if(cmd.action==='explain'||cmd.action==='reveal'){
-      const matches=nodes.filter(n=>n.dataset.name===cmd.target)
-      if(matches.length!==1)throw Error('Specify one mounted control')
-      const node=matches[0]
-      if(cmd.action==='reveal'){
-        const chain=[]
-        for(let p=node;p;p=p.parentElement)chain.unshift(p)
-        for(const p of chain){
-          if(p.classList.contains('suppressed'))throw Error('Hidden by application policy')
-          const b=p.disclosure
-          if(!b||!p.matches('details:not([open]),dialog:not([open]),[popover]:not(:popover-open),[hidden]'))continue
-          if(!b.getClientRects().length||b.disabled||b.closest('[inert]'))throw Error('Navigation unavailable')
-          b.click()
-          await paint()
-        }
-        node.scrollIntoView({block:'nearest'})
-        await paint()
-      }
-      return model(true).controls.find(c=>c.id===cmd.target)||{id:cmd.target,visible:false}
-    }
-    if(cmd.action==='click'){
-      const nav=[...document.querySelectorAll('[data-navigation]')].filter(b=>b.dataset.navigation===cmd.target&&b.getClientRects().length)
-      if(nav.length){
-        if(nav.length!==1||nav[0].disabled||nav[0].closest('[inert]'))throw Error('Navigation unavailable')
-        nav[0].click()
-        await paint()
-        return {ok:true}
-      }
-    }
-    if(cmd.action==='select'&&cmd.value!=null){
-      const matches=nodes.filter(n=>n.dataset.name===cmd.target&&n.getClientRects().length)
-        .flatMap(n=>Array.from(n.querySelectorAll('tbody th button')).filter(b=>b.dataset.item===cmd.value))
-      if(matches.length!==1||matches[0].closest('[inert]'))throw Error('Specify one visible unlocked row')
-      scripted={}
-      matches[0].click()
-      if(!scripted.dispatch)throw Error('No row selected')
-      return {...scripted,ok:true}
-    }
-    if(cmd.action==='select'){
-      const found=model().tabs.filter(t=>t.id===cmd.target||t.label===cmd.target)
-      if(found.length!==1)throw Error('Specify one visible tab id')
-      const [i,k]=found[0].id.split('.')
-      nodes[i].firstChild.children[k].click()
-      await paint()
-    }
-    if(['click','set'].includes(cmd.action)){
-      const candidates=nodes.filter(n=>n.dataset.name===cmd.target&&n.getClientRects().length)
-        .map(n=>n.classList.contains('segmented')?
-          [...n.querySelectorAll('[data-option]')].find(b=>cmd.action==='set'&&b.dataset.option===cmd.value):
-          n.querySelector(cmd.action==='click'?'.editor button':'.editor input,.editor select')).filter(Boolean)
-      if(candidates.length!==1)throw Error('Specify one visible editable control')
-      const el=candidates[0]
-      if(el.disabled||el.closest('[inert]'))throw Error('Control locked')
-      el.scrollIntoView({block:'nearest'})
-      const r=el.getBoundingClientRect()
-      if(!el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)))throw Error('Obscured control')
-      scripted={}
-      if(cmd.action==='click'||el.hasAttribute('data-option'))el.click()
-      else{
-        if(el.type==='checkbox'){
-          if(!/^(true|false|0|1)$/i.test(cmd.value))throw Error('Invalid boolean')
-          el.checked=/^(true|1)$/i.test(cmd.value)
-        }else{
-          el.value=cmd.value
-          if(el.value!==cmd.value)throw Error('Invalid input')
-        }
-        el.dispatchEvent(new Event('change'))
-      }
-      if(!scripted.dispatch)throw Error('No control action')
-      return {...scripted,ok:true}
-    }
-    return model(cmd.include_hidden)
-  }finally{scripted=null}
-}
-
-// Persist only presentation, never commands or device state. Reviews are stateless.
-let memoryKey=''
-function remember(key,value){
-  if(!memoryKey)return
-  try{
-    if(value===undefined)return localStorage.getItem(memoryKey+key)
-    localStorage.setItem(memoryKey+key,String(value))
-  }catch{}
-}
-function mount(spec,index){
-  const params=new URLSearchParams(spec),s=Object.fromEntries(params)
-  const parent=+s.parent<0?document.querySelector('main'):nodes[s.parent]
-  if(!s.name){
-    nodes[index]=layout(parent,s,params)
-    return
-  }
-  if(s.kind==='indicator'){s.flag=true;s.kind='value'}
-  if(s.kind==='readout')s.kind='value'
-  if(s.kind==='command')s.kind='button'
-  const create=({custom:customPanel,repeat:repeatPanel,parameter_grid:parameterGrid,matrix,table:dataView,events:dataView,log:dataView,level:dataView,progress:dataView,parameter_state:dataView,serial,waveform,timeline,instrument:instrumentPanel})[s.kind]||inputView
-  const [node,update]=create(parent,s,params,index)
-  style(node,s)
-  nodes[index]=node
-  node.dataset.name=s.view_id||(s.method?s.name+"."+s.method:s.name)
-  if(s.variant)node.dataset.variant=s.variant
-  node.dataset.kind=s.kind
-  updates[index]=update
-}
-let packet=[]
-bridge.addEventListener('message',async event=>{
-  if(event.data.startsWith('@ui:')){
-    let result
-    try{result=await automate(JSON.parse(decodeURIComponent(event.data.slice(4))))}
-    catch(e){result={failure:String(e)}}
-    send('_report',{result:JSON.stringify(result)})
-    return
-  }
-  if(event.data.startsWith('@patch:')){
-    for(const [i,v] of Object.entries(JSON.parse(decodeURIComponent(event.data.slice(7))))){
-      if(typeof v==='string')packet[i]=v
-      else{
-        const rows=JSON.parse(packet[i]).rows
-        Object.assign(rows,v.rows)
-        packet[i]=JSON.stringify({...v,rows})
-      }
-    }
-  }else packet=event.data.split('|').map(decodeURIComponent)
-  const [title,...fields]=packet
-  document.title=title
-  if(!nodes.length){
-    const options=new URLSearchParams(fields[0])
-    if(options.get('preview')!=='1')memoryKey='corig:'+options.get('project')+':'
-    if(options.get('theme_switch')==='False')document.querySelector('[data-appearance]').parentElement.hidden=true
-    for(let i=0;i<fields.length;i+=3)mount(fields[i],i/3)
-    const reading=document.getElementById('reading')
-    reading.value=remember('reading')||'1'
-    const applyReading=()=>{
-      document.documentElement.style.setProperty('--reading',reading.value)
-      document.querySelector('main>.workspace')?.reflow?.()
-    }
-    reading.onchange=()=>{remember('reading',reading.value);applyReading()}
-    applyReading()
-    const settings=document.getElementById('settings')
-    const trigger=rigUI.action(settings.firstElementChild,'settings','@tr:appearance')
-    disclosure(trigger,settings.lastElementChild,'appearance.open','settings')
-    trigger.popoverTargetElement=settings.lastElementChild
-    const tools=document.querySelector('main>:is(.desk,.bench)>.tools')
-    if(tools)tools.append(settings)
-    else if(document.querySelector('main>.bench')){
-      const bench=document.querySelector('main>.bench')
-      const strip=bench.querySelector(':scope > .strip')
-      if(strip)strip.append(settings)
-      else bench.style.paddingRight='48px'
-    }
-    for(const el of nodes){
-      if(el.classList.contains('group')&&el.querySelector('.value')&&!el.querySelector(':scope > :not(.value,h2)'))
-        el.classList.add('readings')
-      if(el.classList.contains('group')&&el.children.length>=5&&!el.querySelector('h2')&&el.querySelector('.waveform'))el.classList.add('auto')
-      if(el.finish)el.finish()
-      if(el.classList.contains('workspace')&&el.parentElement===document.querySelector('main'))el.querySelector('.tools').append(settings)
-    }
-  }
-  const frame=nodes.map((node,i)=>{
-    const params=new URLSearchParams(fields[3*i]),spec=Object.fromEntries(params)
-    if(spec.kind==='tabs')params.getAll('captions').forEach((text,j)=>{
-      const el=node.querySelector(':scope>.tabbar').children[j]
-      if(el.innerText!==rigUI.resolve(text))rigUI.bind(el,text)
-    })
-    if(spec.title&&spec.kind==='drawer')rigUI.bind(node.querySelector('summary'),spec.title)
-    node.bindFrame?.(spec,params)
-    return spec
-  })
-  await Promise.all(updates.map((update,i)=>update(fields[3*i+1],fields[3*i+2])))
-  nodes.forEach((node,i)=>policy(node,frame[i]))
-  requestAnimationFrame(()=>requestAnimationFrame(()=>bridge.postMessage('painted')))
-})
-bridge.postMessage('ready')
+bindHost()
 </script>
 </html>
