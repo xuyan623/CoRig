@@ -5,7 +5,7 @@ import shutil
 import subprocess
 
 
-def rules():
+def rules(kit=None, comparison=False, no_skill=False, folder=None):
     """Order matters. OpenCode uses the last matching action and resource."""
     policy = [{"action": "*", "resource": "*", "effect": "deny"}]
 
@@ -14,26 +14,43 @@ def rules():
 
     for action in ("read", "edit", "grep", "glob"):
         grant(action)
-    grant("skill", "corig-*")
+    grant("skill", "corig-*", "deny" if no_skill else "allow")
     # External paths use absolute names. Keep config files and references read-only.
     for pattern in ("?:/*", "/*", "AGENTS.md", "*/AGENTS.md", "opencode.json*", "*/opencode.json*", ".opencode/*", ".git/*", ".agents/*"):
         grant("edit", pattern, "deny")
+    # Absolute edit paths inside the task workspace are valid tool input. Keep
+    # every external absolute path denied and re-deny task instructions/config.
+    if folder:
+        workspace = Path(folder).resolve().as_posix()
+        grant("edit", workspace+"/*")
+        for pattern in ("AGENTS.md","*/AGENTS.md","opencode.json*","*/opencode.json*",
+                        ".opencode/*","*/.opencode/*",".git/*","*/.git/*",".agents/*","*/.agents/*"):
+            grant("edit", workspace+"/"+pattern, "deny")
     for pattern in ("*.env", "*.env.*"):
         grant("read", pattern, "deny")
-    directories = [Path(shutil.which("corig.exe")).resolve().parent]
-    for base in (Path.home() / ".codex/skills", Path.home() / ".agents/skills"):
+    directories = [kit] if kit else [Path(shutil.which("corig.exe")).resolve().parent]
+    for base in () if kit else (Path.home() / ".codex/skills", Path.home() / ".agents/skills"):
         directories.extend(p for p in base.glob("corig-*") if p.is_dir())
     for directory in directories:
         path = directory.as_posix() + "/*"
         grant("external_directory", path)
         grant("edit", path, "deny")
 
+    if comparison:
+        for action in ("external_directory","read","glob","grep"):
+            grant(action,kit.as_posix()+"/skills/*","deny")
     # No package installation, system configuration, Git or general-purpose shell.
-    commands = ("--version --help capabilities search categories describe suggest new check "
+    commands = ("--version --help capabilities find search categories describe suggest new check "
                 "verify preview run capture stop status inspect read call observe session list examples batch exec "
                 "launcher shortcut bundle build").split()
-    commands += ["profile resolve", "profile list", "profile show", "ui"]
+    commands += ["runtime describe","demo advance","project inspect","doctor","diagnose","window","python *.py","python -m unittest","profile resolve", "profile list", "profile show", "ui"]
+    # Help and read-only queries do not require granting the corresponding mutation.
+    commands += ["theme list","theme get","language list","language get","storage status","skill path"]
+    if comparison:
+        commands.remove("skill path")
     for name in ("corig", "corig.exe"):
+        for topic in ("runtime","project","demo","profile","python","theme","language","skill","storage"):
+            grant("shell",f"{name} {topic} --help")
         for command in commands:
             grant("shell", f"{name} {command}")
             grant("shell", f"{name} {command} *")
@@ -45,13 +62,16 @@ def rules():
     return policy
 
 
-def configure(folder):
+def configure(folder, kit=None, env=None, comparison=False, no_skill=False):
     """Fail closed if a wider Git worktree or effective agent rules change the boundary."""
-    policy = rules()
-    (folder / "opencode.json").write_text(json.dumps({"permissions": policy}, indent=2), encoding="utf8")
+    policy = rules(kit,comparison,no_skill,folder=folder)
+    config = {"permissions": policy}
+    if kit:
+        config["skills"] = {"paths": [str(folder/".opencode/skills")]}
+    (folder / "opencode.json").write_text(json.dumps(config, indent=2), encoding="utf8")
     try:
         agents = json.loads(subprocess.check_output(
-            ["opencode", "debug", "agents", "--standalone"], cwd=folder, timeout=15,
+            ["opencode", "debug", "agents", "--standalone"], cwd=folder, env=env, timeout=15,
             stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW))
         actual = next(a["permissions"] for a in agents if a["id"] == "build")
         index = actual.index(policy[0])
