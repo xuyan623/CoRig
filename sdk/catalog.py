@@ -10,7 +10,6 @@ import stat
 from tempfile import TemporaryDirectory
 import tomllib
 
-from common import ROOT
 
 BUILTIN = Path(__file__).resolve().parents[1] / "resources"
 from storage import DIR
@@ -69,9 +68,17 @@ def metadata(folder: Path) -> dict:
     return info
 
 
-def find(name: str) -> tuple[Path, dict]:
+def resource_roots(project):
+    """Match the worker's project override order without importing project Python."""
+    if project is None:return (BUILTIN,INSTALLED)
+    entry=project_entry(project)
+    local=entry.parent/"resources"
+    return (local,) if entry.with_name("corig.lock").is_file() else (local,BUILTIN,INSTALLED)
+
+
+def find(name: str, project=None) -> tuple[Path, dict]:
     identifier(name)
-    for base in (BUILTIN, INSTALLED):
+    for base in resource_roots(project):
         folder = base / name
         if folder.is_dir():
             info = metadata(folder)
@@ -104,15 +111,18 @@ def categories(folder: Path, info: dict) -> list[dict]:
     return list(result.values())
 
 
-def search(query: str, category: str = "") -> list:
+def search(query: str, category: str = "", *, project=None) -> list:
     """Read installed metadata without importing drivers or view implementations."""
     rows = []
-    for base in (BUILTIN, INSTALLED):
+    seen=set()
+    for base in resource_roots(project):
         if not base.is_dir():
             continue
         for folder in sorted(base.iterdir()):
             if not (folder/"resource.toml").is_file() or folder.name.startswith("."):
                 continue
+            if folder.name in seen:continue
+            seen.add(folder.name)
             info = metadata(folder)
             groups = info["categories"]
             keys = [g["id"] for g in groups]
@@ -129,20 +139,34 @@ def search(query: str, category: str = "") -> list:
                     or all(term in index for term in query.casefold().split())):
                 row = {k:info[k] for k in ("id","version","description","ui","name") if k in info}
                 rows.append(dict(row, category=keys[0], categories=keys,
-                                 source="builtin" if base == BUILTIN else "installed"))
+                                 source="builtin" if base == BUILTIN else "installed" if base==INSTALLED else "project"))
     return rows
 
 
-def describe(name: str) -> dict:
+def describe(name: str, *, project=None) -> dict:
     """Derive signatures from source without executing decorators or module initializers."""
-    folder, info = find(name)
+    folder, info = find(name,project)
     tree = ast.parse(local_file(folder, "__init__.py").read_text("utf8"))
     classes = {}
+    # Resolve direct public SDK bases statically, without loading resource code or drivers.
+    bases={}
+    for stmt in tree.body:
+        if not isinstance(stmt,ast.ImportFrom) or not (stmt.module or "").startswith("corig."):
+            continue
+        module=stmt.module.split(".")
+        if len(module)!=2:continue
+        source=Path(__file__).parent/"corig"/(module[1]+".py")
+        if not source.is_file():continue
+        declared={n.name:n for n in ast.parse(source.read_text("utf8")).body if isinstance(n,ast.ClassDef)}
+        for alias in stmt.names:
+            if alias.name in declared:bases[alias.asname or alias.name]=declared[alias.name]
     for cls in tree.body:
         if not isinstance(cls, ast.ClassDef) or cls.name.startswith("_"):
             continue
         methods = {}
-        for fn in cls.body:
+        inherited=[fn for b in reversed(cls.bases) if isinstance(b,ast.Name) and b.id in bases
+                   for fn in bases[b.id].body]
+        for fn in inherited+cls.body:
             if not isinstance(fn, ast.FunctionDef):
                 continue
             if fn.name not in ("__new__", "__init__", "state", "view") and not any(
@@ -231,6 +255,23 @@ def dependencies(folder: Path, info: dict) -> set[str]:
     return names - {info["id"]}
 
 
+def resource_graph(entry,files):
+    """Resolve direct imports and transitive dependencies with the runtime's precedence."""
+    pending=set()
+    for file in {entry,*files.values()}:
+        if file.suffix==".py":pending.update(imports(file))
+    resolved={}
+    while pending:
+        name=min(pending)
+        pending.remove(name)
+        folder,info=find(name,project=entry)
+        if folder.is_junction() or folder.is_symlink() or folder.parent.is_junction() or folder.parent.is_symlink():
+            raise ValueError("Linked resource: "+name)
+        resolved[name]=(folder,info)
+        pending.update(dependencies(folder,info)-resolved.keys())
+    return resolved
+
+
 def copy_package(folder: Path, info: dict, dest: Path, include_examples: bool) -> set[str]:
     paths = ["resource.toml", "__init__.py", *info["assets"]]
     if include_examples:
@@ -303,6 +344,8 @@ def fingerprint(folder: Path) -> str:
 
 def project_entry(path: Path) -> Path:
     """Resolve a script, project manifest or directory without importing application code."""
+    if not path.exists():
+        raise FileNotFoundError(f"Project not found: {path.absolute()} (cwd {Path.cwd()}). Use . inside a project.")
     path = path.resolve(strict=True)
     if path.name == "corig.toml":
         path = path.parent
@@ -369,11 +412,69 @@ def shared_python(root):
     return files
 
 
+def referenced_files(source, declared):
+    """Follow local import and view edges without scanning a loose script's neighbours."""
+    root = source.parent
+    pending = [source, *declared.values()]
+    seen = set()
+    while pending:
+        path = pending.pop()
+        if path in seen or not path.is_relative_to(root):
+            continue
+        seen.add(path)
+        suffix = path.suffix.lower()
+        if suffix not in {".py", ".html", ".css", ".js"}:
+            continue
+        body = path.read_text("utf-8-sig")
+        names = set()
+        if suffix == ".py":
+            tree = ast.parse(body, str(path))
+            joins={n.right:n.left for n in ast.walk(tree) if isinstance(n,ast.BinOp) and isinstance(n.op,ast.Div)}
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.Import,ast.ImportFrom)):
+                    base = root
+                    if isinstance(node, ast.ImportFrom) and node.level:
+                        if node.level > len(path.relative_to(root).parts):
+                            continue
+                        base = path.parents[node.level-1]
+                    prefix = node.module or "" if isinstance(node,ast.ImportFrom) else ""
+                    for alias in node.names:
+                        parts = (prefix+"."+alias.name).strip(".").split(".")
+                        for i in range(1,len(parts)+1):
+                            module = base.joinpath(*parts[:i])
+                            names.update((module.with_suffix(".py"), module/"__init__.py"))
+                # Literal paths only. Dynamic inputs and fixtures require build.include.
+                if isinstance(node,ast.Constant) and isinstance(node.value,str) and re.fullmatch(
+                        r"[\w ./-]+\.(?:html|js|css|svg)",node.value,re.I):
+                    parts=[node.value]
+                    left=joins.get(node)
+                    while isinstance(left,ast.BinOp) and isinstance(left.op,ast.Div) and isinstance(left.right,ast.Constant) and isinstance(left.right.value,str):
+                        parts.insert(0,left.right.value)
+                        left=left.left
+                    if isinstance(left,ast.Call) and isinstance(left.func,ast.Attribute) and left.func.attr=="with_name" and left.args and isinstance(left.args[0],ast.Constant):
+                        parts.insert(0,str(left.args[0].value))
+                    names.add(path.parent.joinpath(*parts))
+        else:
+            for ref in re.findall(r"""(?:\b(?:src|href)\s*=\s*|url\(\s*|\bfrom\s+|@import\s+)['"]?([\w./-]+\.(?:js|css|svg|png|webp|jpg|woff2?))\b""",body,re.I):
+                names.add(path.parent/ref)
+        for item in sorted(names):
+            if not item.is_relative_to(root) or item in seen or item==source:
+                continue
+            relative=item.relative_to(root)
+            if any(part.startswith(".") or os.path.isreserved(part) for part in relative.parts) or not item.is_file():
+                continue
+            name=relative.as_posix()
+            if name not in declared:
+                declared[name]=local_file(root,name)
+                pending.append(item)
+
+
 def project_files(source: Path, output: Path) -> dict[str,Path]:
     """Use explicit project files. Never walk an arbitrary directory holding a loose script."""
     root = source.parent
     result = {}
     if not (root/"corig.toml").is_file():
+        referenced_files(source,result)
         return result
     config = project_settings(root)
     includes = config.get("build",{}).get("include",[])
@@ -408,6 +509,7 @@ def project_files(source: Path, output: Path) -> dict[str,Path]:
             result[relative] = local_file(root,relative)
     for name in dict.fromkeys(includes):
         visit(name)
+    referenced_files(source,result)
     for name,path in shared_python(root).items():
         dest="_corig_python/"+name
         if dest in result and result[dest]!=path:
@@ -440,10 +542,7 @@ def bundle(entry: Path, output: Path, *, editable: bool = False) -> dict:
         if Path(entry_name).name != entry_name or not entry_name.endswith(".py"):
             raise ValueError("Invalid editable entry")
     materials = project_files(source, output)
-    todo = imports(source)
-    for file in materials.values():
-        if file.suffix == ".py":
-            todo.update(imports(file))
+    graph=resource_graph(source,materials)
     output.parent.mkdir(parents=True, exist_ok=True)
     versions = {}
     python = set()
@@ -456,21 +555,11 @@ def bundle(entry: Path, output: Path, *, editable: bool = False) -> dict:
             target = dest / name
             target.parent.mkdir(exist_ok=True,parents=True)
             shutil.copyfile(path,target)
-        while todo:
-            name = min(todo)
-            todo.remove(name)
-            folder = source.parent/"resources"/name
-            if folder.is_dir():
-                if folder.is_junction() or folder.is_symlink():
-                    raise ValueError("Linked local resource: "+name)
-                info = metadata(folder)
-                if info["id"] != name:
-                    raise ValueError("Resource id mismatch: "+name)
-            else:
-                folder, info = find(name)
+        for name,(folder,info) in graph.items():
             versions[name] = info["version"]
             python.update(info["python"])
-            todo.update(copy_package(folder, info, packages / name, False) - versions.keys())
+            copied=copy_package(folder,info,packages/name,False)
+            if not copied.issubset(graph):raise ValueError("Resource dependencies changed during packaging")
         lock = ['format = 2', f'project_sha256 = "{project_hash(dest)}"', f'entry_sha256 = "{sha256((dest / entry_name).read_bytes()).hexdigest()}"',
                 f'resources_sha256 = "{fingerprint(packages)}"', '', '[resources]']
         lock.extend(f'{k} = "{v}"' for k, v in sorted(versions.items()))

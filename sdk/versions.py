@@ -45,7 +45,7 @@ def select(entry):
         if version and version!=CURRENT:
             raise ValueError(f"Project requires {version}. Use its portable kit or an installed runtime.")
         return None
-    state,active=life.read_state(root)
+    state,_active=life.read_state(root)
     key=str(entry)
     request=state.get("pins",{}).get(key) or version
     if not request:
@@ -74,9 +74,11 @@ def manage(o):
         from corig.tasks import Job,Session
         from corig.ui import ParameterGrid
         from corig.services import Service
-        from corig.series import Series
+        from corig.series import Series, Selection
+        from corig.alarms import Alarms
+        from corig import SecondaryWindow
         facts={cls.__name__:{name:str(inspect.signature(fn)) for name,fn in inspect.getmembers(cls,inspect.isfunction)
-                if not name.startswith("_")} for cls in (App,Job,Session,Service,ParameterGrid,Series)}
+                if not name.startswith("_")} for cls in (App,Job,Session,Service,ParameterGrid,Series,Selection,Alarms,SecondaryWindow)}
         facts["JobState"]=list(Job(None,None,1,False).state())
         facts["modes"]=["preview","demo","replay","live"]
         return facts
@@ -107,7 +109,10 @@ def manage(o):
         if o.operation=="fetch":
             version=o.target
             dest=life.directory(root,version)
-            if not dest.exists():
+            if dest.exists() and version in state["versions"]:
+                if life.check(dest,state["public"])!=version:
+                    raise ValueError("Unmanaged runtime")
+            else:
                 raw=(o.source/"update.json").read_bytes() if o.source else updates.fetch(
                     f"https://github.com/{updates.REPO}/releases/download/v{version}/update.json",4<<20)
                 info=updates.verify(raw,state["public"])
@@ -121,10 +126,9 @@ def manage(o):
                     updates.assemble(active,candidate,dict(components=parts),(raw,info),o.source)
                     if life.check(candidate,state["public"])!=version:
                         raise ValueError("Runtime verification failed")
+                    if dest.exists(): raise ValueError(f"Unmanaged directory: {dest}")
                     life.place(candidate,dest)
-                state["versions"].append(version)
-            elif version not in state["versions"] or life.check(dest,state["public"])!=version:
-                raise ValueError("Unmanaged runtime")
+                if version not in state["versions"]: state["versions"].append(version)
             result=dict(available=version,current=active.name)
         elif o.operation=="pin":
             entry=catalog.project_entry(Path(o.target)).resolve()
