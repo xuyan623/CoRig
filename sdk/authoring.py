@@ -1,44 +1,46 @@
 """Offline project checks, reproducible viewports and verified Windows delivery."""
 import ast
+import copy
+import hashlib
 import json
 import os
-from pathlib import Path
 import shutil
-import subprocess
+import stat
+import sys
 import tempfile
-import tomllib
-from zipfile import ZipFile,BadZipFile
+from pathlib import Path
+
+from runtime_ops.interaction import TEMPORARY_STEPS_ENV, TEMPORARY_STEPS_DIGEST_ENV, parse_steps
 
 import catalog
+from commands.discovery import describe_api
+from contracts.discovery import DETAILS
+from commands.project import check, inventory, project_facts, doctor, scaffold
+from verification.review import review, configured_scope
+from verification.exercise import verify_scenarios, run_steps, requested_cases, scenario_label
+from verification.evidence import (source_hash, review_context, load_evidence, current_impact,
+                                   reusable_cases, declarations)
+from verification.result import failed_report, summarize
 
 SIZES = ("960x540","1010x623","1280x720","1440x900","1920x1080")
 LAYOUTS = ("instrument","workbench","monitor","experiment","analysis","workspace","tuning","acquisition","calibration","maintenance")
 
 
-EXAMPLES = {
-    "template":'ui.template("dashboard.html", plot=ui.plot(speed))',
-    "scope":"ui.scope(wave)",
-    "shell":'ui.shell(pages, toolbar=ui.toolbar(connect), status=ui.statusbar(count))',
-    "form":'ui.form((ui.text_label("Speed"), ui.number("rpm")))',
-    "notice":'ui.notice(ui.value("Offline"), reconnect)',
-    "inspector":'ui.inspector(settings, apply)',
-    "hexadecimal":'ui.hexadecimal("ID", name="address", size=2)',
-    "section":'ui.section("Output", ui.value("Current"), appearance="outlined")',
-    "Style":'ui.button("Reset", **ui.Style(radius=6, border="border"))',
-    "custom":'ui.custom("views/meter.html", state=read, actions={"reset": reset}, name="meter")',
-    "repeat":'ui.repeat(lambda: keys, key=str, render=lambda k: ui.text(k,name="edit"), name="rows")',
-    "workspace":'ui.workspace(center=ui.value("Speed"), left=ui.button("Reset"))',
-    "hold_button":'ui.hold_button("JOG", name="jog", on_press=start, on_release=stop)',
-    "parameter_table":'ui.parameter_table(ui.number("Speed", name="speed"), read=read, write=write)',
-    "parameter":'ui.parameter("Gain", name="gain", read=read_gain, apply=set_gain)',
-    "modes":'ui.modes({"idle":ui.value("Ready")}, current=lambda:mode.value)',
-}
+def positive_limit(value):
+    """Parse an explicit positive find limit; an omitted limit stays unbounded."""
+    import argparse
+    try:
+        number=int(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("Expected a positive integer") from error
+    if number<1:raise argparse.ArgumentTypeError("Expected a positive integer")
+    return number
 
 
 def commands(cmds, packaged):
     """Packaged applications only expose live control inspection."""
     u = cmds.add_parser("ui",help="Inspect Web controls, or review a trusted project offline")
-    u.add_argument("action",choices=("tree","click","set","select","check","reveal","explain","capture","review","catalog","describe"))
+    u.add_argument("action",choices=("tree","click","set","select","hover","focus","key","drag","scroll","check","reveal","explain","capture","review","catalog","describe"))
     u.add_argument("target",nargs="?")
     u.add_argument("value",nargs="?")
     u.add_argument("--app")
@@ -59,11 +61,20 @@ def commands(cmds, packaged):
     diagnose.add_argument("entry",type=Path)
     describe=cmds.add_parser("describe",help="Look up multiple UI factories")
     describe.add_argument("names",nargs="+")
-    for flag in ("brief","events","examples","limitations"):
+    describe.add_argument("--guide",action="store_true",help="Include executable component setup")
+    for flag in ("brief","events","examples","limitations","signature",*DETAILS,"contract"):
         describe.add_argument("--"+flag,action="store_true")
-    cmds.add_parser("capabilities",help="List available UI factories and offline review modes")
+    find=cmds.add_parser("find",help="Search SDK and resources")
+    find.add_argument("find",nargs="+",help="Search terms; every term must match")
+    find.add_argument("--limit",type=positive_limit,help="Limit each result category; use a positive integer")
+    caps=cmds.add_parser("capabilities",help="List available UI factories and offline review modes")
+    for cmd in (find,caps,describe):cmd.add_argument("--project",type=Path,help="Include local resource overrides")
+    caps.add_argument("--find",help="Match names and public descriptions")
     cmds.add_parser("doctor",help="Verify runtime and toolchain")
     new = cmds.add_parser("new",help="Create an editable offline-ready starter")
+    new.add_argument("--minimal",action="store_true",help="Create a small entry without the CSV demo")
+    new.add_argument("--init-existing",action="store_true",
+                     help="Initialize an existing folder only when no files conflict")
     new.add_argument("folder",type=Path)
     new.add_argument("--layout",choices=LAYOUTS)
     new.add_argument("--profile")
@@ -78,14 +89,27 @@ def commands(cmds, packaged):
     project.add_argument("entry",type=Path)
     verify=cmds.add_parser("verify",help="Check and review one or more explicit offline scenarios")
     verify.add_argument("entry",type=Path)
-    verify.add_argument("--exercise",help="Run a trusted project-defined offline interaction sequence")
+    verify.add_argument("--registered",action="store_true",help="Include offline scenario and exercise names from the mounted app")
+    verify.add_argument("--declarations",action="store_true",help="List literal offline declarations without executing or rendering the project")
+    verify.add_argument("--candidate",action="store_true",help="Offline review with this kit, without changing the project runtime pin")
+    verify.add_argument("--copy",action="store_true",help="Verify a temporary copy of the entry's project directory so callbacks cannot modify the original tree")
+    verify.add_argument("--impact",action="store_true",help="Compare --evidence with current dependencies without starting the project")
+    verify.add_argument("--reuse",action="store_true",help="Declare stable offline inputs and reuse identical successful checks")
+    verify.add_argument("--fresh",action="store_true",help="Force execution even for deterministic projects")
+    verify.add_argument("--exercise",action="append",help="Run a trusted project-defined offline interaction sequence")
+    verify.add_argument("--steps",dest="step_file",metavar="FILE",help="Run one temporary JSON step list ([action,target,...]) without editing the project; FILE may be - for stdin")
+    verify.add_argument("--demo",action="store_true",help="Use demo services and allow advance exercise steps")
+    verify.add_argument("--offline-key",help="Explicit shared offline storage namespace")
+    verify.add_argument("--evidence",type=Path,help="Inspect prior evidence without launching the project")
+    verify.add_argument("--issues",action="store_true",help="Return only failed or incomplete reports")
     verify.add_argument("--full",action="store_true")
     verify.add_argument("--responsive",action="store_true")
     u.add_argument("--responsive",action="store_true")
     verify.add_argument("--scenario",action="append")
     verify.add_argument("--replay",type=Path)
     verify.add_argument("--output",type=Path)
-    verify.add_argument("--size",default="1010x623")
+    verify.add_argument("--size",help="CSS width x height, defaults to declared window")
+    verify.add_argument("--sizes",help="Targeted comma-separated CSS viewports")
     preview = cmds.add_parser("preview",help="Run trusted preview code with device actions disabled")
     preview.add_argument("--watch",action="store_true")
     preview.add_argument("--app")
@@ -95,320 +119,324 @@ def commands(cmds, packaged):
     preview.add_argument("--replay",type=Path)
 
 
-def scaffold(folder,layout,spec,exe):
-    """An actual offline CSV scope. No generated data or implicit hardware startup."""
-    views = dict(workspace="ui.workspace(center=plot,toolbar=ui.toolbar(hold,resume),bottom=ui.statusbar(count))",
-                 tuning="ui.workspace(center=plot,right=ui.column(controls,count))",
-                 acquisition="ui.workspace(center=plot,toolbar=ui.toolbar(hold,resume,count))",
-                 calibration="ui.workspace(center=plot,left=ui.column(controls,count))",
-                 maintenance="ui.workspace(center=plot,left=controls,bottom=ui.statusbar(count))",
-                 instrument="ui.instrument(workspace=plot,status=[count])",
-                 workbench='ui.workbench(sidebar=[controls],workspace=plot,status=[count])',
-                 monitor="ui.monitor(workspace=plot,metrics=[count])",
-                 experiment='ui.experiment(steps=[controls],workspace=plot,status=[count])',
-                 analysis='ui.analysis(filters=[hold,resume],workspace=plot,status=[count])')
-    folder.mkdir(parents=True,exist_ok=False)
-    title=json.dumps(folder.name,ensure_ascii=False)
-    props=dict(language=spec["language"],theme=spec["theme"],theme_switch=spec["theme_switch"])
-    if spec["profile"]!="quick" or spec["icon"]!="default" or spec["locales"]:
-        body="[app]\nname = "+title+"\n"
-        if spec["icon"]!="default":
-            source=Path(spec["icon"])
-            (folder/"icons").mkdir()
-            shutil.copyfile(source,folder/"icons"/source.name)
-            body+="icon = "+json.dumps("icons/"+source.name)+"\n"
-        body+="\n[appearance]\n"+"".join(k+" = "+json.dumps(v)+"\n" for k,v in props.items())
-        from versions import CURRENT
-        body+="\n[corig]\nruntime = "+json.dumps(CURRENT)+"\n"
-        body+="\n[creation]\n"+"".join(k+" = "+json.dumps(v)+"\n" for k,v in spec.items())
-        (folder/"corig.toml").write_text(body,"utf8")
-    code = '''"""CSV scope. Replace the stream producer with the application device when ready."""
-import csv
-import time
-from corig import App, ui
-from corig.streams import SampleStream, Samples
-from corig.resources.curves import Curves
-
-app = App(TITLE)
-source = SampleStream(1)
-wave = Curves(source)
-app.add("wave",wave)
+def _has_steps(o):
+    """Only an omitted --steps option is None; an explicit empty path is invalid input."""
+    return getattr(o,"step_file",None) is not None
 
 
-@app.scenario("replay")
-def replay(path):
-    """Read one numeric column without a header or device side effects."""
-    with path.open(encoding="utf-8-sig",newline="") as stream:
-        rows = tuple((float(row[0]),) for row in csv.reader(stream) if row)
-    if rows:
-        source.publish(Samples(1,time.monotonic_ns(),rows))
+def validate_review(o):
+    """Reject conflicting execution, retrieval and output modes before launching."""
+    if getattr(o,"declarations",False):
+        conflicting=(o.evidence,o.impact,o.output,o.registered,o.size,o.sizes,o.exercise,o.scenario,getattr(o,"copy",False),
+                     o.replay,o.demo,o.full,o.responsive,o.offline_key,o.fresh,o.reuse,o.issues)
+        if any(conflicting) or _has_steps(o):
+            raise ValueError("Use --declarations alone")
+        return
+    if getattr(o,"copy",False) and (o.evidence or o.impact):
+        raise ValueError("Use --copy only when executing a project verification")
+    if _has_steps(o) and (o.evidence or o.impact):
+        raise ValueError("Use --steps only when executing a project verification")
+    if _has_steps(o) and o.exercise:
+        raise ValueError("Choose --exercise or --steps, not both")
+    if o.impact and not o.evidence:
+        raise ValueError("--impact requires --evidence")
+    if o.sizes and any((o.full,o.responsive,o.size)):
+        raise ValueError("Choose --sizes alone")
+    execution=(o.registered,o.size,o.sizes,o.exercise,_has_steps(o),o.scenario,o.replay,o.demo,o.full,
+               o.responsive,o.offline_key,o.fresh,o.reuse)
+    if o.evidence and any(execution):
+        raise ValueError("Use --evidence with --impact, --issues or --output")
+    if o.reuse and any((o.fresh,o.offline_key,o.replay)):
+        raise ValueError("--reuse requires stable offline inputs without --fresh, --offline-key or --replay")
+    if o.output and o.output.exists():
+        raise ValueError(f"Output exists: {o.output.resolve()}. Choose a new folder or use --evidence")
 
 
-plot = wave.view()
-count = ui.readout(wave,"received","@tr:sample_count")
-hold = ui.command(wave,"pause","@tr:hold")
-resume = ui.command(wave,"resume","@tr:resume")
-controls = ui.actions(hold,resume)
-app.show(LAYOUT)
-app.run()
-'''
-    from profiles import extras
-    view=views[layout][:-1]+",density="+repr(spec["density"])+")"
-    code=code.replace("LAYOUT",view).replace("App(TITLE)","App("+title+", language="+repr(props["language"])+", theme="+repr(props["theme"])+", theme_switch="+repr(props["theme_switch"])+")")
-    (folder/"main.py").write_text(code,"utf8")
-    return dict(entry=str((folder/"main.py").resolve()),layout=layout,profile=spec["profile"],
-                created=extras(folder,spec,exe),verification=spec["verification"],
-                delivery=dict(portable=spec["portable"],archive=spec["archive"]))
+def declaration_query(entry,digest):
+    """Report literal offline declarations from source without running the project."""
+    try:
+        found=declarations(entry)
+    except (SyntaxError,ValueError,OSError) as error:
+        return dict(ok=False,verdict="failed",error=str(error),rendered=False,readonly=True,source_sha256=digest)
+    return dict(ok=True,readonly=True,rendered=False,effects="static only",source_sha256=digest,declarations=found)
 
 
-def doctor():
-    """Check the trusted pin separately from the per-file troubleshooting inventory."""
-    root = Path(__file__).resolve().parents[1]
-    base = root if (root/"environment.toml").exists() else root/"build/runtime/portable"
-    with tempfile.TemporaryDirectory() as tmp:
-        dest = Path(tmp)/"runtime"
-        shutil.copytree(base/"runtime",dest,ignore=lambda folder,names:
-            [n for n in names if Path(folder).name=="__pycache__" and n.endswith(".pyc")])
-        ok = catalog.fingerprint(dest)==tomllib.loads((base/"environment.toml").read_text("utf8"))["runtime_sha256"]
-    return dict(ok=ok,version=(root/"VERSION").read_text().strip(),runtime=str(base/"runtime"),
-                skill=(root/"skills/corig-app/SKILL.md").is_file(),themes=sorted(p.stem for p in (root/"themes").glob("*.toml")))
+def inspect_evidence(o,entry,digest,context,root,destination):
+    """Validate or compare retained evidence under the snapshot lock before exporting."""
+    from verification import store
+    folder=o.evidence
+    latest=str(folder)=="latest"
+    guard=root if latest else (store.folder_root(folder) or root)
+    with store.locked(guard):
+        if latest:
+            folder=next(iter(store.snapshots(root)),None)
+            if not folder:raise ValueError("No retained verification for this project")
+        impact=current_impact(entry) if o.impact else None
+        try:
+            reports=load_evidence(folder,digest,context,impact)
+        except (ValueError,OSError,KeyError,TypeError) as error:
+            row=dict(failed_report("evidence",error,[]),source_sha256=digest)
+            result=summarize([row],digest,o)
+            result.update(evidence=str(destination or folder),executed=0,reused_reports=0)
+            return result
+        if destination:store.export(folder,destination,reports)
+    result=summarize(reports,digest,o)
+    result.update(evidence=str(destination or folder),executed=0,
+                  reused_reports=len(reports) if result["reused"] else 0)
+    return result
 
 
-def check(path,portable):
-    """Check direct constructor calls and translations without importing project code."""
-    from inspect import signature
-    from corig import ui
-    entry = catalog.project_entry(path)
-    files = catalog.project_files(entry,Path(tempfile.gettempdir())/"corig-static-check")
-    issues = []
-    keys = set()
-    resources = set()
-    for p in {entry,*files.values()}:
-        if p.suffix!=".py":
+def require_check(entry):
+    result=check(entry,False)
+    if not result["ok"]:
+        raise ValueError(json.dumps(result["issues"],ensure_ascii=False))
+    return result
+
+
+def reuse_partial(o,entry,digest,context,root,key,exe,start,request):
+    """Execute only invalidated cases, carrying still-valid evidence into a new snapshot."""
+    from verification import store
+    with store.locked(root):
+        folder=store.latest(root,key)
+        if not folder:return None
+        try:graph,facts=current_impact(entry)
+        except (OSError,ValueError,KeyError,TypeError):return None
+        impact=None if o.registered else (graph,facts)
+        try:rows=reusable_cases(folder,digest,context,impact)
+        except (OSError,ValueError,KeyError,TypeError):return None
+        case_list=requested_cases(o)
+        keep={index:row for index,row in rows.items()
+              if index<len(case_list) and row.get("exercise")==case_list[index][1]
+              and row.get("scenario")==scenario_label(o,case_list[index][0])}
+        if not keep:return None
+        try:checked=require_check(entry)
+        except Exception:return None
+        target=store.reserve(root,key)
+        o.output=target
+        reused={}
+        for index,old in sorted(keep.items()):
+            row=copy.deepcopy(old)
+            for name in ("changed","rerun","changed_exercises"):row.pop(name,None)
+            store.carry(root,folder,target,index,row)
+            reused[index]=row
+    reports=run_review(o,exe,start,request,entry,digest,context,reused=reused,checked=checked)
+    persisted=sum(1 for report in reports if any(report is row for row in reused.values()))
+    return target,reports,persisted
+
+
+def _reject_link(path):
+    """Refuse symlinks, junctions and other reparse points while staging a copy."""
+    info=path.lstat()
+    reparse=getattr(info,"st_file_attributes",0)&getattr(stat,"FILE_ATTRIBUTE_REPARSE_POINT",0)
+    if stat.S_ISLNK(info.st_mode) or reparse:
+        raise ValueError(f"Linked project path: {path}")
+
+
+def _copy_plain_tree(source,destination):
+    _reject_link(source)
+    destination.mkdir(parents=True,exist_ok=False)
+    for child in sorted(source.iterdir(),key=lambda item:item.name):
+        if child.name in ("__pycache__",".git",".opencode"):
             continue
-        tree = ast.parse(p.read_text("utf-8-sig"),str(p))
-        # Resolve only direct resource imports. Do not execute annotations or third-party code.
-        constructors = {}
-        bindings = {}
-        for resource in catalog.imports(p):
-            resources.add(resource)
-            if not (entry.parent/"resources"/resource).is_dir():
-                try:
-                    catalog.find(resource)
-                except (ValueError,FileNotFoundError) as error:
-                    issues.append(dict(file=p.name,resource=resource,problem=str(error)))
-        for stmt in tree.body:
-            if isinstance(stmt,ast.ImportFrom) and (stmt.module or "").startswith("corig.resources."):
-                module = stmt.module.split(".")[2]
-                if (entry.parent/"resources"/module).is_dir():
-                    continue
-                try:
-                    classes = catalog.describe(module)["classes"]
-                except (ValueError,FileNotFoundError):
-                    continue
-                for alias in stmt.names:
-                    if alias.name in classes:
-                        constructors[alias.asname or alias.name] = (module,classes[alias.name]["methods"])
-            if isinstance(stmt,ast.Assign) and isinstance(stmt.value,ast.Call):
-                constructor = ast.unparse(stmt.value.func)
-                if constructor in constructors:
-                    resource,methods = constructors[constructor]
-                    if resource=="curves" and (stmt.value.args or any(k.arg=="source" for k in stmt.value.keywords)):
-                        methods=catalog.describe("waveform")["classes"]["Waveform"]["methods"]
-                    bindings[ast.unparse(stmt.targets[0])]=methods
-                    if resource=="curves" and any(k.arg=="line_width" for k in stmt.value.keywords):
-                        issues.append(dict(file=p.name,line=stmt.lineno,problem="Move line_width to .view()"))
-        for node in ast.walk(tree):
-            if not isinstance(node,ast.Call):
-                continue
-            fn=ast.unparse(node.func)
-            if fn=="ui.command" and len(node.args)>=2 and isinstance(node.args[1],ast.Constant):
-                methods=bindings.get(ast.unparse(node.args[0]))
-                if methods and node.args[1].value not in methods:
-                    issues.append(dict(file=p.name,line=node.lineno,problem="Unknown action "+str(node.args[1].value)))
-            if fn=="tr" and node.args and isinstance(node.args[0],ast.Constant) and any(
-                    k.arg=="owner" and isinstance(k.value,ast.Constant) and k.value.value=="app" for k in node.keywords):
-                keys.add(node.args[0].value)
-            if not fn.startswith("ui.") or any(k.arg is None for k in node.keywords) or any(isinstance(a,ast.Starred) for a in node.args):
-                continue
-            try:
-                if fn.count(".")>1:continue
-                call=getattr(ui,fn[3:])
-                signature(call).bind(*node.args,**{k.arg:k.value for k in node.keywords})
-            except (AttributeError,TypeError,ValueError) as exc:
-                issues.append(dict(file=p.name,line=node.lineno,problem=str(exc)))
-    texts={p.name:tomllib.loads(p.read_text("utf8")) for p in (entry.parent/"locales").glob("*.toml")}
-    expected=keys.union(*(set(t) for t in texts.values()))
-    for name,values in texts.items() or ([("locales",{})] if keys else []):
-        if expected-values.keys():
-            issues.append(dict(file=name,missing=sorted(expected-values.keys())))
-    if portable:
-        from release import check_imports
-        import sys
-        with tempfile.TemporaryDirectory() as temp:
-            app=Path(temp)/"source"
-            catalog.bundle(entry,app)
-            check_imports(Path(sys.executable),app)
-        if not doctor()["ok"]:
-            issues.append(dict(problem="Runtime fingerprint"))
-    return dict(ok=not issues,issues=issues,resources=sorted(resources))
-
-
-def verify_product(result):
-    """Exercise an extracted copy under an isolated profile. Preview still requires trusted code."""
-    exe=Path(result["executable"]).resolve()
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
-        folder=Path(tmp)
-        if "zip" in result:
-            with ZipFile(result["zip"]) as z:
-                z.extractall(folder)
-            exe=folder/exe.parent.name/exe.name
+        _reject_link(child)
+        if child.is_dir():
+            _copy_plain_tree(child,destination/child.name)
+        elif child.is_file():
+            shutil.copyfile(child,destination/child.name)
         else:
-            shutil.copytree(exe.parent,folder/"app-copy")
-            exe=folder/"app-copy"/exe.name
-        env=dict(os.environ,LOCALAPPDATA=str(folder/"profile"),CORIG_PREVIEW="1")
-        def invoke(*args):
-            return json.loads(subprocess.check_output([exe,*args],env=env,timeout=40))
-        info=invoke("--hidden")
-        app=info["app"]
-        try:
-            details=invoke("inspect","--app",app)
-            if details.get("display_errors") or info["visible"] or info["shows"]:
-                raise ValueError("Preview failed: "+str(details.get("display_errors")))
-            if info["view"]:
-                invoke("capture","--view",info["view"],"--app",app,"--output",folder/"proof.png")
-        finally:
-            invoke("stop","--app",app)
-        return "isolated-preview"
+            raise ValueError(f"Unsupported project entry: {child}")
 
 
-def review(o,app,request):
-    """Review a private hidden instance. Walk reachable pages without clicking business actions."""
-    if o.output:
-        o.output.mkdir(parents=True,exist_ok=False)
-    results=[]
-    profiles=[(o.size,None,None)]
-    if o.quick: profiles=[(o.size or "1010x623",None,None)]
-    if o.matrix or o.full:
-        profiles=[(s,t,l) for s in SIZES for t in ("dark","light") for l in ("zh-CN","en-US")]
-    if getattr(o,"responsive",False):
-        profiles += [(s,None,None) for s in ("960x540","1280x720","1920x1080","2560x1440","1024x768","960x540")]
-    for size,theme,language in profiles:
-        if theme:
-            request(app,op="theme",theme=theme)
-            request(app,op="language",language=language)
-        def walk(route):
-            report=request(app,op="observe",output=bool(o.output),size=size if not route else None)
-            record=dict(revision=report['revision'],size=report["size"],theme=theme,language=language,locale=report.get("locale"),
-                        pixel_ratio=report.get("pixel_ratio"),tabs=list(route),issues=report["issues"],advice=report.get("advice",[]))
-            record["warnings"]=report.get("warnings",[])
-            record["unverified"]=report.get("unverified",[])
-            if o.output:
-                path=o.output/f"{len(results):03d}.png"
-                pic=report
-                if pic["shows"] or pic["activations"]:
-                    raise ValueError("Unexpected visible window")
-                path.write_bytes(pic["png"])
-                record["file"]=path.name
-            results.append(record)
-            if not (o.all_pages or (o.action=="review" and not o.quick)):
-                return
-            for tab in report["tabs"]:
-                group=tab["id"].split(".")[0]
-                if tab["active"] or any(r.split(".")[0]==group for r in route):
-                    continue
-                current=next(t["id"] for t in report["tabs"] if t["active"] and t["id"].split(".")[0]==group)
-                request(app,op="ui",action="select",target=tab["id"])
-                walk([*route,tab["id"]])
-                request(app,op="ui",action="select",target=current)
-        walk([])
-    problems=[r for r in results if r["issues"]]
-    if o.output:
-        # Local crops use browser coordinates, leaving original PNGs untouched.
-        crops=[]
-        for row in problems:
-            width,height=row["size"]
-            for issue in row["issues"][:5]:
-                at=issue.get("at")
-                if not isinstance(at,list) or len(at)!=4: continue
-                x,y,w,h=at
-                if not all(isinstance(v,(int,float)) for v in at): continue
-                x=max(0,min(width-280,x-24))
-                y=max(0,min(height-136,y-24))
-                crops.append(f'<a href="{row["file"]}"><div style="overflow:hidden;width:280px;height:136px;border:2px solid #e59160">'
-                    f'<img src="{row["file"]}" style="width:{width}px;transform:translate(-{x}px,-{y}px)"></div>{row["file"]}</a>')
-        # A local, script-free contact sheet. Only generated file names go into HTML.
-        tiles = [f'<a href="{r["file"]}"><img loading="lazy" width="360" src="{r["file"]}"><br>'
-                 f'{r["file"]} · {r["size"]} · {r["theme"]} · {r["language"]} · {len(r["issues"])} issues</a>'
-                 for r in results]
-        (o.output/"index.html").write_text('<meta charset="utf-8"><title>CoRig UI</title>'
-            '<style>body{background:#13161b;font:14px system-ui}a{display:inline-block;color:#eee;margin:12px}</style>'
-            + "".join(crops+tiles),"utf8")
-        (o.output/"report.json").write_text(json.dumps(results,ensure_ascii=False,indent=2),"utf8")
-    advice=list({(a["code"],a["id"]):a for row in results for a in row["advice"]}.values())
-    warnings={(w["code"],w["id"]):w for row in results for w in row["warnings"]}
-    return dict(ok=not problems,coverage="partial" if any(r["unverified"] for r in results) else "declared",
-                warnings=list(warnings.values())[:10],unverified=sorted({k for r in results for k in r["unverified"]}),advice=advice[:5],pages=len(results),failed=len(problems),examples=problems[:3],
-                output=str(o.output.resolve()) if o.output else None)
+class _UnsafeCopyOutput(ValueError):
+    """Reject copy mode output destinations that would write into the original project."""
 
 
-def runtime_api():
-    """Describe public entry points using the signatures shipped with this SDK."""
-    from corig import App,ui
-    from corig.series import Series
-    return {
-        "App":(App,"app = App('Monitor')","Use one owner per device."),
-        "service":(App.service,"service = app.service('sensor', live=Sensor, demo=Demo, preview=Preview)","No fallback to live. Poll runs on a worker only in live mode."),
-        "series":(App.series,"history = app.series({'speed':'rpm'}); app.show(ui.plot(history))","Strictly increasing seconds per channel. None marks a gap."),
-        "transaction":(App.transaction,"tx = app.transaction(send, target=current, timeout=2, on_done=done, on_error=failed)","Dispatch on the app thread. ACK does not confirm readback."),
-        "parameter_grid":(ui.ParameterGrid.connect,"bridge = grid.connect(app, send, timeout=2)","Bind a new context on reconnect. Resolve with actual keyed values."),
-        "submit":(App.submit,"app.submit(read, key='sensor', on_done=display)","Timeout is cooperative. A pending callback reserves the key."),
-        "series.state":(Series.state,"history.state(800, tail=10)","Display envelope only. Use samples for analysis."),
-        "series.view":(Series.view,"history.view(name='trend', tail=10)","Use separate names for independent viewports."),
-    }
+def stage_project_copy(source,output=None):
+    """Copy a directory project or a standalone entry into a fresh system temp directory."""
+    raw=Path(source)
+    if not raw.exists():
+        raise FileNotFoundError(f"Project not found: {raw.absolute()}")
+    _reject_link(raw)
+    entry=catalog.project_entry(raw)
+    root=entry.parent.resolve()
+    if root==root.parent or root==Path.home().resolve():
+        raise ValueError("Choose a dedicated project folder for --copy")
+    if output:
+        destination=Path(output).resolve()
+        if destination==root or destination.is_relative_to(root):
+            raise _UnsafeCopyOutput("With --copy, keep --output outside the original project")
+    temp=Path(tempfile.mkdtemp(prefix="corig-verify-"))
+    try:
+        copy_root=temp/"project"
+        # Always copy the entry's whole project folder so cwd and relative data semantics stay intact.
+        _copy_plain_tree(root,copy_root)
+        copied=copy_root/entry.relative_to(root)
+        if not copied.is_file():
+            raise ValueError("Copied entry is missing")
+        return temp,copied
+    except Exception:
+        shutil.rmtree(temp,ignore_errors=True)
+        raise
 
 
-def inventory(path):
-    """Report source evidence separately from suggestions requiring human review."""
-    entry=catalog.project_entry(path)
-    files=catalog.project_files(entry,entry.parent/"_review")
-    calls=set()
-    for p in {entry,*files.values()}:
-        if p.suffix==".py":
-            tree=ast.parse(p.read_text("utf-8-sig"))
-            calls.update(ast.unparse(n.func) for n in ast.walk(tree) if isinstance(n,ast.Call))
-    panels={}
-    for key,p in files.items():
-        if p.suffix.lower()==".qml":
-            code=p.read_text("utf-8-sig")
-            panels[key]=[hint for token,hint in (("Repeater","ui.table"),("TextField","ui.parameters"),
-                        ("TextArea","ui.log"),("Canvas","ui.plot")) if token in code]
-    return dict(entry=str(entry),resources=sorted(catalog.imports(entry)),
-                packages=[k for k in files if k.endswith((".crpl","plugin.json"))],
-                shared=list(catalog.shared_python(entry.parent)),native_panels=panels,
-                composition=sorted(c for c in calls if c.startswith("ui.") or c.endswith((".show",".view","Station","Package"))),
-                review=["Compare native actions, dialogs, exports and interlocks"] if panels else [])
+def prepare_temporary_steps(o):
+    """Read one --steps JSON source and stage its canonical form for the worker."""
+    source=getattr(o,"step_file",None)
+    if source is None:return None
+    if not str(source).strip():
+        raise ValueError("Invalid --steps path: expected a nonempty file path or '-'")
+    label="stdin" if str(source)=="-" else str(source)
+    try:
+        if str(source)=="-":
+            text=sys.stdin.buffer.read().decode("utf-8-sig")
+        else:
+            text=Path(source).read_text("utf-8-sig")
+    except (OSError,UnicodeError) as error:
+        raise ValueError(f"Cannot read steps from {label}: {error}") from error
+    steps=parse_steps(text,label)
+    canonical=json.dumps(steps,ensure_ascii=False,sort_keys=True,separators=(",",":"),allow_nan=False)
+    digest=hashlib.sha256(canonical.encode("utf8")).hexdigest()
+    temp=Path(tempfile.mkdtemp(prefix="corig-steps-"))
+    try:
+        path=temp/"steps.json"
+        path.write_text(canonical,"utf8")
+        o.temporary_steps=steps
+        o.steps_sha256=digest
+        o.temporary_steps_file=str(path)
+        return temp
+    except Exception:
+        shutil.rmtree(temp,ignore_errors=True)
+        raise
 
 
-def project_facts(path):
-    """Inventory project declarations without importing modules or loading drivers."""
-    entry=catalog.project_entry(path)
-    packages=[]
-    unverified=[]
-    for name,file in catalog.project_files(entry,entry.parent/"_review").items():
-        if file.suffix.lower()==".dll":
-            unverified.append(name)
-        if file.suffix.lower()!=".crpl" and file.name!="plugin.json":continue
-        try:
-            if file.suffix.lower()==".crpl":
-                with ZipFile(file) as archive:
-                    body=archive.read("plugin.json")
-            else:body=file.read_bytes()
-            manifest=json.loads(body.decode("utf-8-sig"))
-            packages.append(dict(path=name,manifest=manifest))
-        except (OSError,ValueError,KeyError,BadZipFile):
-            unverified.append(name)
-    return dict(declarations=packages,unverified=unverified,effects="static only")
+def verify_project(o,exe,start,request):
+    """Stage optional project/steps copies, run verification, and always clean them up."""
+    validate_review(o)
+    from verification.result import coverage
+    project_temp=None
+    steps_temp=None
+    try:
+        if getattr(o,"copy",False):
+            try:
+                project_temp,entry=stage_project_copy(o.entry,o.output)
+            except _UnsafeCopyOutput as error:
+                row=dict(failed_report("static",error,[]),source_sha256=None)
+                row["layers"]=coverage(row)
+                return summarize([row],None,o)
+            except Exception as error:
+                row=dict(failed_report("static",error,[]),source_sha256=None)
+                row["layers"]=coverage(row)
+                if o.output:
+                    o.output.mkdir(parents=True,exist_ok=True)
+                    (o.output/"manifest.json").write_text(json.dumps([row]),"utf8")
+                return summarize([row],None,o)
+            o.entry=entry
+        if _has_steps(o):
+            try:
+                steps_temp=prepare_temporary_steps(o)
+            except Exception as error:
+                digest=context=None
+                try:
+                    entry=catalog.project_entry(o.entry)
+                    digest=source_hash(entry)
+                    context=review_context()
+                    configured_scope(o,entry)
+                except Exception:
+                    pass
+                row=dict(failed_report("interaction",error,[]),source_sha256=digest,context_sha256=context,
+                         scope=dict(policy=getattr(o,"policy",None),appearances=getattr(o,"appearances",[]),
+                                    size=o.size,sizes=o.sizes,responsive=o.responsive,full=o.full,demo=o.demo),
+                         starter=None,exercise=None,scenario=scenario_label(o,None))
+                if getattr(o,"steps_sha256",None):row["steps_sha256"]=o.steps_sha256
+                row["layers"]=coverage(row)
+                if o.output:
+                    o.output.mkdir(parents=True,exist_ok=True)
+                    (o.output/"manifest.json").write_text(json.dumps([row]),"utf8")
+                return summarize([row],digest,o)
+        return _verify_project(o,exe,start,request)
+    finally:
+        if steps_temp:shutil.rmtree(steps_temp,ignore_errors=True)
+        if project_temp:shutil.rmtree(project_temp,ignore_errors=True)
+
+
+def _verify_project(o,exe,start,request):
+    """Inspect, export or execute an explicit offline scope without hiding failures."""
+    from verification import store
+    validate_review(o)
+    digest=None
+    try:
+        entry=catalog.project_entry(o.entry)
+        digest=source_hash(entry)
+    except Exception as error:
+        from verification.result import coverage
+        row=dict(failed_report("static",error,[]),source_sha256=None)
+        row["layers"]=coverage(row)
+        if o.output:
+            o.output.mkdir(parents=True)
+            (o.output/"manifest.json").write_text(json.dumps([row]),"utf8")
+        return summarize([row],digest,o)
+    if getattr(o,"declarations",False):
+        return declaration_query(entry,digest)
+    context=review_context()
+    root=store.location(entry)
+    destination=o.output
+    if o.evidence:
+        return inspect_evidence(o,entry,digest,context,root,destination)
+    configured_scope(o,entry)
+    key=store.request_key(o)
+    stable=catalog.project_settings(entry.parent).get("verification",{}).get("deterministic") is True
+    reusable=(stable or o.reuse) and not any((o.offline_key,o.replay))
+    reuse=reusable and not o.fresh
+    hit=None
+    if reuse:
+        with store.locked(root):
+            hit=store.reusable(root,key,digest,context)
+            if hit:
+                folder,reports=hit
+                o.evidence=folder
+                if destination:store.export(folder,destination,reports)
+        if hit:
+            result=summarize(reports,digest,o)
+            result.update(evidence=str(destination or folder),executed=0,
+                          reused_reports=len(reports) if result["reused"] else 0)
+            return result
+    partial=reuse_partial(o,entry,digest,context,root,key,exe,start,request) if reuse else None
+    if partial:
+        folder,reports,reused_count=partial
+        executed=len(reports)-reused_count
+    else:
+        folder=store.reserve(root,key if reusable or o.fresh else None)
+        o.output=folder
+        reports=run_review(o,exe,start,request,entry,digest,context)
+        reused_count=0
+        executed=len(reports)
+    with store.locked(root):
+        store.publish(root,folder,reports)
+        if destination:
+            store.export(folder,destination,reports)
+    result=summarize(reports,digest,o)
+    result.update(evidence=str(destination or folder),executed=executed,reused_reports=reused_count)
+    result["reused"]=bool(reused_count)
+    return result
+
+
+def run_review(o,exe,start,request,entry,digest,context,reused=None,checked=None):
+    """Run once on a stable source snapshot, preserving individual failure evidence."""
+    from verification.result import coverage
+    try:
+        result=checked or require_check(entry)
+        if o.replay and (o.scenario or o.demo):
+            raise ValueError("Choose scenarios, demo or replay")
+        if o.demo:os.environ["CORIG_DEMO"]="1"
+        if o.offline_key:os.environ["CORIG_OFFLINE_KEY"]=o.offline_key
+        reports=verify_scenarios(o,entry,digest,context,result,exe,start,request,execute,reused)
+        if source_hash(entry)!=digest:
+            raise ValueError("Project changed during verification")
+    except Exception as error:
+        reports=[dict(failed_report("static",error,[]),source_sha256=digest,context_sha256=context)]
+    for row in reports:
+        row["layers"]=coverage(row)
+    return reports
 
 
 def execute(o,exe,start,request):
@@ -423,117 +451,112 @@ def execute(o,exe,start,request):
     if o.op=="diagnose":
         from migration import diagnose
         entry=catalog.project_entry(o.entry)
-        files=[entry]
-        if (entry.parent/"src").is_dir():
-            files.extend(sorted((entry.parent/"src").rglob("*.py")))
+        graph=catalog.project_files(entry,entry.parent/"_review")
+        graph[entry.name]=entry
+        files=[file for file in graph.values() if file.suffix.lower()==".py"]
         facts=project_facts(entry)
-        return dict(files=len(files),assets=len(facts["declarations"]),unverified=facts["unverified"],advice=[dict(path=str(path),**row) for path in files
+        return dict(files=len(files),graph=sorted(graph),resources=sorted(catalog.resource_graph(entry,graph)),assets=len(facts["declarations"]),unverified=facts["unverified"],advice=[dict(path=str(path),**row) for path in files
                     for row in diagnose(ast.parse(path.read_text("utf-8-sig")))])
-    if o.op=="describe":
-        from argparse import Namespace
-        result=[]
-        runtime=runtime_api()
-        for name in o.names:
-            name=name.removeprefix("ui.").removeprefix("App.")
-            if name=="ui":
-                row=dict(name=name,signature="corig.ui",example="corig ui catalog",events=[],
-                         limitations="Use describe ui.NAME for the component signature.",
-                         components=execute(Namespace(op="ui",action="catalog"),exe,start,request))
-            elif name in runtime:
-                import inspect
-                fn,example,limit=runtime[name]
-                row=dict(name=name,signature=str(inspect.signature(fn)),example=example,
-                         limitations=limit,events=[],help=inspect.getdoc(fn) or "")
-            elif name=="waveform":
-                methods=catalog.describe(name)["classes"]["Waveform"]["methods"]
-                row=dict(name=name,signature=methods["__init__"]["signature"],methods=methods,
-                         events=[k for k in methods if not k.startswith("_") and k not in ("state","view")],
-                         example="Waveform(stream, window=512)",limitations="Live display window up to 4096 samples. Use App.series for history.")
-            else:
-                row=execute(Namespace(op="ui",action="describe",target=name),exe,start,request)
-            if o.brief or o.events or o.examples or o.limitations:
-                keys=["name","signature"]
-                if o.events:keys.append("events")
-                if o.examples:keys.append("example")
-                if o.limitations:keys.append("limitations")
-                row={k:row[k] for k in keys}
-            result.append(row)
-        return result
-    if o.op=="capabilities" or (o.op=="ui" and o.action in ("catalog","describe")):
-        from corig import ui
-        import inspect
-        catalog_ui={k:v for k,v in vars(ui).items() if not k.startswith("_") and (k[0].islower() or k=="Style")
-                    and callable(v) and getattr(v,"__module__","") in ("corig.ui","corig.monitoring")}
-        if o.op=="capabilities":
-            return dict(version=(Path(__file__).resolve().parents[1]/"VERSION").read_text().strip(),ui=sorted(catalog_ui),runtime=sorted(runtime_api()),
-                        modes={"preview":"read-only device actions","demo":"explicit advance(ms)",
-                               "replay":"declared replay source","live":"real services"},
-                        review=["quick","changed","full","responsive","scenario","replay","exercise"])
-        if o.action=="catalog":
-            return sorted(catalog_ui)
-        if o.target not in catalog_ui:
-            raise ValueError("Unknown component. See ui catalog")
-        fn=catalog_ui[o.target]
-        events=[k for k,v in inspect.getmembers(fn) if getattr(v,"__corig_action__",False) or k.startswith("on_")]
-        events.extend(k for k in inspect.signature(fn).parameters if k.startswith("on_") and k not in events)
-        if o.target in ("plot","scope"):
-            events.extend(["pause","resume","zoom","clear","export"])
-        return dict(name=o.target,signature=str(inspect.signature(fn)),events=events,
-                    limitations={"parameter_table":"Return actual readbacks or resolve the current ticket on the app thread.",
-                                 "scope":"Groups a Waveform view by unit. One source clock.",
-                                 "template":"Structural HTML and named slots only. Use custom for scripts.",
-                                 "plot":"One clock. Explicit units must be convertible.",
-                                 "hold_button":"A device-side timeout is still required.",
-                                 "workspace":"Usable widths are measured in CSS pixels.",
-                                 "custom":"Trusted local content only."}.get(o.target,""),
-                    help=inspect.getdoc(fn) or "",example=EXAMPLES.get(o.target,""))
+    if o.op in ("describe","capabilities","find") or (o.op=="ui" and o.action in ("catalog","describe")):
+        return describe_api(o)
     if o.op=="new":
         from profiles import resolve,overrides
         spec=resolve(o.profile,overrides(o.set))
         if o.layout: spec["layout"]=o.layout
-        return scaffold(o.folder,spec["layout"],spec,exe)
+        return scaffold(o.folder,spec["layout"],spec,exe,o.minimal,init_existing=getattr(o,"init_existing",False))
     if o.op=="doctor":
         return doctor()
     if o.op=="project":
         result=inventory(o.entry)
         if o.capabilities:result.update(project_facts(o.entry))
         return result
-    if o.op in ("check","verify"):
-        result=check(o.entry,getattr(o,"portable",False))
+    if o.op=="verify":
+        return verify_project(o,exe,start,request)
+    if o.op=="check":
+        result=check(o.entry,o.portable)
         if not result["ok"]:
-            return result
-        if o.op=="check":
-            if o.runtime:
-                os.environ["CORIG_PREVIEW"]="1"
-                info=start(exe,o.entry,True,False)
-                try:
-                    details=request(info["app"],op="inspect")
-                    errors=details.get("display_errors",{})
-                    result["runtime"]=dict(preview=True,resources=list(details.get("resources",{})),
-                                           shared=list(catalog.shared_python(catalog.project_entry(o.entry).parent)))
-                    if errors:
-                        result["issues"].append(dict(display_errors=errors))
-                        result["ok"]=False
-                finally:
-                    request(info["app"],op="stop")
-            return result
-        if o.replay and o.scenario:
-            raise ValueError("Choose scenarios or replay")
-        from argparse import Namespace
-        if o.output and o.output.exists():raise ValueError("Choose a new verification directory")
-        reports=[]
-        names=[s.strip() for group in o.scenario or [] for s in group.split(",") if s.strip()]
-        for index,scenario in enumerate(names or [None]):
-            job=Namespace(exercise=o.exercise,op="ui",action="review",target=str(o.entry),app=None,packaged=False,
-                          changed=False,quick=False,full=o.full,responsive=o.responsive,matrix=None,all_pages=True,size=o.size,
-                          output=o.output/str(index) if o.output else None,scenario=scenario,replay=o.replay)
-            reports.append(dict(scenario=scenario or ("replay" if o.replay else "preview"),
-                                **execute(job,exe,start,request)))
-        if o.output:
-            (o.output/"manifest.json").write_text(json.dumps(reports,ensure_ascii=False,indent=2),"utf8")
-        return dict(ok=all(r["ok"] for r in reports),reports=reports)
+            return dict(result,verdict="failed")
+        if o.runtime:
+            os.environ["CORIG_PREVIEW"]="1"
+            info=start(exe,o.entry,True,False)
+            try:
+                details=request(info["app"],op="inspect")
+                errors=details.get("display_errors",{})
+                result["runtime"]=dict(preview=True,resources=list(details.get("resources",{})),
+                                       shared=list(catalog.shared_python(catalog.project_entry(o.entry).parent)))
+                if errors:
+                    result["issues"].append(dict(display_errors=errors))
+                    result["ok"]=False
+            finally:
+                request(info["app"],op="stop")
+        return result
+    return preview_ui(o,exe,start,request)
+
+
+def watch_preview(o,info,project,exe,start,request):
+    """Replace the active preview only after a new entry starts successfully."""
+    import time
+    if o.replay:
+        request(info["app"],op="stop")
+        raise ValueError("Watch requires an ordinary preview")
+    def stamp():
+        entry=catalog.project_entry(project)
+        return source_hash(entry)
+    try:
+        last=stamp()
+        print(json.dumps(info),flush=True)
+        while True:
+            time.sleep(.4)
+            try:current=stamp()
+            except (SyntaxError,OSError,ValueError):
+                # Keep the running preview while a file is incomplete during save.
+                continue
+            if current==last:continue
+            last=current
+            request(info["app"],op="preview_info")
+            try:updated=start(exe,project,o.hidden,False)
+            except Exception as error:
+                print(json.dumps(dict(error=str(error))),flush=True)
+                continue
+            request(info["app"],op="stop")
+            info=updated
+            print(json.dumps(info),flush=True)
+    except KeyboardInterrupt:
+        return
+    finally:
+        request(info["app"],op="stop")
+
+
+def review_cache(o,project):
+    # Reuse only successful, unchanged offline reviews. Dynamic scenarios always run.
+    if o.op=="ui" and o.changed and not getattr(o,"responsive",False) and not o.scenario and not o.replay and not o.output:
+        import storage,hashlib
+        entry=catalog.project_entry(project)
+        digest=hashlib.sha256(str((entry,o.size,o.action,o.all_pages,source_hash(entry))).encode())
+        digest.update(review_context().encode())
+        cache=storage.cache("reviews")
+        cache.mkdir(parents=True,exist_ok=True)
+        return cache/(digest.hexdigest()+".json")
+    return None
+
+
+def configure_viewport(o,info,request):
+    """Apply window minima and project breakpoints to the requested matrix."""
+    if hasattr(o,"sizes"):
+        spec=request(info["app"],op="review_window")
+        window=spec["window"]
+        o.breakpoints=spec["breakpoints"]
+        o.actions=spec["actions"]
+        if getattr(o,"registered",False):o.declarations=spec["registered"]
+        if window:
+            o.minimum=f"{window['min_width']}x{window['min_height']}"
+            if not o.size:o.size=f"{window['width']}x{window['height']}"
+        if not o.size:o.size=o.sizes.split(",")[0].strip() if o.sizes else "1010x623"
+
+
+def preview_ui(o,exe,start,request):
     if o.op=="ui" and o.app:
-        if o.action not in ("tree","click","set","select","check","explain","reveal"):
+        if o.action not in ("tree","click","set","select","hover","focus","key","drag","scroll","check","explain","reveal"):
             raise ValueError("Review a project path instead of an active window")
         report=request(o.app,op="ui",action=o.action,target=o.target,value=o.value,size=o.size,include_hidden=o.include_hidden)
         if o.action=="check":
@@ -550,81 +573,51 @@ def execute(o,exe,start,request):
     if o.replay:
         os.environ["CORIG_REPLAY"]=str(o.replay.resolve(strict=True))
     project=o.entry if o.op=="preview" else Path(o.target)
-    # Reuse only successful, unchanged offline reviews. Dynamic scenarios always run.
-    cache_key=None
-    if o.op=="ui" and o.changed and not o.responsive and not o.scenario and not o.replay and not o.output:
-        import storage,hashlib
-        entry=catalog.project_entry(project)
-        digest=hashlib.sha256(str((entry,o.size,o.action)).encode())
-        for file in sorted({entry,*catalog.project_files(entry,entry.parent/"_review").values()}):
-            digest.update(str(file).encode()+file.read_bytes())
-        for base in (Path(__file__).resolve().parents[1],):
-            for child in ("VERSION","web/controls.html","web/instruments.js","sdk/corig/ui.py",
-                          "sdk/corig/signals.py","sdk/corig/monitoring.py","sdk/runtime.py"):
-                digest.update((base/child).read_bytes())
-        cache=storage.cache("reviews")
-        cache.mkdir(parents=True,exist_ok=True)
-        for folder in ("themes","locales","resources","sdk","web"):
-            for f in sorted((base/folder).rglob("*")):
-                if f.is_file() and "__pycache__" not in f.parts:
-                    stat=f.stat()
-                    digest.update(str((f,stat.st_mtime_ns,stat.st_size)).encode())
-        from common import ROOT
-        for config in (ROOT/"appearance.toml",ROOT/"language.toml"):
-            if config.is_file(): digest.update(config.read_bytes())
-        cache_key=cache/(digest.hexdigest()+".json")
-        if cache_key.is_file():
-            return dict(json.loads(cache_key.read_bytes()),reused=True)
+    cache_key=review_cache(o,project)
+    if cache_key and cache_key.is_file():
+        return dict(json.loads(cache_key.read_bytes()),reused=True)
     exercise=getattr(o,"exercise",None)
+    temporary=getattr(o,"temporary_steps",None)
     if exercise:
         os.environ["CORIG_EXERCISE"]=exercise
-    info=start(exe,project,o.op=="ui" or o.hidden,False)
-    if o.op=="preview" and o.watch:
-        import time
-        if o.replay:
-            request(info["app"],op="stop")
-            raise ValueError("Watch requires an ordinary preview")
-        def stamp():
-            entry=catalog.project_entry(project)
-            return {f:f.stat().st_mtime_ns for f in {entry,*catalog.project_files(entry,entry.parent/"_review").values()}
-                    if f.suffix.lower() in (".py",".html",".js",".css",".toml",".svg")}
+    else:
+        os.environ.pop("CORIG_EXERCISE",None)
+    if temporary is not None:
+        os.environ[TEMPORARY_STEPS_ENV]=str(getattr(o,"temporary_steps_file"))
+        os.environ[TEMPORARY_STEPS_DIGEST_ENV]=str(getattr(o,"steps_sha256") or "")
+    else:
+        os.environ.pop(TEMPORARY_STEPS_ENV,None)
+        os.environ.pop(TEMPORARY_STEPS_DIGEST_ENV,None)
+    try:
+        info=start(exe,project,o.op=="ui" or o.hidden,False)
+    except BaseException:
+        os.environ.pop(TEMPORARY_STEPS_ENV,None)
+        os.environ.pop(TEMPORARY_STEPS_DIGEST_ENV,None)
+        raise
+    try:
+        if o.op=="preview" and o.watch:
+            return watch_preview(o,info,project,exe,start,request)
+        if o.op=="preview":
+            return info
         try:
-            last=stamp()
-            print(json.dumps(info),flush=True)
-            while True:
-                time.sleep(.4)
-                current=stamp()
-                if current==last:continue
-                last=current
-                request(info["app"],op="preview_info")
-                try:updated=start(exe,project,o.hidden,False)
-                except Exception as error:
-                    print(json.dumps(dict(error=str(error))),flush=True)
-                    continue
-                request(info["app"],op="stop")
-                info=updated
-                print(json.dumps(info),flush=True)
-        except KeyboardInterrupt:
-            return
+            configure_viewport(o,info,request)
+            if temporary is not None:
+                o.actions=[step[0] for step in temporary]
+            steps=getattr(o,"steps",[])
+            if exercise or temporary is not None:
+                run_steps(o,info,request,steps)
+            o.stage="render"
+            result=review(o,info["app"],request)
+            if getattr(o,"registered",False):
+                result["registered"]=o.declarations
+            if exercise or temporary is not None:
+                result["steps"]=steps
+            if cache_key and result["verdict"]=="passed":
+                from lifecycle import atomic
+                atomic(cache_key,result)
+            return result
         finally:
             request(info["app"],op="stop")
-    if o.op=="preview":
-        return info
-    try:
-        steps=[]
-        if exercise:
-            request(info["app"],op="ui",action="tree",size=o.size)
-            while True:
-                result=request(info["app"],op="exercise")
-                if result.get("done"):
-                    break
-                steps.append(result)
-        result=review(o,info["app"],request)
-        if exercise:
-            result["steps"]=steps
-        if cache_key and result["ok"]:
-            from lifecycle import atomic
-            atomic(cache_key,result)
-        return result
     finally:
-        request(info["app"],op="stop")
+        os.environ.pop(TEMPORARY_STEPS_ENV,None)
+        os.environ.pop(TEMPORARY_STEPS_DIGEST_ENV,None)

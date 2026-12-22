@@ -68,5 +68,15 @@ def workspace() -> Path:
                     print(f"Deferred cleanup: {run}: {exc}",file=sys.stderr)
 
     sys.excepthook = failed
-    atexit.register(finish)
+    def publish():
+        """atexit ignores ordinary exceptions; a lost evidence folder must fail the run."""
+        try:
+            finish()
+        except Exception:
+            traceback.print_exc()
+            sys.stdout.flush()
+            sys.stderr.flush()
+            os._exit(1)
+
+    atexit.register(publish)
     return run
