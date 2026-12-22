@@ -16,6 +16,7 @@ node_modules/
 
 # Local assistant instructions, handoffs and personal planning
 /AGENTS.md
+/PROJECT-CARDS.md
 .agent/
 /docs/REQUIREMENTS.md
 /docs/development/CURRENT.md
