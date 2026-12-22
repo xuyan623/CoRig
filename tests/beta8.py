@@ -101,9 +101,9 @@ def cli(*args,fail=False,scope=out.name):
     if not fail:return json.loads(p.stdout)
 
 
-docs=(kit/"skills/corig-app/references/runtime.md").read_text("utf8")
+docs=cli("describe","runtime.series","--guide")[0]["guide"]
 entry=out/"main.py"
-entry.write_text(docs.split("```python")[1].split("```")[0].replace("app.show(",
+entry.write_text(docs.replace("app.show(",
     """app.show(ui.custom(name="panel",height=52,html='<output data-corig-id="out" data-value="42">Display</output>'),"""),"utf8")
 assert cli("inspect","service")["name"]=="service"
 assert cli("search","series")[0]["id"]=="series"
