@@ -120,4 +120,10 @@ build 显式 --profile 优先，否则采用工程 [creation] 中已保存的 ar
 
 ## 运行中的实例
 
-批量部署和回归时给各组进程传入独立 CORIG_SCOPE。不要在整个系统中持久化该变量。更新或迁移工程后使用新返回的实例标识，旧脚本中的 stop、call、batch 需要显式 --app。详见[实例操作](../USAGE.md#beta-8-多实例与数据视图)。
+批量部署和回归时给各组进程传入独立 `CORIG_SCOPE`，不要在整个系统中持久化该变量；不同作用域共享发现目录但不串用实例。
+
+每个运行应用有独立的 16 位小写十六进制实例标识 `app`。`corig run`/`status`/`list` 返回 `app`、`pid`（自有 Python worker 进程）、`host`（承载原生窗口与管道的应用宿主进程 PID）、`role`（普通应用为 `worker`，工具包的启动器为 `launcher`）、`host_running` 与 `state="running"`；由启动器打开的应用另带 `launcher:{app,pid}` 指回来源启动器实例与进程。
+
+启动器本身是工具包内的独立实例，只管理自己的窗口、收藏和项目入口；它通过 `CORIG_LAUNCHER_APP`/`CORIG_LAUNCHER_PID` 把来源传给子应用，并在启动子应用时允许其宿主脱离启动器的 Windows Job（`CREATE_BREAKAWAY_FROM_JOB`）。因此启动器退出或重启不会终止已打开的工程宿主，任一工程退出也不影响启动器或其他工程实例；相反，普通应用宿主拥有自己的 worker Job，主窗口关闭或 `corig stop --app ID` 会一并释放所属副窗、计时器、后台任务与 worker。独立便携应用包含运行材料，接收方无需安装 Python，也没有工具包启动器实例。
+
+更新或迁移工程后使用新返回的实例标识，旧脚本中的 `stop`、`call`、`batch` 需要显式 `--app`。实例的窗口状态、副窗口控制与字段语义见[使用指南](../USAGE.md#副窗口宿主状态与实例标识)；历史证据或旧会话文件不能用来重新操作已退出的实例。

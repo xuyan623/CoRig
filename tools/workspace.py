@@ -372,9 +372,13 @@ if __name__=="__main__":
         with scratch("check-") as temp:
             from public_docs import example
             example(temp)
-            smoke(DIST/"CoRig",Path(temp))
+            # Exercise the shipped ZIP after extraction, including its portable
+            # runtime and embedded Python, from outside the extracted toolkit.
+            with ZipFile(DIST/installer.PORTABLE) as archive_file:
+                archive_file.extractall(temp/"portable")
+            smoke(temp/"portable/CoRig",Path(temp))
         sizes()
-        print("Documentation, locales, distribution and hidden launches passed.")
+        print("Documentation, locales, distribution and extracted portable hidden launches passed.")
     elif task=="size":
         sizes()
     elif task in ("clean","clean-all"):

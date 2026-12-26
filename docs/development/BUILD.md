@@ -65,7 +65,7 @@ python -B tests/setup.py
 
 ## AI 组建测试
 
-[CoRig Lab](../../tests/lab/README.md) 使用独立指令和产品需求。默认模型 `opencode-go/muse-ember-1.1`、档位 `max`，默认并发 8（`--jobs 1` 至 `16`）；可用 `--model opencode-go/deepseek-v4.1-flash --effort max` 显式选择保留的 DeepSeek V4.1 Flash 1214 max（1214 为显示名），模型与档位仅在新批次设置并冻结于 tasks.json，续跑只读快照。每项在批次 `.runtime/<任务ID>/` 隔离运行缓存与回执，权限模板不放宽。用 `python -B tests/lab/test_lab.py` 验证工作区配置，无需启动 AI 任务。运行 `python tests/lab/run.py --background` 会使用本机模型额度。执行器仅保存批次状态和任务工作区，不自动验收；metrics 分开统计正常退出、反馈存在、工程验收（固定 not_assessed）及不同性质的校验。
+[CoRig Lab](../../tests/lab/README.md) 使用独立指令和产品需求。默认模型 `opencode-go/muse-ember-1.1`、档位 `max`，默认并发 8（`--jobs 1` 至 `16`）；可用 `--model opencode-go/deepseek-v4.1-flash --effort max` 显式选择保留的 DeepSeek V4.1 Flash 1214 max（1214 为显示名），模型与档位仅在新批次设置并冻结于 tasks.json，续跑只读快照。每项在批次 `.runtime/<任务ID>/` 隔离运行缓存与回执，权限模板不放宽；任务工作区的草稿/临时脚本放 `.lab/tmp`（`CORIG_LAB_TEMP`），只经任务内 `.lab/tools/tempctl.py status|list|clean` 受控清理且只删该目录，规则详见 [Lab 说明](../../tests/lab/README.md)。用 `python -B tests/lab/test_lab.py` 验证工作区配置与权限，`python -B tests/lab/test_temp.py` 验证任务临时区边界与清理，均无需启动 AI 任务。运行 `python tests/lab/run.py --background` 会使用本机模型额度。执行器仅保存批次状态和任务工作区，不自动验收；metrics 分开统计正常退出、反馈存在、工程验收（固定 not_assessed）及不同性质的校验。
 
 ## Beta 7 回归
 
@@ -120,3 +120,62 @@ python -B tests/r5steps.py dist/CoRig
 ```
 
 r4history 检查 History.append 安全追加、恢复、并发、原子替换与 Recorder/RecordGroup 保护，并覆盖写入前外部修改、同名同大小替换、Windows 独占共享句柄（CreateFileW/FILE_SHARE_READ，拒绝并发 raw writer/deleter、普通 reader 可读、预持 writer 报 busy）、目录内固定侧车锁（不同 TEMP 进程）、回滚 fsync 失败报 unsynced、无法安全回滚时保留有效数据并附 unsafe 细节与重试诊断；POSIX 只验证合作侧车锁/校验边界；r5api 检查文件行句柄、plot 诊断、终端/日志/自定义选项与契约指南；r5output 检查摘要、--fields、read 分页、资源钩子、输出回执、Terminal hex 点路径提示与 call/batch 业务结果；r5series 检查动态通道、暂停恢复、选区统计/导出与 Waveform 状态；r5verify 检查相对断言（含浮点容差与 bool 拒绝）、结构化未验证原因、隐藏面板与多点遮挡、硬件覆盖、尺寸压力及 `--copy` 临时副本（含链接、输出边界与清理）；r5steps 检查 `verify --steps`（文件/stdin）不修改工程、复用 app.exercise 操作、步骤先于页面审查、checkpoint/回执/manifest、exercise=null 与 steps_sha256、空白格式摘要一致、组合选项/互斥、显式空路径启动前失败、NaN/Infinity 行列号与溢出步骤号诊断、worker 摘要校验拒绝篡改、启动前失败回执含正常 verify 字段、--copy 隔离与 --reuse 仅同内容命中，证据保存在 build/verification/r6-steps/latest。以上仅为候选包离线自验，真实设备、实际窗口交互与用户验收另列。
+
+## Beta 10 候选与返工回归
+
+用候选工具包目录执行以下离线回归；测试使用隔离数据目录与隐藏 WebView，不代表实机或用户验收：
+
+```powershell
+python -B tests/beta10_final_scope.py dist/CoRig
+python -B tests/beta10_final_negative.py dist/CoRig --label final
+python -B tests/beta10_final_scroll.py dist/CoRig/corig.exe --out build/verification/beta10-final-rework/f2/final-scroll
+python -B tests/beta10_theme.py dist/CoRig
+python -B tests/beta10_layout.py dist/CoRig
+python -B tests/beta10_ui.py dist/CoRig
+python -B tests/beta10_window_sizing.py dist/CoRig
+python -B tests/beta10_export.py dist/CoRig
+python -B tests/beta10_tasks.py dist/CoRig
+python -B tests/beta10_cli.py dist/CoRig
+python -B tests/beta10_verify.py dist/CoRig
+python -B tests/beta10_plot.py dist/CoRig
+python -B tests/beta10_components.py dist/CoRig
+python -B tests/beta10_namespace.py dist/CoRig
+python -B tests/beta10_custom_web.py dist/CoRig
+python -B tests/beta10_workspaces.py dist/CoRig
+python -B tests/beta10_rework_verify.py dist/CoRig
+python -B tests/beta10_rework_copy.py dist/CoRig
+```
+
+- `beta10_final_scope` 覆盖 F1 业务页/scope 身份与 F2 完整失败统计、evidence 重算和混合失败计数；`beta10_final_negative` 是 F1/F2 独立负向回归（不改断言）；`beta10_final_scroll` 覆盖真实滚动、业务禁用、预算、动态变化和恢复失败。
+- `beta10_theme`、`beta10_layout`、`beta10_ui` 检查默认主题与对比度、宿主入口/浮层和响应式布局，以及最小仪表、参数表、曲线、终端、监控等代表场景的隐藏实图、几何、可读性与状态契约（最终唯一候选 beta10_ui 含 64 张截图、91 项检查、278 事件）；实图建议供人工复核，不作审美评分。`beta10_window_sizing` 在真实可见窗口核验未显式 `window` 时的自然初窗（三读数、控件与流体仪表）、DPI、工作区钳制，以及显式 `window`/最大化/恢复位置/手动调整的保留。
+- `beta10_export`、`beta10_tasks` 检查导出编码/完整性、任务取消/超时与回调；`beta10_cli`、`beta10_plot`、`beta10_components`、`beta10_namespace`、`beta10_custom_web`、`beta10_workspaces` 检查公开 CLI/契约/可执行示例、绘图状态与动态绑定、可组合组件、复合作用域、自定义 Web 主题与共享静态资源、多工作区安全遍历。
+- `beta10_verify` 覆盖可见性语义、稳定截图与证据；`beta10_rework_verify` 通过正式 CLI 和真实渲染覆盖范围隔离、导航/恢复错误与状态可信度、结论字段、证据复用、跨尺寸页面及声明路由安全枚举；`beta10_rework_copy` 覆盖 `--copy --workspace-root`、声明依赖校验和输出/链接边界。性能对比使用 `tools/perf_rework.py`，仅记录确定性的本机离线数据，不等同于外部 AI 组建效率或实机验收。
+
+本轮 B1–B12 返工另有离线回归；所有脚本使用隔离候选 kit（不修改 `dist/CoRig`、不提交或发布，不访问真实串口/CAN/设备，不发送模型请求），最终候选须由正式构建重建并复验：
+
+```powershell
+python -B tests/beta10_b12_cli_discovery.py <隔离候选kit>
+python -B tests/beta10_b12_contracts.py [隔离候选kit]
+python -B tests/beta10_b12_components.py <隔离候选kit>
+python -B tests/beta10_b12_receipts.py
+python -B tests/beta10_b12_integration.py
+python -B tests/beta10_b12_composite.py <隔离候选kit>
+python -B tests/beta10_b12_windows.py <隔离候选kit>
+python -B tests/beta10_b12_verify.py <隔离候选kit> --label <名称>
+python -B tests/beta10_b12_layout.py <隔离候选kit>
+python -B tests/beta10_b12_skills.py <隔离候选kit>
+python -B tests/lab/test_temp.py
+```
+
+- 常规回归从 `tests/fixtures` 读取最小夹具与脱敏顶层回执。清空构建输出后先构建候选包，将工具包复制到独立目录，再将该路径作为上面命令的 kit 参数。测试不依赖旧批次或代理私有目录。
+- 附加原工程布局回归时同时设置 `CORIG_SCOPE_SOURCE`（已审核工程副本目录）和 `CORIG_SCOPE_SHA256`（事前确认的 main.py SHA-256）。只复制 main.py 和 corig.toml，源码指纹不符时停止。常规测试不设置这两个变量。
+- `beta10_b12_cli_discovery` 覆盖 B7 紧凑 describe（多目标去重/未知隔离、`--brief`/`--brief --guide`/单独 `--guide` 与深层开关）和 B9 结构化错误（离线/实例动词边界、未知动作列控件实际动词、无效/不存在实例、复合目标错误）及真实 PowerShell 5.1/7 输入的 UTF-8/BOM/GBK/UTF-16 编码边界。`beta10_b12_contracts` 无需界面，可选传隔离候选 kit 以加载候选 SDK（省略则用工作区源码）；以可执行断言检查 B8 公开 SDK 契约：row/column 轨道、select 动态选项、table on_selection、history_stats、逻辑状态、Series/History 容量与时间、ParameterBatch pending/ACK/actual/重试、Serial/Terminal 回环、SecondaryWindow 状态枚举与文档配对，不打开真实端口。`beta10_b12_components` 需要 Pillow 与候选 `corig.exe`，在独立数据目录启动候选真实界面并截图核对 row/column 像素轨道、select 动态选项、table 窄容器列宽与选择、history_stats、动态显示状态、ParameterBatch、Serial/Terminal 表面与副窗口生命周期；不访问真实串口或已安装状态。
+- `beta10_b12_receipts` 用合成会话和隔离夹具核对 B6/B3 回执字段、模式、starter、issues、截断、Lab metrics 与证据聚合；`beta10_b12_composite` 检查 B5 后端解析、动作确认与错误码，并在隔离 kit 的真实 WebView DOM 上运行回环串口的复合目标操作（不是实物串口）；`beta10_b12_windows` 在隔离 kit 上以真实原生窗口和独立用户目录检查 B12 隐藏/可见环境、副窗显隐/关闭/重开、主窗退出释放、启动器身份/独立存续与 worker/宿主标识。
+- `beta10_b12_verify` 在候选 kit 与真实隐藏 WebView2 上检查 B3 可用性分级/空数据/显式覆盖/business_state 和 B4 静默超时诊断；受控 Chrome 合成 DOM 夹具（加载候选真实 `web/inspection.js`/`layout.js`，无工程特判）覆盖 `workspace_center_unusable/below_min`（可恢复）、`plot_area_unusable/below_min`、空数据 `normal/empty_data` 与显式覆盖降级，原样工程由布局先保中心通常只呈质量风险/未覆盖，不强制制造严重挤压。以 headless Chrome 驱动候选 `web/panels.js` 的 MessageChannel/iframe 生命周期（隐藏取消、卸载/重挂载、目标替换、迟到应答、真实超时、关闭窗口）与重复挂载无泄漏；真实 WebView2 只覆盖其中超时/可用性场景，headless 结果不冒充完整原生窗口回归。原样隔离副本（如 003、006、H7 中间状态）只作回归样例，不固定尺寸/次数结论，以最终集成复验为准。`beta10_b12_skills` 复验最终技能、真实 CLI 契约、隔离安装与篡改检测；B10 技能修改后还运行 `tests/app_skill.py`。`beta10_b12_layout` 覆盖 B1/B2 真实布局、最小中央尺寸声明、侧栏折叠恢复与键盘/折叠入口（页面规则见[界面设计](../design/UI.md)）。`tests/lab/test_temp.py` 覆盖 B11 的 `.lab/tmp` 边界、junction/符号链接拒绝、受控清理与归档排除；无创建文件符号链接权限时该子用例跳过，junction 用例已执行。
+- 上述部分结果来自隔离候选 kit；隔离/离线/隐藏/模拟与临时副本结果不写成最终候选通过、真机结果或用户验收。最终 `dist/CoRig` 打包与整体复验由 lead 在正式构建后执行。
+
+## Beta 10 回执回归
+
+使用临时签名候选包和隔离 CORIG_DATA，执行 tests/beta10_b12_receipts.py、tests/beta10_b12_integration.py、tests/lab/test_lab.py 和 tests/beta10_b12_contracts.py。仅 contracts 传入工具包目录。工程副本用 verify --copy，记录原始输出字节数，用 --evidence 对同一证据核对 --details 与默认回执的结论、计数和缺口。Lab 离线测试不提交模型请求。
+
+改动 host 的源文件或头文件后先执行 `./dev.ps1 build`，再执行 `./dev.ps1 release`。后者封装已有宿主。工具包包含的文档变更后也应重新打包并执行 `./dev.ps1 check`。传入隔离工具包目录运行 tests/beta10_b12_cli_discovery.py 和 tests/beta10_final_scope.py，覆盖原生与隔离会话的分页、长步骤索引和同证据复核。普通成功、部分覆盖、失败输出分别以 2、4、8 KiB 为优化目标，问题总数与真实缺口优先。补图回归检查 report.json 的 supplement、capture.witnessed、原始页面与文件，并核对恢复失败和跨范围负例。
