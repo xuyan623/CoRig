@@ -151,7 +151,8 @@ assert again["executed"]==0 and again["reused"] and again["reused_reports"]==2
 assert again["evidence"]==partial["evidence"]
 entry.write_text(entry.read_text("utf8").replace("app.run()","unused = 1\napp.run()"),"utf8")
 marker.unlink(missing_ok=True)
-impact=cli("verify",entry,"--evidence","latest","--impact")
+# Per-case invalidation paths and rerun layers belong to the full receipt.
+impact=cli("verify",entry,"--evidence","latest","--impact","--details")
 assert impact["executed"]==0 and impact["reused"] is False and impact["reused_reports"]==0
 assert impact["verdict"]=="partial" and not marker.exists()
 for row in impact["reports"]:

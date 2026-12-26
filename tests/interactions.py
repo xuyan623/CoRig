@@ -26,7 +26,8 @@ app.exercise("switch",("hidden","gain"),("set","show","true"),("locked","gain"),
     ("value","channel","b"),("set","show","false"),("hidden","channel"),("set","show","true"),("value","gain","17.00"))
 app.run()
 ''','utf8')
-r=run("verify",entry,"--exercise","switch")
+# The default receipt samples steps; assert against the complete execution trace.
+r=run("verify",entry,"--exercise","switch","--details")
 assert len(r["reports"][0]["steps"])==12,r
 app=run("run",entry,"--hidden")["app"]
 try:
