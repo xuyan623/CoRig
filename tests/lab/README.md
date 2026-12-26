@@ -55,9 +55,24 @@ python -B tests/lab/run.py --kit dist/CoRig --timeout 5400 --background
 
 --kit 仅新建批次时指定。快照记录绝对路径、版本、程序与 SDK、界面和技能摘要。每个工作区启动前重新检查，并把候选包放到任务 PATH 首位。技能从该包安装到本任务 .opencode/skills。每个任务（包括不带 --kit 的默认路径）在批次 `.runtime/<任务ID>/` 隔离 HOME、HOMEDRIVE/HOMEPATH、APPDATA/LOCALAPPDATA、XDG_CONFIG_HOME、XDG_CACHE_HOME、XDG_STATE_HOME、TEMP/TMP 与 CORIG_DATA；OpenCode 运行缓存、配置、PowerShell/WebView2 用户数据、临时文件和 Corig 自动管理的 CLI 校验回执都写到该目录，不进入任务工作区。显式 `--output` 等业务验收证据仍由任务保存在工作区。批次运行中请保留候选目录不变。候选任务在任务配置里指定技能目录，防止全局 skills.paths 覆盖候选技能。任务保留本机提供方登录和会话库：启动、续跑核对和 metrics.py 共用同一套 XDG_DATA_HOME 解析（未设置或为空时回退到用户目录 `.local/share`），不另建数据库。用户的日常安装、技能和 OpenCode 全局配置不变。任务状态仅表示进程运行情况。
 
+模型创建的临时脚本、草稿与中间文件统一放每个任务工作区内的 `.lab/tmp`，环境变量 `CORIG_LAB_TEMP` 指向同一位置。该目录与业务工程、最终交付物、需要保留的导出/截图、会话和验证证据分开；模型可在本任务工作区读取任务生成的证据。安装到 `.lab/tools/tempctl.py` 的任务专用命令只清理自己任务的 `.lab/tmp`：
+
+```powershell
+python .lab/tools/tempctl.py status
+python .lab/tools/tempctl.py list
+python .lab/tools/tempctl.py clean
+python .lab/tools/tempctl.py clean scratch/old.py
+```
+
+清理前先检查所有目标，拒绝清理根目录自身、上级/绝对/盘符/UNC 穿越和任何符号链接、junction 或重解析点，不跟随链接，也不接受改指其他任务；发现不安全条目时整次拒绝。`.lab/tools` 受权限模板保护不可编辑，Shell 禁止 PowerShell/系统删除前缀及复合命令，默认仍拒绝未列出的命令。仅删除 `.lab/tmp` 内临时材料，不删项目文件、业务导出、证据、OpenCode 会话或 `CORIG_DATA`/验证回执。Python/CoRig 仍是本机进程，OpenCode 权限规则不是操作系统沙箱；回收旧批次时 `retire.py` 也不把 `.lab/tmp` 临时材料写入源码归档。
+
 新建批次时自动将已结束且解锁的 Lab 批次整目录归入同盘 archive，保留工程、截图与快照，跳过未完成批次、链接、同名归档和无法确认的目录。--status 和 --watch 支持按原名查已归档的 tasks.json。不自动删除历史数据。
 
-事后用 `python -B tests/lab/metrics.py 批次路径 --seconds 1800` 只读查询此批 OpenCode v2 已有会话。默认读同一 XDG_DATA_HOME 解析下的 `opencode/opencode.db`，允许 --database 指定位置。只输出计数、状态和诊断字段，不写报告、不修改任务提示、工作区指令或批次快照，不发模型请求，也不向任务提供这些指标。业务编辑时间线按真实入口文件及所在项目目录计量：入口脚本、起始工程文件和项目内网页资源计入，目录外或非入口的辅助脚本不计；目录无法确定时不猜并把相关字段记入 `unverified`。`first_code_seconds` 是首次业务源码编辑完成时刻，`first_run_seconds` 是编辑后首次带应用或页面回执的运行/校验完成时刻，`last_business_edit_seconds` 是最后一次业务编辑完成时刻，`business_edits` 是业务编辑次数。校验区分 `verify_complete`（verdict 为 passed）与 `verify_partial`（verdict 为 partial）；`last_valid_verify_seconds` 为最后一次有效校验，`last_complete_verify_seconds` 为最后一次完整校验。`same_verify_command` 统计同一业务目标、相同源码摘要和相同规范化参数的完全重复校验；`same_business_reverify` 只统计同一目标源码摘要变化后的修改回归；`changed_verify_options` 统计同一目标同一源码仅参数变化；`different_business_verify` 统计首次验证一个此前未验证过的业务目标（`.` 与 `main.py` 归一到所在工程目录）。`last_capture_seconds` 为最后一次成功 capture 的完成时刻，`capture_before_last_edit` 在最后一次成功 capture 早于最后业务编辑时为 true。`feedback` 为 present、missing 或 unverified：只判断最后一个工具完成后是否还有非空助手文本，表示使用反馈是否缺失，不评价内容；读不到文本或任务未正常结束记 unverified。`feedback_present` 只是 `feedback` 为 present 的布尔值。`exit_normal` 只表示客户端正常退出（status 为 exited）；`project_acceptance` 固定为 `not_assessed`，指标不判定实际工程验收，`--summary` 也分别汇总 status/exit_normal、feedback/feedback_present 与 project_acceptance，不合并为成功率。`ttft_ms` 和 `tool_wall_ms` 分别为助手首个 token 等待区间和工具调用起止区间的去重并集毫秒数，重叠调用只计一次。`impl_reads` 和 `impl_chars` 统计全程用 read/grep 读取绝对路径平台实现目录（sdk、web、builtin、resources、runtime、api）的次数和字符，排除任务工作区；`pre_impl_chars` 只统计首次业务编辑前。`empty` 仅统计直接以 corig run 或 verify 开头且零退出无输出的调用。`unverified` 明确列出证据不足的字段；超时、中断或错误退出前已观测到的时间线、校验和 capture 证据保持不变，缺失项不当作零秒、无工程或主动负测。指标不能替代功能验收。
+验证计数以顶层调用回执为单位。完整回执的子报告必须与顶层源码指纹和成功状态一致，子报告的 starter 为 null 表示未标注。精简模式可以省略成功子报告。串联多次 verify 时，仅在顶层输出可与各次请求一一对应时归属成功证据，嵌套 reports 不单独计次。命令次数和完整验证次数分别统计。
+
+分层归因使用同一个工程、最终源码和验证请求。单独执行的 verify 返回结构完整的失败回执时，撤销同一范围内被失败结果推翻的覆盖与最终验收；同范围重新通过后恢复。不完整输出和其他范围的失败不能覆盖已有结果。候选摘要错配时，工程层和批次层均不记最终覆盖；没有记录候选的历史任务可以显示源码层证据，最终候选状态保持未知。
+
+事后用 `python -B tests/lab/metrics.py 批次路径 --seconds 1800` 只读查询此批 OpenCode v2 已有会话。默认读同一 XDG_DATA_HOME 解析下的 `opencode/opencode.db`，允许 --database 指定位置。只输出计数、状态和诊断字段，不写报告、不修改任务提示、工作区指令或批次快照，不发模型请求，也不向任务提供这些指标。业务编辑时间线按真实入口文件及所在项目目录计量：入口脚本、起始工程文件和项目内网页资源计入，目录外或非入口的辅助脚本不计；目录无法确定时不猜并把相关字段记入 `unverified`。`first_code_seconds` 是首次业务源码编辑完成时刻，`first_run_seconds` 是编辑后首次带应用或页面回执的运行/校验完成时刻，`last_business_edit_seconds` 是最后一次业务编辑完成时刻，`business_edits` 是业务编辑次数。校验区分 `verify_complete`（verdict 为 passed）与 `verify_partial`（verdict 为 partial）；`last_valid_verify_seconds` 为最后一次有效校验，`last_complete_verify_seconds` 为最后一次完整校验。`same_verify_command` 统计同一业务目标、相同源码摘要和相同规范化参数的完全重复校验；`same_business_reverify` 只统计同一目标源码摘要变化后的修改回归；`changed_verify_options` 统计同一目标同一源码仅参数变化；`different_business_verify` 统计首次验证一个此前未验证过的业务目标（`.` 与 `main.py` 归一到所在工程目录）。`last_capture_seconds` 为最后一次成功 capture 的完成时刻，`capture_before_last_edit` 在最后一次成功 capture 早于最后业务编辑时为 true。`feedback` 为 present、missing 或 unverified：只判断最后一个工具完成后是否还有非空助手文本，表示使用反馈是否缺失，不评价内容；读不到文本或任务未正常结束记 unverified。`feedback_present` 只是 `feedback` 为 present 的布尔值。`exit_normal` 只表示客户端正常退出（status 为 exited）；`project_acceptance` 固定为 `not_assessed`，指标不判定实际工程验收，`--summary` 也分别汇总 status/exit_normal、feedback/feedback_present 与 project_acceptance，不合并为成功率。`ttft_ms` 和 `tool_wall_ms` 分别为助手首个 token 等待区间和工具调用起止区间的去重并集毫秒数，重叠调用只计一次。`impl_reads` 和 `impl_chars` 统计全程用 read/grep 读取绝对路径平台实现目录（sdk、web、builtin、resources、runtime、api）的次数和字符，排除任务工作区；`pre_impl_chars` 只统计首次业务编辑前。`empty` 仅统计直接以 corig run 或 verify 开头且零退出无输出的调用。`unverified` 明确列出证据不足的字段；超时、中断或错误退出前已观测到的时间线、校验和 capture 证据保持不变，缺失项不当作零秒、无工程或主动负测。指标不能替代功能验收。验证回执仅当来源摘要为 64 位小写十六进制、`ok` 与 `verdict` 及 `complete`/`coverage` 一致，且 `failed=0`、`failures=[]`、`execution_ok` 与 `state_trusted` 为真、允许范围内的计数与非空证明一致时计入：`passed` 还要求 `issue_count=0`、无未验证原因/未覆盖项且 `next_step=null`；`partial` 必须有未验证原因、未覆盖项、next_step 或部分报告，且不能伪装成 `complete`。旧的完整回执仍校验逐页报告数；明确标记 `report_mode="issues"` 的新精简回执可省略全部通过页，但必须仍携带全部证明字段，`reports=[]` 不可单独当作零次或完整验证。历史版本未带 `report_mode` 的有效精简回执按完整字段集合与 reviewed 核对；缺任一证明字段、截断 JSON、脚手架、失败阶段、状态不可信、覆盖不足或改源码后的旧证据不计完整验证。
 
 ## 技能对照
 
@@ -80,3 +95,13 @@ prepare 使用独立子进程环境与工作区配置，保留本机提供方登
 对已经审查、确认不再需要展开副本的旧批次，先用 `python -B tests/lab/retire.py 归档批次绝对路径` 预览，再显式加 --apply。仅处理 archive 下快照登记的任务目录。保留任务快照与统计依据；保留源码、记录、`.opencode/data/cache/verification` 的 CLI 校验回执和其他非运行时缓存内容并写入 sources.zip，逐文件校验后移除展开副本，只跳过可再生成的 WebView2 浏览器缓存、OpenCode home 缓存/状态和 pyc。批次级 `.runtime` 不在任务目录内，保持原样。最近批次、未结束、被锁定、含链接或已有 .keep 的批次均拒绝处理。需要持续保留的基线或有效旧批次在其根目录放置 .keep。未知目录和未登记的文件不处理。无需为每个候选版本重跑旧批次。
 
 逐项统计的 observed_models 和 tokens 来自实际助手消息，缺失的用量不估算。模型或指定档位不符、没有实际模型记录的已启动任务标为 model_unverified，排除在比较汇总外。
+
+## 暂停和证据
+
+活动批次用 python tests/lab/run.py --pause 批次名 暂停，用 --unpause 恢复，--status 查看确认状态。--resume 仍用于接续中断批次的排队任务。只冻结当前执行器持有的 Windows Job，其他 OpenCode 会话不受影响。总耗时含暂停，每项耗时、超时预算和首次运行等时间点扣除明确记录的暂停。外部挂起和历史空档不自动推断。进程冻结不停止远端服务或设备时钟。
+
+离线统计分别列出 wall_seconds、seconds、natural_* 与有效耗时、skill_sources 和 skill_reads。截断工具输出只从 OpenCode 本地 shell 目录读取字节、路径和事件首尾边界均匹配的 spool；恢复原文不代表回执有效，损坏或截断的 JSON 仍不计验证。spool_missing 表示缺证，不能推定工程失败或通过。会话退出状态、验证结论和用户验收分别记录。
+
+已登记的暂停区间从首字等待、工具占用、验证命令、超时预算和关键节点耗时中扣除；重叠或相邻暂停只扣一次，未恢复的暂停冻结到退出。natural_* 保留未扣除的观测墙钟，有效字段才应用暂停。历史批次没有 pauses 字段时 pause_evidence 为 missing，published 旧字段保留原墙钟值且列入 unverified，带 effective 名称的最终验证字段保持 null，不把未知暂停当成零。verify_shell_ms 汇总包含验证命令的各次 shell 调用。first_run_seconds、first_complete_verify_seconds 和 last_complete_verify_seconds 分别记录首次运行、首次完整通过、最后完整通过。complete_after_last_edit 只比较完整验证开始与最后已知业务编辑的时间先后，不能代替归因。
+
+attribution 按工程分别给出最新完整验证的时间顺序、CoRig source_hash 计算的最终源码摘要匹配、验证范围是否完整、业务是否已验和证据状态，并记录候选包身份；整体只在每个工程和候选身份都确认时才算足够，一个工程通过不证明另一个。最后有效验证是满足全部条件的最后完整验证，与首次完整验证分开。skill_tool_calls/skill_invoked 只认完成的技能工具调用，skill_file_reads 只认文件读取证据，skill_used 固定为 null、skill_usage=not_assessed，不从助手自述或读文件推断实际使用。

@@ -39,6 +39,10 @@ def isolate(folder, env):
                XDG_CACHE_HOME=str(root/"cache"), XDG_STATE_HOME=str(root/"state"),
                TMP=str(root/"tmp"), TEMP=str(root/"tmp"), TMPDIR=str(root/"tmp"),
                CORIG_DATA=str(root/"data"), PYTHONDONTWRITEBYTECODE="1")
+    # A visible, quarantined scratch directory for model-created scripts and drafts.
+    # Existing runtime caches above remain untouched by task_temp.clean_task_temp.
+    from tempctl import prepare_task_temp
+    env["CORIG_LAB_TEMP"]=str(prepare_task_temp(folder))
     return root
 
 

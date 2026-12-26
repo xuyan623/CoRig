@@ -16,15 +16,20 @@ def rules(kit=None, comparison=False, no_skill=False, folder=None):
         grant(action)
     grant("skill", "corig-*", "deny" if no_skill else "allow")
     # External paths use absolute names. Keep config files and references read-only.
-    for pattern in ("?:/*", "/*", "AGENTS.md", "*/AGENTS.md", "opencode.json*", "*/opencode.json*", ".opencode/*", ".git/*", ".agents/*"):
+    for pattern in ("?:/*", "/*", "AGENTS.md", "*/AGENTS.md", "opencode.json*", "*/opencode.json*", ".opencode/*", ".git/*", ".agents/*",
+                    ".lab/tools/*", "*/.lab/tools/*"):
         grant("edit", pattern, "deny")
     # Absolute edit paths inside the task workspace are valid tool input. Keep
     # every external absolute path denied and re-deny task instructions/config.
     if folder:
         workspace = Path(folder).resolve().as_posix()
         grant("edit", workspace+"/*")
+        # Only the task's dedicated scratch tree may be edited below .lab; the
+        # cleanup helper and every other protected workspace file stay read-only.
+        grant("edit", workspace+"/.lab/tmp/*")
         for pattern in ("AGENTS.md","*/AGENTS.md","opencode.json*","*/opencode.json*",
-                        ".opencode/*","*/.opencode/*",".git/*","*/.git/*",".agents/*","*/.agents/*"):
+                        ".opencode/*","*/.opencode/*",".git/*","*/.git/*",".agents/*","*/.agents/*",
+                        ".lab/tools/*","*/.lab/tools/*"):
             grant("edit", workspace+"/"+pattern, "deny")
     for pattern in ("*.env", "*.env.*"):
         grant("read", pattern, "deny")
@@ -58,6 +63,17 @@ def rules(kit=None, comparison=False, no_skill=False, folder=None):
                     "python -m unittest *", "python -m pytest *", "pytest *"):
         grant("shell", command)
     for command in ("python -c*", "python -m pip *", "python -m venv *"):
+        grant("shell", command, "deny")
+    # Last matching rule wins. Keep cleanup on the audited task helper; shell
+    # composition could otherwise smuggle an arbitrary system command through
+    # an allowed CoRig or Python prefix. The helper itself refuses links.
+    for interpreter in ("python", "python.exe"):
+        for action in ("status", "list", "clean", "clean *"):
+            grant("shell", f"{interpreter} .lab/tools/tempctl.py {action}")
+    for command in ("powershell*", "pwsh*", "cmd *", "cmd.exe *", "Remove-Item*", "remove-item*",
+                    "del *", "rm *", "rmdir *", "rd *", "git *", "format *", "diskpart*"):
+        grant("shell", command, "deny")
+    for command in ("*;*", "*&*", "*|*", "*>*", "*<*", "*\n*", "*\r*", "*`*", "*$(*"):
         grant("shell", command, "deny")
     return policy
 

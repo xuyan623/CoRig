@@ -4,9 +4,47 @@
 
 ## 最近一次单机测量
 
-以下数据来自真实 Windows 工具包与隐藏 WebView。输入为内置回放、数学信号及本地生成的批次，无需连接设备。跨机器比较时请同时记录电源模式、显示器刷新率、系统缩放、WebView2 版本与后台负载。
+> 状态说明（2026-12-24 F4）：下方测量结果来自 S1–S3 修正前的 F4 候选 `faa5404b…`（`dist/CoRig`，exe `1f42dc49…`，2026-12-24 14:26:40 重建）与旧 da36 基线 kit 的同负载交替配对（2026-12-24 14:28:38–14:35:25，407.8 s，样本见下文）。旧 `tools/benchmark.py` 完整基线仍为 Beta 9 历史表，未重跑；测量期间并发回归使系统 CPU 忙碌约 34.6%–86.9%，绝对值受负载影响，判定以配对中位差为准，不得与 Beta 9 安静机历史数字直接比较，也不推断外部 AI 开发效率。最终 F3 动态 mutation 修复（`web/inspection.js` 14:23:32）已包含在此候选；无 ≥15% 的配对慢化信号，唯一 ≥15% flag 是重复启停的 release −82.08%（候选更快）。本轮 B1–B12 返工未重新运行同负载性能配对，以下 F4 数据仅保留为旧候选的同负载对照，不代表最终候选或新增界面/验证能力的性能结论。功能回归（含受控 Chrome 合成 DOM 的可用性正/负例、原样 003/006/H7 样例、headless/真实 WebView2 面板生命周期）不属于本性能表，以构建/测试与最终集成证据为准。
 
 <!-- measurements -->
+测量日期 2026-12-24 · CoRig `1.0.0-beta.10` · Windows x64 build 26300 · AMD Ryzen 9 7845HX with Radeon Graphics · 24 个逻辑处理器。
+
+**Beta 10 F4 同负载配对摘要（旧 da36 基线 → 最终候选 faa5404b；隐藏 WebView，本机离线）**
+
+| 操作 | 次数 | 候选值 | 配对差 | 说明 |
+|---|---:|---:|---:|---|
+| 复用配置启动 | 7 | 2360.9 ms | −10.5 ms（−0.44%） | 暖启动，候选 lower/higher 4/3；边际中位受顺序/负载漂移影响，判定看配对差 |
+| 读取单项 | 7 | 30.9 ms | −1.54 ms（−5.02%） | status_item，6/1 候选低 |
+| 内部截图 | 7 | 155.9 ms | +14.2 ms（+9.9%） | CLI internal_capture；顺序截图另 8 对为 −17.1 ms（−11.8%，7/1 低） |
+| 批量暂停+恢复 | 7 | 39.6 ms | +2.86 ms（+7.99%） | 3/4 候选高，小样本波动 |
+| inspect 摘要 | 7 | 35.5 ms | +2.29 ms（+8.0%） | 1/6 候选高 |
+| inspect --fields | 7 | 49.0 ms | −0.41 ms（−0.84%） | 4/3，方向不一致 |
+
+- 16 通道连续绘图沿用同 exe 既有读数 **139.0 FPS**（F4 配对未重测绘图）。大 inspect 默认 1k/1M（5 对）：候选 23.86/27.91 ms，配对中位差 −0.12 ms（−0.57%）/−0.87 ms（−2.81%），输出 2727/2772 B 对基线 2728/2772 B，规模受控。
+- 顺序内部截图（8 对）候选 139.99 ms 对基线 147.66 ms，配对中位差 −17.1 ms（−11.76%，7/1 候选低）；并发 3/6 路候选 245.6/232.8 与 386.4/405.9 ms 对基线 204.9/221.7 与 324.6/365.4 ms，48 次捕获全部 stable、0 失败/0 重试（并发块负载 67.4%→43.3%，绝对值仅参考）。
+- 单页遍历与 F3 滚动探测（3 对）：single legacy +0.94%；single `--pages all` +9.05%；装饰滚动夹具 +5.58%；`scroll_offscreen_verify_all` 双方均 0/0 成功且滚动 keys 20/20（fixture 仍按预期失败）。派生滚动增量差 −44.4 ms（候选 −80.4 ms 对基线 −36.0 ms），本最终配对未复现前一次过渡候选测量的 +170–200 ms 关注信号。
+- 60 s 长时流（1 轮/kit）：候选 host+worker WS 55.864 MB（Δ0.0 MB）、private Δ−0.071 MB；基线 55.128 MB（Δ−0.005 MB）、private Δ−0.066 MB；候选含 WebView2 进程树 Δ+24.16 MB 对基线 +68.43 MB；停止/释放后无残留（alive=[]、sessions=[]）。
+- 重复启动→截图→停止（3 对）：start −7.3%（3/0 低）、capture −13.77%（3/0 低）、stop +2.02%（1/2）、release −82.08%（2/1 低，95.28→17.92 ms）；唯一 ≥15% 配对差为 release 变快。
+- 限制：候选与旧基线 exe 字节相同（`1f42dc49…`），差异为 catalog/Web/SDK 收尾（含 F3 动态 mutation 修复）；并发负载约 34.6%–86.9%；长时仅 60 s、traversal n=3、长时 n=1；未重跑旧完整 `tools/benchmark.py`，Beta 9 完整表仅历史保留；不推断外部 AI 效率。证据：`build/verification/beta10-final-rework/d2/paired-final/pair-summary.md` 与 `REPORT.md`（最终候选）。
+<!-- /measurements -->
+
+## Beta 10 F4 同负载配对性能（F4 测量候选 faa5404b）
+
+2026-12-24 14:28:38–14:35:25 对 F4 测量候选（`dist/CoRig`，VERSION `1.0.0-beta.10`，exe mtime 2026-12-24 14:26:40，catalog `faa5404b92d7ced654973d6b58034ba9d1745fb01a90d4534f1fa3fe2bd32836`）与旧 da36 基线 kit（exe 字节相同、catalog/Web/SDK 收尾不同）做同负载交替配对（407.8 s）。系统 CPU 忙碌约 34.6%–86.9%；结论以配对中位差为准，绝对值不可与无关历史数字直接比较。完整数据见 `build/verification/beta10-final-rework/d2/paired-final/pair-summary.md`、`pair-results.json` 与 `REPORT.md`。
+
+- 候选身份：exe `1f42dc49205990bdd6fbf5e28b2de5ccdb57c8e03d712fdd0fb68462c6d4f189`；catalog `faa5404b92d7ced654973d6b58034ba9d1745fb01a90d4534f1fa3fe2bd32836`；Lab `53c4917731a879d5db8438135369a7327c310e2a7ba15208771536a9ac74560a`；`update.pub` `4e53da95087b40d2c83c2e36802abd915111265f04deda0aaf96281ae7fa93ea`（临时测试 key，未验证在线升级）；`update.json` `ee2e0ba662ef37b78f24723be04fffd4c2f31f7c991e20e73d0e98a129952ffc`；`.release.toml` `ed92882bed2054ba8ea8944d8caac1f1d367160b3b06b4fa9f904d096eb363d6`；`SHA256SUMS` `108f4edf36990dbb58be6a162648ca4deed4c414f905ac9d5ef73da5f227202b`。
+- 暖启动（7 对）：候选边际中位 2360.9 ms、基线 2216.5 ms，配对中位差 −10.5 ms（−0.44%，lower/higher 4/3）→ 无退化；大 inspect 默认 1k/1M（5 对）：23.86/27.91 ms 候选（配对差 −0.12/−0.87 ms，−0.57%/−2.81%），输出 2727/2772 B 对 2728/2772 B；规模受控。
+- CLI（7 对）：capabilities +0.87%、status −5.02%、call_pause +6.03%、batch_pause_resume +7.99%、inspect_summary +8.0%、inspect_fields −0.84%、preview_capture +11.33%、internal_capture +9.9%；无指标达到 ≥15% 配对差，方向混合且与负载/顺序相关，不判退化。
+- 内部截图：顺序（8 对）−17.1 ms（−11.76%，7/1 候选低）；并发（2 交替块，每块 6 独立隐藏实例，p3=3×8、p6=6×4 各 24 次）候选块中位 245.64/232.77、386.41/405.93 ms 对基线 204.87/221.68、324.62/365.40 ms，48 次/kit 全部 stable、attempts=1、0 失败/0 重试、PNG/尺寸校验通过；负载漂移下绝对值仅参考。
+- 单页遍历/F3 滚动（3 对）：single legacy +0.94%；single all +9.05%；scroll_decor all +5.58%；offscreen-keyed 双方 0/0 成功、scroll_keys 20/20（仍按 key_offscreen 失败）。派生 scroll_probe_increment_delta_ms −44.36 ms（候选 decor 增量 −80.39 对基线 −36.04），未见 F3 滚动探测带来一致的 ≥15% 慢化。
+- 60 s 长时流（1 轮/kit）：候选 host+worker 末值 55.864 MB（Δ0.0 MB）、private Δ−0.071 MB；基线 55.128 MB（Δ−0.005 MB）、private Δ−0.066 MB；含 WebView2 的完整进程树候选 566.166 MB（Δ+24.158 MB）对基线 598.339 MB（Δ+68.434 MB）；停止/释放候选 658/527 ms 对基线 643/431 ms，均 alive=[]/sessions=[]。WebView2 进程树仍会增长，不能宣称长期无增长。
+- 重复启动→截图→停止（3 对）：start −7.3%（1891.35→1698.96 ms）、capture −13.77%（148.88→128.38 ms）、stop +2.02%（544.12→560.53 ms）、release −82.08%（95.28→17.92 ms）；唯一 ≥15% flag 为 release 更快。
+- 结论：最终候选与旧基线同负载配对未发现可复现的性能退化；无 ≥15% 配对慢化信号。限制：同 exe 字节（`1f42dc49…`）、不同 catalog/Web/SDK、并发负载 34.6%–86.9%、长时仅 60 s、traversal n=3、长时 n=1；不推断外部 AI 效率，未重跑旧完整 `tools/benchmark.py`。
+
+## Beta 9 完整单机测量（历史）
+
+> 下表为已发布的 CoRig `1.0.0-beta.9` 在安静单机上的完整 `tools/benchmark.py` 结果（2026-12-22），作为历史基线保留；Beta 10 未按该完整口径重跑。与 Beta 10 R11 的启动/截图/绘图定义及负载不同，不能作为同口径前后对照。
+
 测量日期 2026-12-22 · CoRig `1.0.0-beta.9` · Windows x64 build 26300 · AMD Ryzen 9 7845HX with Radeon Graphics · 24 个逻辑处理器。
 
 | 操作 | 次数 | 中位数 | P95 |
@@ -29,7 +67,7 @@
 - SignalDesk 空闲时 CPU 为 1.43%，工作集 50.6 MiB。16 通道负载下 CPU 为 11.78%，工作集 56.6 MiB。
 - 六通道 CSV 写入 100,000 行耗时 106.4 ms，约 940,116 行/秒。文件行数核对通过，队列丢弃 0 行。
 - 本次隔离缓存 8.2 MiB，工具包目录 143.4 MiB。最小控件应用构建耗时 0.76 秒，便携目录 24.9 MiB。
-<!-- /measurements -->
+
 
 ## Beta 8 长历史
 
@@ -92,11 +130,15 @@ Beta 4 到 Beta 5 的本地签名更新选择了 core 和 instruments 两个组�
 
 ## 复现
 
-从仓库根目录运行，准备与 VERSION 相符的 Windows 工具包。命令会刷新报告与主页摘要，测试临时数据由脚本清理。性能数据会随环境变化，发布校验不要求重复跑分达到某个阈值。
+从仓库根目录运行，准备与 VERSION 相符的 Windows 工具包。测试临时数据由脚本清理。性能数据会随环境变化，发布校验不要求重复跑分达到某个阈值。
+
+旧完整 `tools/benchmark.py` 口径（`dev.ps1 benchmark`）会重写本报告的测量块，本报告中的 Beta 9 历史表就是该口径；Beta 10 R11 使用 `tools/perf_rework.py`，不会用旧脚本的数字覆盖新摘要：
 
 ```powershell
-.\dev.ps1 benchmark
+python -B tools/perf_rework.py run --kit dist/CoRig --label final-candidate-unique-2026-12-24 --out build/verification/beta10-rework/d2/final-candidate --longrun-seconds 120
 .\dev.ps1 check
 ```
+
+同负载旧/新交替配对脚本为 `build/verification/beta10-rework/d2/paired_ab.py`；本轮旧工具包已清理，配对证据仅保留在 `d2/archive/superseded-2026-12-24-catalog-18ecf/`（同一 exe 的上一版，历史支撑），不覆盖F4 测量候选。原始证据、命令与限制见上文“Beta 10 R11 确定性复测（唯一最终候选）”及本地 `build/verification/beta10-rework/d2/REPORT.md`。
 
 完整功能矩阵和所需依赖见[构建指南](development/BUILD.md)。与已发布版本对照时请记录工具包 SHA-256 和测试脚本提交。

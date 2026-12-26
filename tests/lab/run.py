@@ -1,5 +1,6 @@
 """Batch OpenCode sessions on Windows. Keep only workspaces and a batch snapshot."""
 import argparse
+import ctypes
 import json
 import msvcrt
 import os
@@ -150,7 +151,7 @@ def create(args):
             raise SystemExit("起始工程必须来自 fixtures 且不能重复")
         task["sources"] = {n:available[n].read_text("utf-8-sig") for n in names}
     rows = [dict(id=f'{i:03}-{t["id"]}', prompt=t["prompt"], profile=t.get("profile", ""), status="queued",
-                 session="ses_" + uuid.uuid4().hex[:26], sources=t["sources"])
+                 session="ses_" + uuid.uuid4().hex[:26], sources=t["sources"], pauses=[])
             for i, t in enumerate(tasks * args.repeat, 1)]
     kit = candidate.fingerprint(args.kit) if getattr(args, "kit", None) else None
     compare=getattr(args,"compare",None)
@@ -175,13 +176,35 @@ def duration(seconds):
     return f"{minutes:02}:{seconds:02}"
 
 
+def freeze_jobs(active,paused):
+    """Freeze only the worker-owned Windows jobs, including any descendant processes."""
+    # Windows JobObjectFreezeInformation: FreezeOperation, Freeze, reserved flags and wake filter.
+    for proc in active:
+        info=(ctypes.c_ulong*4)(1,int(paused),0,0)
+        if not ctypes.windll.kernel32.SetInformationJobObject(
+                ctypes.c_void_p(int(proc.job)),18,info,ctypes.sizeof(info)):
+            raise ctypes.WinError()
+
+
+def active_elapsed(row,now):
+    """Only explicitly recorded pauses are excluded, never inferred model idle time."""
+    start=row["start"];paused=0;end_mark=None
+    for begin,resume in sorted(row.get("pauses",[])):
+        low,high=max(start,begin),min(now,resume if resume is not None else now)
+        if high<=low:continue
+        if end_mark is None or low>end_mark:paused,end_mark=paused+high-low,high
+        elif high>end_mark:paused,end_mark=paused+high-end_mark,high
+    return max(0,now-start-paused)
+
+
 def progress(state):
-    """Show wall time, not an estimate of model completion."""
+    """Show total wall time and active time for each running task."""
     now = time.time()
     rows = state["tasks"]
     done = sum(t["status"] not in ("queued", "preparing", "running") for t in rows)
     elapsed = state["elapsed"] + (now - state["started"] if state["started"] else 0)
-    active = "  ".join(f'{t["id"]} {duration(now-t["start"])}' for t in rows if t["status"] == "running")
+    active = "  ".join(f'{t["id"]} {duration(active_elapsed(t,now))}' for t in rows if t["status"] == "running")
+    if state.get("paused"):print("已暂停",end="  ")
     print(f'CoRig Lab  {done}/{len(rows)}  {done/len(rows):.0%}  总耗时 {duration(elapsed)}  {active}', flush=True)
 
 
@@ -279,14 +302,28 @@ def run(batch, state, args):
             progress(state)
         return int(any(t["status"] != "exited" for t in rows))
     active = {}
-    state.update(started=time.time(), pid=os.getpid(), jobs=args.jobs, timeout=args.timeout)
+    pause_file=batch/".pause"
+    pause_file.unlink(missing_ok=True)
+    state.update(started=time.time(), pid=os.getpid(), jobs=args.jobs, timeout=args.timeout,paused=False)
     save(batch, state)
     next_display = 0
     try:
         while pending or active:
+            paused=pause_file.exists()
+            if paused!=state["paused"]:
+                freeze_jobs(active,paused)
+                now=time.time()
+                for task in active.values():
+                    if paused:task.setdefault("pauses",[]).append([now,None])
+                    else:task["pauses"][-1][1]=now
+                state["paused"]=paused
+                save(batch,state)
+            if paused:
+                time.sleep(.5)
+                continue
             for proc, task in list(active.items()):
                 if proc.poll() is None:
-                    if time.time() - task["start"] < args.timeout:
+                    if active_elapsed(task,time.time()) < args.timeout:
                         continue
                     proc.kill()
                     proc.wait()
@@ -299,7 +336,7 @@ def run(batch, state, args):
                 proc.job.Close()
                 del active[proc]
                 save(batch, state)
-            while pending and len(active) < args.jobs:
+            while pending and len(active) < args.jobs and not pause_file.exists():
                 task = pending.pop(0)
                 task.update(status="preparing")
                 started = time.time()
@@ -308,7 +345,7 @@ def run(batch, state, args):
                     spec=prepare(batch, task, state["instructions"], state.get("kit"),
                                  state["model"], state.get("effort"))
                     active[candidate.launch(spec)] = task
-                    task.update(status="running",start=time.time(),launched=True)
+                    task.update(status="running",start=time.time(),launched=True,pauses=task.get("pauses",[]))
                 except Exception as exc:
                     mark_prepare_failure(task, exc, started)
                 save(batch, state)
@@ -325,6 +362,8 @@ def run(batch, state, args):
             proc.job.Close()
             proc.wait()
             task.update(status="interrupted", end=time.time())
+        state["paused"]=False
+        pause_file.unlink(missing_ok=True)
         state["elapsed"] += time.time() - state["started"]
         state["started"] = None
         state.pop("pid", None)
@@ -368,6 +407,8 @@ def main():
     parser.add_argument("--background", action="store_true")
     parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--pause")
+    mode.add_argument("--unpause")
     mode.add_argument("--resume")
     mode.add_argument("--watch")
     mode.add_argument("--status")
@@ -375,7 +416,7 @@ def main():
     if min(args.jobs, args.repeat, args.timeout) < 1:
         parser.error("jobs、repeat、timeout 必须为正数")
     args.root = args.root.resolve()
-    name = next((v for v in (args.resume, args.watch, args.status) if v is not None), None)
+    name = next((v for v in (args.resume, args.watch, args.status, args.pause, args.unpause) if v is not None), None)
     if name is not None and (args.kit or args.compare):parser.error("批次工具包已固定")
     if name is not None and (args.model is not None or args.effort is not None):
         parser.error("批次模型和档位已固定")
@@ -399,6 +440,21 @@ def main():
     path = batch / "tasks.json"
     if not path.is_file():
         parser.error("没有 tasks.json，请检查批次名。旧版批次仅作归档。")
+    if args.pause or args.unpause:
+        if batch.resolve().parent!=args.root or not json.loads(path.read_bytes()).get("started"):
+            parser.error("只能暂停或恢复活动批次")
+        with (batch/".lock").open("a+b") as handle:
+            if acquire(handle):parser.error("执行器已中断")
+        flag=batch/".pause"
+        if args.pause:flag.touch()
+        else:flag.unlink(missing_ok=True)
+        for _ in range(100):
+            current=json.loads(path.read_bytes())
+            if current.get("started") and current.get("paused") is bool(args.pause):
+                progress(current)
+                return 0
+            time.sleep(.1)
+        parser.error("执行器未确认，使用 --status 核对状态")
     if not args.worker:
         print(batch, flush=True)
     if args.watch or args.status:

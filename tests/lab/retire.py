@@ -36,7 +36,7 @@ def checked_tasks(batch):
 
 
 def inventory(folders):
-    """Keep project files, verification receipts and unknown artefacts; skip only runtime caches."""
+    """Keep project files, verification receipts and unknown artefacts; skip only runtime caches and .lab/tmp scratch."""
     kept={}
     for task in folders:
         for path in task.rglob("*"):
@@ -47,6 +47,7 @@ def inventory(folders):
             if (parts[:4]==(".opencode","data","cache","browser")
                     or parts[:3]==(".opencode","home",".cache")
                     or parts[:4]==(".opencode","home",".local","state")
+                    or parts[:2]==(".lab","tmp")
                     or ("__pycache__" in parts and path.suffix==".pyc")):
                 continue
             name=path.relative_to(task.parent).as_posix()

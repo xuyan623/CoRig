@@ -265,6 +265,12 @@ with TemporaryDirectory(prefix="corig-lab-",dir=Path(__file__).resolve().parents
         spec.update(args=[sys.executable,"-B","-c","import time;time.sleep(15)"])
         child=run.candidate.launch(spec)
         assert child.poll() is None
+        run.freeze_jobs([child],True)
+        run.freeze_jobs([child],False)
+        assert run.active_elapsed(dict(start=10,pauses=[[12,14],[16,None]]),21)==4
+        assert run.active_elapsed(dict(start=10,pauses=[[12,14],[14,16]]),21)==7
+        assert run.active_elapsed(dict(start=10,pauses=[[12,18],[13,15]]),21)==5
+        assert run.active_elapsed(dict(start=10,pauses=[[16,18],[12,14]]),21)==7
         child.job.Close()
         child.wait(5)
         assert child.poll() is not None
@@ -303,6 +309,17 @@ with TemporaryDirectory(prefix="corig-lab-",dir=Path(__file__).resolve().parents
     import sqlite3
     import metrics
     from contextlib import closing
+    assert metrics.active_ms([(100,400),(200,600)],[(50,150),(300,350),(350,450)])==300
+    assert metrics.active_ms([(100,110)],[(50,150)])==0
+    spool=root/"shell"/"workspace"/"sh_fixture.out"
+    spool.parent.mkdir(parents=True)
+    full=json.dumps({"ok":True,"verdict":"partial","items":list(range(100))})
+    spool.write_text(full,"utf8")
+    cut=full[:80]+f"\n\n[part of line 1 of 1 cut (1 KB); full output saved to {spool}]\n\n"+full[-80:]
+    assert metrics.recover_shell(cut,root/"shell")==full
+    assert metrics.recover_shell(cut+"Exit code: 1",root/"shell")==full
+    assert metrics.recover_shell(cut,root/"elsewhere") is None
+    assert metrics.recover_shell(cut[:-2]+"xx",root/"shell") is None
     db=root/"sessions.db"
     with closing(sqlite3.connect(db)) as con:
         con.execute("CREATE TABLE session_v2(id TEXT PRIMARY KEY)")
@@ -342,7 +359,7 @@ with TemporaryDirectory(prefix="corig-lab-",dir=Path(__file__).resolve().parents
                          time=dict(created=1000,firstToken=1120,completed=1200),tokens=dict(output=7))
             con.execute("INSERT INTO session_message VALUES (?,?,?)",(session,"assistant",json.dumps(message)))
             row=metrics.measure(con,dict(id="001-meter",session=session,status="exited",
-                                         launched=True,start=1,end=2),10)
+                                         launched=True,pauses=[],start=1,end=2),10)
             metrics.verify_model(row,requested,effort)
             assert row["model_unverified"] is invalid and row["tokens"]["output"]==7
             assert bool(list(metrics.comparison([row])))==(not invalid)
@@ -401,16 +418,21 @@ with TemporaryDirectory(prefix="corig-lab-",dir=Path(__file__).resolve().parents
     # Post-run metrics: timeline, deduplicated wall clocks, implementation reads, re-verification and feedback.
     assert metrics.union_ms([(0,100),(50,150),(200,260)])==210
     base=1_000_000
-    valid_a=json.dumps(dict(ok=True,verdict="passed",source_sha256="a"*64,reviewed=1,
-                            reports=[dict(ok=True,verdict="passed",pages=1)]))
-    valid_b=json.dumps(dict(ok=True,verdict="passed",source_sha256="b"*64,reviewed=1,
-                            reports=[dict(ok=True,verdict="passed",pages=1)]))
+    def verified(digest,verdict="passed"):
+        ok=verdict=="passed"
+        return json.dumps(dict(ok=True,verdict=verdict,source_sha256=digest,reviewed=1,
+            reports=[dict(ok=True,verdict=verdict,pages=1,source_sha256=digest)],report_mode="full",starter=False,
+            coverage="complete" if ok else "partial",complete=ok,execution_ok=True,state_trusted=True,
+            failed=0,failures=[],errors=[],errors_count=0,unverified=[] if ok else ["main_chart"],
+            unverified_reasons=[] if ok else [dict(panel="main_chart",reason="obscured",detail="covered")],
+            not_covered=[],issue_count=0,issue_types={},failed_reports=0,failed_pages=0,failed_stages=0,
+            next_step=None if ok else "Inspect unverified_reasons/not_covered or rerun with a wider scope"))
+    valid_a=verified("a"*64)
+    valid_b=verified("b"*64)
     failed_verify=json.dumps(dict(ok=False,verdict="failed",source_sha256="c"*64,reviewed=1,
                                   reports=[dict(ok=False,verdict="failed",pages=0)]))
-    partial_verify=json.dumps(dict(ok=True,verdict="partial",source_sha256="d"*64,reviewed=1,
-                                   reports=[dict(ok=True,verdict="partial",pages=1)]))
-    complete_verify=json.dumps(dict(ok=True,verdict="passed",source_sha256="e"*64,reviewed=1,
-                                    reports=[dict(ok=True,verdict="passed",pages=1)]))
+    partial_verify=verified("d"*64,"partial")
+    complete_verify=verified("e"*64)
     with closing(sqlite3.connect(db)) as con:
         insert_tool(con,"timeline","read",dict(status="completed",
                     input=dict(filePath="D:/Toolkit/CoRig/sdk/cli.py"),
@@ -445,24 +467,29 @@ with TemporaryDirectory(prefix="corig-lab-",dir=Path(__file__).resolve().parents
         con.commit()
     with closing(sqlite3.connect(db)) as con:
         timeline=metrics.measure(con,dict(id="001-meter",session="timeline",status="exited",
-                                          launched=True,start=1000.0,end=1010.0),60)
+                                          launched=True,pauses=[],start=1000.0,end=1010.0),60)
     assert timeline["first_code_seconds"]==1.5 and timeline["first_run_seconds"]==4.0
     assert timeline["last_business_edit_seconds"]==6.0 and timeline["last_valid_verify_seconds"]==9.0
     assert timeline["business_edits"]==2 and timeline["feedback"]=="present" and timeline["unverified"]==[]
     assert timeline["ttft_ms"]==600 and timeline["tool_wall_ms"]==5700
+    with closing(sqlite3.connect(db)) as con:
+        paused=metrics.measure(con,dict(id="001-meter",session="timeline",status="exited",
+            launched=True,start=1000.0,end=1010.0,pauses=[[1001.1,1001.3],[1002.5,1003]]),60)
+    assert paused["ttft_ms"]==400 and paused["tool_wall_ms"]==5000
+    assert paused["verify_shell_ms"]==timeline["verify_shell_ms"]-500
     assert timeline["impl_reads"]==2 and timeline["impl_chars"]==150 and timeline["pre_impl_chars"]==100
     assert timeline["verify_run"]==3 and timeline["same_verify_command"]==1 and timeline["same_business_reverify"]==1
     assert timeline["different_business_verify"]==1 and timeline["changed_verify_options"]==0
     assert timeline["verify_complete"]==3 and timeline["verify_partial"]==0
+    assert timeline["first_complete_verify_seconds"]==4 and timeline["complete_after_last_edit"] is True
+    assert paused["first_complete_verify_seconds"]==3.3
     assert timeline["last_complete_verify_seconds"]==9.0 and timeline["last_capture_seconds"] is None
     assert timeline["capture_before_last_edit"] is None and timeline["tools"]==8 and timeline["before_code"]==1
     assert timeline["exit_normal"] is True and timeline["feedback_present"] is True
     assert timeline["project_acceptance"]=="not_assessed"
     # Verification categories stay separate: new business, exact repeat, option change, modified regression.
-    valid_c=json.dumps(dict(ok=True,verdict="passed",source_sha256="f"*64,reviewed=1,
-                            reports=[dict(ok=True,verdict="passed",pages=1)]))
-    valid_d=json.dumps(dict(ok=True,verdict="passed",source_sha256="1"*64,reviewed=1,
-                            reports=[dict(ok=True,verdict="passed",pages=1)]))
+    valid_c=verified("f"*64)
+    valid_d=verified("1"*64)
     with closing(sqlite3.connect(db)) as con:
         insert_tool(con,"classify","write",dict(status="completed",
                     input=dict(filePath="D:/Lab/lab-x/001-meter/main.py"),content=[]),base+1000,base+1500)
@@ -479,7 +506,7 @@ with TemporaryDirectory(prefix="corig-lab-",dir=Path(__file__).resolve().parents
         con.commit()
     with closing(sqlite3.connect(db)) as con:
         classified_verifies=metrics.measure(con,dict(id="001-meter",session="classify",status="exited",
-                                                     launched=True,start=1000.0,end=1010.0),60)
+                                                     launched=True,pauses=[],start=1000.0,end=1010.0),60)
     assert metrics.business_target("main.py")==metrics.business_target(".")=="."
     assert metrics.business_target("meter/main.py")==metrics.business_target("meter/")=="meter"
     assert classified_verifies["verify_run"]==7 and classified_verifies["verify_complete"]==7
@@ -496,7 +523,7 @@ with TemporaryDirectory(prefix="corig-lab-",dir=Path(__file__).resolve().parents
         con.commit()
     with closing(sqlite3.connect(db)) as con:
         failed=metrics.measure(con,dict(id="001-meter",session="verifyfail",status="exited",
-                                        launched=True,start=1000.0,end=1010.0),60)
+                                        launched=True,pauses=[],start=1000.0,end=1010.0),60)
     assert failed["last_valid_verify_seconds"] is None and failed["first_run_seconds"] is None
     assert failed["verify_run"]==1 and failed["shell_failed"]==1 and failed["tool_failures"]==1
     assert failed["verify_complete"]==0 and failed["verify_partial"]==0 and "verify_passed" not in failed
@@ -513,9 +540,9 @@ with TemporaryDirectory(prefix="corig-lab-",dir=Path(__file__).resolve().parents
         con.commit()
     with closing(sqlite3.connect(db)) as con:
         missing=metrics.measure(con,dict(id="003-x",session="nofeedback",status="exited",
-                                         launched=True,start=1000.0,end=1005.0),60)
+                                         launched=True,pauses=[],start=1000.0,end=1005.0),60)
         unknown=metrics.measure(con,dict(id="003-x",session="notext",status="exited",
-                                         launched=True,start=1000.0,end=1005.0),60)
+                                         launched=True,pauses=[],start=1000.0,end=1005.0),60)
     assert missing["feedback"]=="missing" and "feedback" not in missing["unverified"]
     assert missing["exit_normal"] is True and missing["feedback_present"] is False
     assert unknown["feedback"]=="unverified" and "feedback" in unknown["unverified"] and "ttft_ms" in unknown["unverified"]
@@ -525,9 +552,9 @@ with TemporaryDirectory(prefix="corig-lab-",dir=Path(__file__).resolve().parents
         con.commit()
     with closing(sqlite3.connect(db)) as con:
         timedout=metrics.measure(con,dict(id="002-repair",session="timedout",status="timeout",
-                                          launched=True,start=1000.0,end=1003.0),1800)
+                                          launched=True,pauses=[],start=1000.0,end=1003.0),1800)
         timeout_none=metrics.measure(con,dict(id="002-repair",session="timeoutnone",status="timeout",
-                                              launched=True,start=1000.0,end=1003.0),1800)
+                                              launched=True,pauses=[],start=1000.0,end=1003.0),1800)
     assert timedout["first_code_seconds"]==2.0 and timedout["last_business_edit_seconds"]==2.0
     assert timedout["business_edits"]==1 and timedout["last_valid_verify_seconds"] is None and timedout["first_run_seconds"] is None
     assert {"first_run_seconds","last_valid_verify_seconds","feedback","ttft_ms"}<=set(timedout["unverified"])
@@ -560,7 +587,7 @@ with TemporaryDirectory(prefix="corig-lab-",dir=Path(__file__).resolve().parents
         con.commit()
     with closing(sqlite3.connect(db)) as con:
         verified=metrics.measure(con,dict(id="002-monitor",session="verifycapture",status="exited",
-                                          launched=True,start=1000.0,end=1015.0),1800)
+                                          launched=True,pauses=[],start=1000.0,end=1015.0),1800)
     assert verified["first_code_seconds"]==1.5 and verified["last_business_edit_seconds"]==4.5
     assert verified["last_capture_seconds"]==2.5 and verified["capture_before_last_edit"] is True
     assert verified["verify_partial"]==1 and verified["verify_complete"]==1
@@ -603,13 +630,16 @@ with TemporaryDirectory(prefix="corig-lab-",dir=Path(__file__).resolve().parents
         con.commit()
     with closing(sqlite3.connect(db)) as con:
         project=metrics.measure(con,dict(id="003-repair",session="projects",status="exited",launched=True,
-                                         start=1000.0,end=1010.0,sources={"bench":"pass"}),60)
+                                         pauses=[],start=1000.0,end=1010.0,sources={"bench":"pass"}),60)
+        paused=metrics.measure(con,dict(id="003-repair",session="projects",status="exited",launched=True,
+                                         start=1000.0,end=1010.0,pauses=[[1002,1003]],sources={"bench":"pass"}),60)
+        assert paused["seconds"]==9 and paused["wall_seconds"]==10 and paused["last_business_edit_seconds"]==2.5
         late=metrics.measure(con,dict(id="004-battery",session="lateproject",status="exited",launched=True,
-                                      start=1000.0,end=1010.0),60)
+                                      pauses=[],start=1000.0,end=1010.0),60)
         ambiguous=metrics.measure(con,dict(id="005-ambiguous",session="ambiguous",status="exited",launched=True,
-                                           start=1000.0,end=1010.0),60)
+                                           pauses=[],start=1000.0,end=1010.0),60)
         roothelper=metrics.measure(con,dict(id="007-serial",session="roothelper",status="exited",launched=True,
-                                            start=1000.0,end=1010.0),60)
+                                            pauses=[],start=1000.0,end=1010.0),60)
     assert project["first_code_seconds"]==1.5 and project["last_business_edit_seconds"]==3.5
     assert project["business_edits"]==2 and project["other_python_files"]==1
     assert "first_code_seconds" not in project["unverified"] and "last_business_edit_seconds" not in project["unverified"]
@@ -634,7 +664,7 @@ with TemporaryDirectory(prefix="corig-lab-",dir=Path(__file__).resolve().parents
         con.commit()
     with closing(sqlite3.connect(db)) as con:
         ready=metrics.measure(con,dict(id="006-minimal",session="timeoutready",status="timeout",
-                                       launched=True,start=1000.0,end=1010.0),1800)
+                                       launched=True,pauses=[],start=1000.0,end=1010.0),1800)
     assert ready["first_code_seconds"]==1.5 and ready["first_run_seconds"]==3.0
     assert ready["last_valid_verify_seconds"]==3.0 and ready["last_complete_verify_seconds"]==3.0
     assert ready["last_capture_seconds"]==4.0 and ready["capture_before_last_edit"] is False

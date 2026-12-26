@@ -5,7 +5,7 @@ app = App("实验电源", window=ui.window(width=1440, height=480))
 setting = ui.number("设定电压", name="setting", min=0, max=30, unit="V", value=12)
 output = ui.value("实际输出", name="output", unit="V", value=0)
 apply = ui.button("应用", name="apply")
-stop = ui.button("关闭输出", name="stop")
+stop = ui.button("关闭输出", name="stop", priority="primary")
 
 
 @apply.on_click
