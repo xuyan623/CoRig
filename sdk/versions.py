@@ -8,6 +8,8 @@ import storage
 import updates
 
 CURRENT=(storage.KIT/"VERSION").read_text("ascii").strip()
+# Sentinel distinguishing "caller already declared the version" from a declared None.
+_UNSET=object()
 
 
 def commands(cmds):
@@ -36,20 +38,30 @@ def declared(entry):
     return version
 
 
-def select(entry):
-    """Prefer a project pin. Never download, change the active version or run a guessed binary."""
+def resolve(entry,*,version=_UNSET):
+    """Resolve pin, declaration and historical-runtime integrity without writing.
+
+    Returns (key, request, selected) where key is the resolved entry path used
+    in pin/project records, request is the selected version or None, and
+    selected is the historical corig.exe path or None for the current runtime.
+    A caller-supplied version skips declared() so desktop can convert only
+    declared() TypeErrors to ValueError. Existence of the historical
+    executable is deliberately not checked here: launch and desktop checks
+    differ on that point and each caller keeps its own rule.
+    """
     entry=entry.resolve()
     root=storage.HOME
-    version=declared(entry)
+    if version is _UNSET:
+        version=declared(entry)
     if not (root/life.STATE).is_file():
         if version and version!=CURRENT:
             raise ValueError(f"Project requires {version}. Use its portable kit or an installed runtime.")
-        return None
+        return str(entry),None,None
     state,_active=life.read_state(root)
     key=str(entry)
     request=state.get("pins",{}).get(key) or version
     if not request:
-        return None
+        return key,None,None
     if request not in state["versions"]:
         raise ValueError(f"Missing {request}. Run corig runtime fetch {request} or corig migrate preview on the project")
     folder=life.directory(root,request)
@@ -57,6 +69,20 @@ def select(entry):
         data=life.manifest(folder,state["public"])
         if data["version"]!=request or not all(updates.intact(folder,p["files"]) for p in data["parts"].values()):
             raise ValueError("Historical runtime integrity check failed")
+    return key,request,(folder/"corig.exe" if request!=CURRENT else None)
+
+
+def select(entry):
+    """Prefer a project pin. Never download, change the active version or run a guessed binary.
+
+    Registration in state["projects"] happens only here, when a runtime is
+    actually selected for launch; read-only checks use resolve() instead.
+    """
+    key,request,selected=resolve(entry)
+    if not request:
+        return None
+    root=storage.HOME
+    state,_active=life.read_state(root)
     if state.get("projects",{}).get(key)!=request:
         with life.exclusive(root):
             state,_=life.read_state(root)
@@ -64,7 +90,7 @@ def select(entry):
                 raise ValueError("Runtime changed during launch")
             state.setdefault("projects",{})[key]=request
             life.atomic(root/life.STATE,state)
-    return folder/"corig.exe" if request!=CURRENT else None
+    return selected
 
 
 def manage(o):

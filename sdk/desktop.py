@@ -4,6 +4,8 @@ from hashlib import sha256
 from functools import lru_cache
 import json
 import os
+import re
+import struct
 import subprocess
 import tomllib
 from uuid import uuid4
@@ -62,32 +64,257 @@ def remember(entry: Path, favorite: bool | None = None) -> None:
         tmp.unlink(missing_ok=True)
 
 
+def _valid_ico(data: bytes) -> bool:
+    """Check ICO header, frame bounds and frame payload sanity without rendering.
+
+    PNG frames need a signature and IHDR; BMP frames need a sane DIB header.
+    Any parse failure is simply invalid, never a leaked struct error. Actual
+    Windows extractability is verified separately before publishing.
+    """
+    try:
+        if len(data)<6 or not data.startswith(b"\0\0\1\0"):
+            return False
+        count=struct.unpack_from("<H",data,4)[0]
+        if not 1<=count<=256 or len(data)<6+16*count:
+            return False
+        for i in range(count):
+            size,offset=struct.unpack_from("<II",data,6+i*16+8)
+            if not size or offset+size>len(data):
+                return False
+            frame=data[offset:offset+size]
+            if frame.startswith(b"\x89PNG\r\n\x1a\n"):
+                if len(frame)<24 or frame[12:16]!=b"IHDR":
+                    return False
+                width,height=struct.unpack_from(">II",frame,16)
+                if width<1 or height<1:
+                    return False
+            elif len(frame)>=40:
+                header,width,height=struct.unpack_from("<Iii",frame,0)
+                planes,bit_count,compression=struct.unpack_from("<HHI",frame,12)
+                if not 40<=header<=124 or width<=0 or height==0 or planes<1 or compression!=0:
+                    return False
+                if bit_count not in (0,1,4,8,16,24,32):
+                    return False
+            else:
+                return False
+        return True
+    except Exception:
+        return False
+
+
+def _icon_store() -> Path:
+    """Persistent icon folder under the configured data root, outside cleanable cache areas."""
+    from storage import DIR
+    return DIR["data"]/"icons"
+
+
+def _persistent_icon(data: bytes) -> Path:
+    """Content-addressed persistent icon path; the name is the icon bytes digest."""
+    return _icon_store()/(sha256(data).hexdigest()+".ico")
+
+
+def _legacy_icon(data: bytes) -> Path:
+    """Pre-Beta 11 cache location, recognized only to explain stale shortcut links."""
+    from storage import DIR
+    return DIR["cache"]/"icons"/(sha256(data).hexdigest()+".ico")
+
+
+def _builtin_icon() -> Path:
+    """Built-in application icon shipped with the kit; never copied into the icon store."""
+    base = Path(__file__).resolve().parents[1]
+    return base / ("branding" if (base/"branding").is_dir() else "build/deps") / "application.ico"
+
+
+def _verify_persistent_icon(icon: Path) -> bytes:
+    """Return persistent icon bytes only if it is a regular file named by its digest.
+
+    A symlink, non-file, unreadable file or content whose sha256 differs from
+    the filename stem means external replacement or damage: fail here without
+    overwriting or deleting anything.
+    """
+    if icon.is_symlink() or not icon.is_file():
+        raise ValueError(f"Persistent shortcut icon was replaced or damaged: {icon}")
+    try:
+        data=icon.read_bytes()
+    except OSError as error:
+        raise ValueError(f"Persistent shortcut icon was replaced or damaged: {icon}") from error
+    if sha256(data).hexdigest()!=icon.stem:
+        raise ValueError(f"Persistent shortcut icon was replaced or damaged: {icon}")
+    return data
+
+
 @lru_cache(maxsize=64)
 def _render_icon(path: Path, modified: int) -> Path:
-    """Rasterize at most once per icon revision while the launcher lists recent projects."""
+    """Rasterize at most once per icon revision while the launcher lists recent projects.
+
+    Persist by content hash outside every cleanable cache area so shortcuts keep
+    working after storage cleaning. An existing file with identical content is
+    reused untouched; differing content is never overwritten or deleted.
+    """
     from branding import icon_bytes
     data = icon_bytes(path)
-    from storage import cache
-    icon = cache("icons")/(sha256(data).hexdigest()+".ico")
-    if not icon.exists():
-        icon.parent.mkdir(parents=True,exist_ok=True)
-        temp = icon.with_name(uuid4().hex+".tmp")
+    if not _valid_ico(data):
+        raise ValueError(f"Invalid icon file: {path}")
+    icon = _persistent_icon(data)
+    if icon.is_symlink() or icon.exists():
+        existing = _verify_persistent_icon(icon)
+        if not _valid_ico(existing) or not _extractable_icon(icon,0):
+            raise ValueError(f"Invalid icon file: {icon}")
+        return icon
+    icon.parent.mkdir(parents=True,exist_ok=True)
+    temp = icon.with_name(uuid4().hex+".tmp.ico")
+    try:
+        temp.write_bytes(data)
+        # Prove Windows can extract the first frame before publishing, so a
+        # structurally framed but undecodable payload never becomes a link icon.
+        if not _extractable_icon(temp,0):
+            raise ValueError(f"Invalid icon file: {path}")
         try:
-            temp.write_bytes(data)
+            os.link(temp,icon)
+        except FileExistsError:
+            pass
+        except OSError:
             if not icon.exists():
                 temp.replace(icon)
-        finally:
-            temp.unlink(missing_ok=True)
+        _verify_persistent_icon(icon)
+    finally:
+        temp.unlink(missing_ok=True)
     return icon
 
 
 def project_icon(folder: Path, app: dict) -> Path:
-    """Share one immutable icon between the launcher, shortcut and developer windows."""
+    """Share one immutable icon between the launcher, shortcut and developer windows.
+
+    Cache hits are re-verified against the persistent store (regular file and
+    sha256 equals the filename) on every return, so external tampering fails
+    creation instead of referencing a bad icon, while matching content is
+    reused without re-rendering. The built-in kit icon must simply exist.
+    """
     if not app.get("icon"):
-        base = Path(__file__).resolve().parents[1]
-        return base / ("branding" if (base/"branding").is_dir() else "build/deps") / "application.ico"
+        builtin = _builtin_icon()
+        if not builtin.is_file():
+            raise ValueError(f"Built-in application icon unavailable: {builtin}")
+        return builtin
     path = folder/app["icon"]
-    return _render_icon(path,path.stat().st_mtime_ns)
+    icon = _render_icon(path,path.stat().st_mtime_ns)
+    if icon.is_symlink():
+        raise ValueError(f"Persistent shortcut icon was replaced or damaged: {icon}")
+    if not icon.is_file():
+        _render_icon.cache_clear()
+        icon = _render_icon(path,path.stat().st_mtime_ns)
+    else:
+        _verify_persistent_icon(icon)
+    return icon
+
+
+def _expected_icon(folder: Path, app: dict) -> tuple[Path,bytes|None]:
+    """Compute the icon a project shortcut should reference, without writing anything.
+
+    The bytes are None for the built-in kit icon, whose identity is its kit path.
+    """
+    if not app.get("icon"):
+        return _builtin_icon(),None
+    from branding import icon_bytes
+    data = icon_bytes(folder/app["icon"])
+    return _persistent_icon(data),data
+
+
+def _extractable_icon(path: Path, index: int) -> bool:
+    """Extract one icon in memory via Windows; the system icon cache is not written.
+
+    Any Windows/ctypes failure is simply "not extractable", never a bare
+    exception leaking out of icon verification.
+    """
+    if index<0:
+        return False
+    import ctypes
+    from ctypes import wintypes
+    large=wintypes.HANDLE()
+    small=wintypes.HANDLE()
+    handles=[]
+    try:
+        shell32=ctypes.windll.shell32
+        shell32.ExtractIconExW.argtypes=[wintypes.LPCWSTR,ctypes.c_int,
+            ctypes.POINTER(wintypes.HANDLE),ctypes.POINTER(wintypes.HANDLE),ctypes.c_uint]
+        shell32.ExtractIconExW.restype=ctypes.c_uint
+        count=shell32.ExtractIconExW(str(path),index,ctypes.byref(large),ctypes.byref(small),1)
+        handles=[handle for handle in (large,small) if handle.value]
+        return bool(count and handles)
+    except Exception:
+        return False
+    finally:
+        if handles:
+            user32=ctypes.windll.user32
+            user32.DestroyIcon.argtypes=[wintypes.HANDLE]
+            user32.DestroyIcon.restype=wintypes.BOOL
+            for handle in handles:
+                try:
+                    user32.DestroyIcon(wintypes.HANDLE(handle.value))
+                except Exception:
+                    pass
+
+
+def _expand_icon_location_env(text: str) -> str:
+    """Expand only %NAME% variables from the environment, as Explorer does for IconLocation.
+
+    $VAR and ~ are left literal: Explorer does not expand them there, so they
+    must not silently resolve to a real home directory here either.
+    """
+    return re.sub(r"%([^%]+)%",lambda match: os.environ.get(match.group(1),match.group(0)),text)
+
+
+def _parse_icon_location(value: str) -> tuple[Path,int]:
+    """Split a WScript IconLocation value into path and index.
+
+    The separator is the last comma followed by an integer, so commas inside
+    folder names stay part of the path. Quotes are stripped and only %NAME%
+    environment variables expanded, matching how Explorer reads the value.
+    """
+    text=(value or "").strip()
+    path,index=text,0
+    head,sep,tail=text.rpartition(",")
+    if sep and re.fullmatch(r"[+-]?\d+",tail.strip()):
+        path,index=head,int(tail)
+    path=path.strip()
+    if len(path)>=2 and path[0]=='"' and path[-1]=='"':
+        path=path[1:-1]
+    return Path(_expand_icon_location_env(path)),index
+
+
+def _check_icon(value: str, folder: Path, app: dict) -> tuple[str,int,bool]:
+    """Verify a shortcut icon read-only: reference, file, content and extraction.
+
+    This proves the referenced .ico exists, is the project persistent icon, and
+    can be extracted by Windows. It does not prove Explorer display, double-click
+    behavior or signing, and it writes nothing: no link or icon repair.
+    """
+    try:
+        expected,expected_data=_expected_icon(folder,app)
+    except Exception as error:
+        raise ValueError(f"Shortcut icon cannot be verified: {error}") from error
+    if not (value or "").strip():
+        raise ValueError("Shortcut icon missing: IconLocation is empty")
+    referenced,index=_parse_icon_location(value)
+    if not referenced.is_absolute():
+        referenced=folder/referenced
+    if not referenced.is_file():
+        raise FileNotFoundError(f"Shortcut icon not found: {referenced}")
+    if not _same_path(referenced,expected):
+        if expected_data is not None and _same_path(referenced,_legacy_icon(expected_data)):
+            raise ValueError("Shortcut icon mismatch: link references a cleanable cache icon; "
+                             f"recreate the shortcut to use the persistent icon {expected}")
+        raise ValueError(f"Shortcut icon mismatch: expected {expected}, found {referenced}")
+    try:
+        data=referenced.read_bytes()
+    except OSError as error:
+        raise ValueError(f"Shortcut icon cannot be read: {referenced}") from error
+    if expected_data is not None and sha256(data).digest()!=sha256(expected_data).digest():
+        raise ValueError(f"Shortcut icon mismatch: content differs from the project icon at {expected}")
+    if not _valid_ico(data):
+        raise ValueError(f"Shortcut icon is not a valid ICO file: {referenced}")
+    if not _extractable_icon(referenced,index):
+        raise ValueError(f"Shortcut icon cannot be extracted by Windows: {referenced},{index}")
+    return str(referenced),index,True
 
 
 def _project_link(entry):
@@ -110,33 +337,24 @@ def _shortcut_location(name,output):
 
 
 def _runtime_choice(script):
-    """Resolve the entry runtime without registering or rewriting installation records."""
+    """Resolve the entry runtime read-only via versions.resolve; never register.
+
+    Retained desktop-only rules, verified against versions.select: scripts
+    inside the kit short-circuit to None before any declaration is read, the
+    declared TypeError becomes ValueError("Invalid release version") (only
+    around declared(), by passing its result into resolve), and a missing
+    historical executable is an error here while launch selection returns
+    the path. All other resolution and error text is shared with launch.
+    """
     import storage
     if script.is_relative_to(storage.KIT):
         return None
-    import lifecycle as life
-    import updates
     import versions
     try:
         version=versions.declared(script)
     except TypeError as error:
         raise ValueError("Invalid release version") from error
-    root=storage.HOME
-    if not (root/life.STATE).is_file():
-        if version and version!=versions.CURRENT:
-            raise ValueError(f"Project requires {version}. Use its portable kit or an installed runtime.")
-        return None
-    state,_active=life.read_state(root)
-    request=state.get("pins",{}).get(str(script.resolve())) or version
-    if not request:return None
-    if request not in state["versions"]:
-        raise ValueError(f"Missing {request}. Run corig runtime fetch {request} or corig migrate preview on the project")
-    folder=life.directory(root,request)
-    if request!=versions.CURRENT:
-        data=life.manifest(folder,state["public"])
-        if data["version"]!=request or not all(updates.intact(folder,p["files"]) for p in data["parts"].values()):
-            raise ValueError("Historical runtime integrity check failed")
-    selected=folder/"corig.exe" if request!=versions.CURRENT else None
+    _key,_request,selected=versions.resolve(script,version=version)
     if selected is not None and not selected.is_file():
         raise ValueError(f"Runtime executable missing: {selected}")
     return selected
@@ -169,13 +387,14 @@ $l.Save()""",LINK=output,EXE=exe,DIR=folder,ICON=icon,NAME=name,
 def _read_shortcut(link):
     """Read WScript.Shell link properties without calling Save."""
     script = ("$w=New-Object -ComObject WScript.Shell;$l=$w.CreateShortcut($env:RIG_LINK);"
-              "@{target=$l.TargetPath;arguments=$l.Arguments;working_directory=$l.WorkingDirectory}"
+              "@{target=$l.TargetPath;arguments=$l.Arguments;working_directory=$l.WorkingDirectory;"
+              "icon_location=$l.IconLocation}"
               "|ConvertTo-Json -Compress")
     try:
         data=json.loads(shell(script,LINK=link))
     except ValueError as error:
         raise ValueError(f"Cannot read shortcut: {link}") from error
-    return {key:str(data.get(key) or "") for key in ("target","arguments","working_directory")}
+    return {key:str(data.get(key) or "") for key in ("target","arguments","working_directory","icon_location")}
 
 
 def _same_path(left,right):
@@ -224,8 +443,8 @@ def _check_arguments(arguments,expected_target,folder):
 
 
 def check_shortcut(exe: str, entry: Path, output: Path | None = None) -> dict:
-    """Verify an existing shortcut's properties, runtime selection and targets without writing."""
-    script,folder,_app,name,target = _project_link(entry)
+    """Verify an existing shortcut's properties, runtime, targets and icon without writing."""
+    script,folder,app,name,target = _project_link(entry)
     link = _shortcut_location(name,output)
     if link.suffix.lower()!=".lnk":
         raise ValueError(f"Expected a .lnk shortcut: {link}")
@@ -250,5 +469,7 @@ def check_shortcut(exe: str, entry: Path, output: Path | None = None) -> dict:
     if not _same_path(resolved,script):
         raise ValueError(f"Shortcut arguments mismatch: expected {expected}, found {arguments}")
     runtime = str(selected) if selected is not None else actual_exe
+    icon,icon_index,icon_extracted = _check_icon(actual["icon_location"],folder,app)
     return dict(ok=True,shortcut=str(link),target=actual_exe,entry=str(script),
-                arguments=arguments,working_directory=workdir,runtime=runtime)
+                arguments=arguments,working_directory=workdir,runtime=runtime,
+                icon=icon,icon_index=icon_index,icon_extracted=icon_extracted)
