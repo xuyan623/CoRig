@@ -16,6 +16,8 @@ from corig.components import Panel
 
 _COLOR = re.compile(r"#[0-9a-fA-F]{6}\Z")
 _HISTORY_UID = count()
+_SERIES_IDS = count(1)
+_SELECTION_IDS = count(1)
 
 
 def _decode_argument(value):
@@ -44,6 +46,22 @@ def _number(value,label):
         try:value=float(value)
         except ValueError as exc:raise ValueError("Invalid "+label) from exc
     if isinstance(value,bool) or not isinstance(value,(int,float)):raise ValueError("Invalid "+label)
+    return value
+
+
+def _tail_value(value):
+    """Validate an optional live-follow duration in seconds; None keeps the full history."""
+    if value is None:return None
+    value=_number(value,"tail")
+    if not isfinite(value) or value<=0:raise ValueError("Expected positive tail duration")
+    return value
+
+
+def _display_label(value):
+    """Resolve @tr markers with the same server dictionary native labels use."""
+    if isinstance(value,str) and value.startswith("@tr:"):
+        import languages
+        return languages.text(value)
     return value
 
 
@@ -127,14 +145,43 @@ class _History:
                 self.first=0
         size=16
         while size<=self.maxlen and end%size==0:
+            start=end-size
+            # Reclaimed prefixes have no raw rows for a block that starts before offset.
+            # Larger blocks start even earlier and reuse these immediate child blocks.
+            if start<self.offset:break
             if size==16:rows=self.data[-size:]
             else:
                 previous=self.blocks[size//4]
-                rows=[pt for i in range(end-size,end,size//4) for pt in previous[i]]
-            self.blocks.setdefault(size,{})[end-size]=_extrema(rows)
+                rows=[pt for i in range(start,end,size//4) for pt in previous[i]]
+            self.blocks.setdefault(size,{})[start]=_extrema(rows)
             size*=4
-        if end%64==0:
+        if end%64==0 and end-64>=self.offset:
             self.sums[end-64]=_block_summary(self.data[-64:])
+
+    def trim(self,before):
+        """Drop rows strictly before before by advancing the live window, not rebuilding it."""
+        if before is None:
+            return 0
+        lo=bisect_left(self.data,(before,),self.first)
+        removed=lo-self.first
+        if removed<=0:
+            return 0
+        self.first=lo
+        self.epoch+=1
+        # Keep the indexed list in place for small rolling trims. Only reclaim
+        # its prefix at the same threshold as capacity eviction; cached block
+        # summaries before the new window are then unreachable and discarded.
+        if self.first>=max(64,self.maxlen//8):
+            oldest=self.offset+self.first
+            del self.data[:self.first]
+            self.offset=oldest
+            self.first=0
+            for blocks in self.blocks.values():
+                for key in [key for key in blocks if key<oldest]:
+                    del blocks[key]
+            for key in [key for key in self.sums if key<oldest]:
+                del self.sums[key]
+        return removed
 
     def bounds(self,start,end):
         """Return indexes of the inclusive timestamp window without copying rows."""
@@ -192,6 +239,7 @@ class Selection:
     """One raw interval and channel set shared by charts, statistics and CSV export."""
     def __init__(self, history, keys, start, end):
         self.history = history
+        self._source_id = f"selection-{next(_SELECTION_IDS)}"
         self.channels(history.units if keys is None else keys)
         self.zoom(start, end)
 
@@ -205,7 +253,7 @@ class Selection:
     def zoom(self, start=None, end=None):
         """An empty pair restores the entire timeline."""
         if (start,end) != (None,None) and (start is None or end is None or
-                not isfinite(start) or not isfinite(end) or start >= end):
+                not isfinite(start) or not isfinite(end) or start > end):
             raise ValueError("Expected finite increasing bounds")
         self.bounds = (start,end)
 
@@ -297,42 +345,460 @@ def _add_sample(samples,label,row,channels,time,parse_time):
 
 
 class HistoryChart(Panel):
-    """Public runtime controller for one Series.view placement."""
-    def __init__(self,html,read,actions,controller):
-        super().__init__(html,read,actions)
+    """Public controller and state owner for one Series.view placement.
+
+    A placement owns either its viewport or a shared Selection, never both.
+    Labels, colors and visible channels are validated before any state changes.
+    Frozen observations belong only to this placement; Series data stays live.
+    """
+    def __init__(self,series,*,html,pixels=800,keys=None,tail=None,selection=None,
+                 labels=None,colors=None,time_format="seconds"):
+        if selection is not None and (not isinstance(selection,Selection) or selection.history is not series
+                                      or keys is not None or tail is not None):
+            raise ValueError("Use a selection from this series without keys or tail")
+        if pixels<1:raise ValueError("Expected positive pixel count")
+        self._series=series
+        self._pixels=pixels
+        requested=None if keys is None else tuple(keys)
+        self._requested_keys=requested
+        self.available=tuple(series.units if requested is None else requested)
+        self._visible=tuple(dict.fromkeys(self.available))
+        self._linked=selection
+        self._tail=_tail_value(tail) if selection is None else None
+        self._fixed=None
+        self._selected=self._reference=None
+        self._labels=dict(labels or {})
+        self._colors=dict(colors or {})
+        self._time_format=time_format
+        self._frozen=None
+        self._view_frame=None
+        self._view_frame_key=None
+        self._view_data=None
         self.history=True
-        self._controller=controller
+        super().__init__(html,self.read,{
+            "select":self.select,"svg":self.save,"zoom":self.zoom,"pause":self.pause,
+            "fft":self.fft,"png":self.png,"channels":self.channels,
+            "resume":self.resume,"configure":self.configure,
+        })
+
+    @property
+    def paused(self):
+        """Whether this placement currently shows a frozen observation."""
+        return self._frozen is not None
+
+    @property
+    def tail(self):
+        """Configured live-follow duration in seconds, or None for full history."""
+        return None if self._linked is not None else self._tail
+
+    @property
+    def source(self):
+        """Current source object: a linked Selection or the bound Series."""
+        return self._linked if self._linked is not None else self._series
+
+    @property
+    def selection(self):
+        """The shared Selection for linked placements, otherwise None."""
+        return self._linked
+
+    def visible_keys(self):
+        """Current visible channel keys in display order."""
+        return list(self._linked.keys) if self._linked is not None else list(self._visible)
+
+    def _source_descriptor(self):
+        if self._linked is not None:
+            return {"kind":"selection","id":self._linked._source_id,"series":self._series._source_id}
+        return {"kind":"series","id":self._series._source_id}
+
+    def _layers(self):
+        with self._series.lock:
+            selected=self._selected if self._selected in self._series.segments else None
+            reference=self._reference if self._reference in self._series.segments else None
+        if (selected,reference)!=(self._selected,self._reference):
+            self._selected,self._reference=selected,reference
+        return selected,reference
+
+    def _live_query(self):
+        if self._linked is not None:
+            selected,reference=self._layers()
+            data,window=self._series._state_query(self._pixels,window=self._linked.bounds,
+                                                   selection=(selected,reference))
+            return data,window,selected,reference
+        selected,reference=self._layers()
+        data,window=self._series._state_query(
+            self._pixels,keys=self.available,window=self._fixed,
+            tail=self._tail if self._fixed is None else None,selection=(selected,reference))
+        return data,window,selected,reference
+
+    def _live_window(self):
+        if self._linked is not None:
+            selected,reference=self._layers()
+            return tuple(self._linked.bounds),selected,reference
+        selected,reference=self._layers()
+        with self._series.lock:
+            start,end,selected,reference=self._series._resolve_query(
+                tuple(self.available),self._fixed,self._tail if self._fixed is None else None,
+                (selected,reference))
+        return (start,end),selected,reference
+
+    def _current_observation(self):
+        if self._frozen is not None:
+            snap=self._frozen
+            return snap["data"],snap["window"],snap["selected"],snap["reference"]
+        return self._live_query()
+
+    def _capture_frozen(self):
+        if self._linked is not None:
+            data,window,selected,reference=self._live_query()
+            rows=None
+        else:
+            selected,reference=self._layers()
+            data,window,rows=self._series._state_query(
+                self._pixels,keys=self.available,window=self._fixed,
+                tail=self._tail if self._fixed is None else None,
+                selection=(selected,reference),capture=True)
+        self._frozen={"data":data,"window":window,"selected":selected,"reference":reference,
+                      "keys":tuple(self.visible_keys()),"frequency":False,"rows":rows,
+                      "display":self._display_mode(window,False,selected)}
+
+    def _analysis_context(self):
+        """Return visible keys, selected layer, explicit bounds and spectrum flag.
+        Raw statistics and export consume this one explicit context; linked
+        placements delegate to their shared Selection, while paused standalone
+        placements analyse the frozen bounds and layers they actually show."""
+        if self._linked is not None:
+            selected,_reference=self._layers()
+            return (tuple(self._linked.keys),selected,tuple(self._linked.bounds),
+                    bool(self._frozen and self._frozen.get("frequency")))
+        if self._frozen is not None:
+            snap=self._frozen
+            return tuple(self._visible),snap["selected"],tuple(snap["window"]),bool(snap.get("frequency"))
+        window,selected,_reference=self._live_window()
+        return tuple(self._visible),selected,window,False
+
+    def _selection_descriptor(self,window,selected,reference):
+        if self._linked is not None:
+            return {"mode":"linked","id":self._linked._source_id,"channels":list(self._linked.keys),
+                    "start":self._linked.bounds[0],"end":self._linked.bounds[1],
+                    "selected":selected,"reference":reference}
+        return {"mode":"view","id":self._series._source_id,"channels":list(self._visible),
+                "start":window[0],"end":window[1],"selected":selected,"reference":reference}
+
+    def _display_mode(self,window,frequency,selected):
+        """Classify the rendered rows without touching raw statistics or exports."""
+        if frequency:return "spectrum"
+        start,end=window
+        with self._series.lock:
+            rows=self._series.rows if selected is None else self._series.segments[selected]
+            for key in self.available:
+                if key not in rows:continue
+                lo,hi=rows[key].bounds(start,end)
+                if hi-lo>self._pixels*2:return "envelope"
+        return "raw"
+
+    def read(self):
+        """Return the stable viewport frame consumed by the history renderer."""
+        data,window,selected,reference=self._current_observation()
+        visible=tuple(self.visible_keys())
+        paused=self._frozen is not None
+        source=self._source_descriptor()
+        tail=None if self._linked is not None else self._tail
+        following=not paused and ((self._linked.bounds==(None,None))
+                                  if self._linked is not None else self._fixed is None)
+        selection=self._selection_descriptor(window,selected,reference)
+        snapshot=None
+        if self._frozen is not None:
+            snap=self._frozen
+            snapshot={"window":[snap["window"][0],snap["window"][1]],"channels":list(snap["keys"]),
+                      "selected":snap["selected"],"reference":snap["reference"],
+                      "frequency":bool(snap.get("frequency"))}
+        labels=tuple(sorted(self._labels.items()))
+        colors=tuple(sorted(self._colors.items()))
+        display_labels=tuple(sorted((key,_display_label(value)) for key,value in labels))
+        frequency=bool(data.get("frequency"))
+        display_mode=(self._frozen.get("display") if self._frozen is not None and not frequency
+                      else self._display_mode(window,frequency,selected))
+        sampling={"display":display_mode or self._display_mode(window,frequency,selected),
+                  "analysis":"raw","pixels":self._pixels}
+        snap_key=None if snapshot is None else (snapshot["window"][0],snapshot["window"][1],
+            tuple(snapshot["channels"]),snapshot["selected"],snapshot["reference"],snapshot["frequency"])
+        linked_bounds=self._linked.bounds if self._linked is not None else None
+        key=(id(data),display_labels,colors,visible,source["kind"],source["id"],source.get("series"),
+             paused,tail,following,linked_bounds,(window[0],window[1]),(selected,reference),
+             sampling["display"],snap_key)
+        if (self._view_frame is not None and self._view_data is data
+                and key==self._view_frame_key):return self._view_frame
+        frame=dict(data,labels=dict(display_labels),colors=dict(self._colors),timeFormat=self._time_format,
+                   linked=list(visible),visible=list(visible),available=list(self.available),
+                   source=source,paused=paused,tail=tail,following=following,
+                   window=[window[0],window[1]],selection=selection,sampling=sampling,snapshot=snapshot)
+        self._view_frame=frame
+        self._view_frame_key=key
+        # Hold the exact query dict so a later allocation cannot reuse its id()
+        # while this cache entry still serves the previous frame.
+        self._view_data=data
+        return frame
+
+    def _status(self):
+        frame=self.read()
+        return {key:frame[key] for key in ("source","visible","available","paused","tail","following",
+                                           "window","selection","sampling","snapshot")}
 
     @action
     def configure(self,labels=None,colors=None,visible=None):
         """Atomically update labels/colors/visible keys; return the applied summary."""
-        return self._controller["configure"](labels,colors,visible)
+        new_labels=new_colors=new_visible=None
+        if labels is not None:
+            data=_decode_argument(labels)
+            if not isinstance(data,dict):raise ValueError("Expected label mapping")
+            new_labels={}
+            for key,value in data.items():
+                if key not in self._series.units:raise ValueError("Unknown channel: "+str(key))
+                if value is None or value=="":new_labels[key]=None
+                elif not isinstance(value,str) or not value.strip():raise ValueError("Expected nonempty channel labels")
+                else:new_labels[key]=value
+        if colors is not None:
+            data=_decode_argument(colors)
+            if not isinstance(data,dict):raise ValueError("Expected color mapping")
+            new_colors={}
+            for key,value in data.items():
+                if key not in self._series.units:raise ValueError("Unknown channel: "+str(key))
+                if value is None or value=="":new_colors[key]=None
+                elif not isinstance(value,str) or not _COLOR.fullmatch(value):raise ValueError("Use #RRGGBB channel colors")
+                else:new_colors[key]=value
+        if visible is not None:
+            data=_decode_argument(visible)
+            if not isinstance(data,(list,tuple)):raise ValueError("Expected visible channel list")
+            chosen=tuple(dict.fromkeys(data))
+            if any(key not in self.available for key in chosen):raise ValueError("Expected known channels")
+            if self._linked is not None and not chosen:raise ValueError("Expected known channels")
+            new_visible=chosen
+        if new_labels is not None:
+            for key,value in new_labels.items():
+                if value is None:self._labels.pop(key,None)
+                else:self._labels[key]=value
+        if new_colors is not None:
+            for key,value in new_colors.items():
+                if value is None:self._colors.pop(key,None)
+                else:self._colors[key]=value
+        if new_visible is not None:
+            if self._linked is not None:self._linked.channels(new_visible)
+            else:self._visible=new_visible
+        return {"labels":{key:_display_label(value) for key,value in self._labels.items()},
+                "colors":dict(self._colors),"visible":self.visible_keys()}
 
     @action
     def channels(self,keys):
         """Set visible channels; linked selections update statistics and export too."""
-        return self._controller["channels"](keys)
+        return self.configure(visible=keys)
 
     @action
     def pause(self,enabled=True):
-        """Freeze or resume observation; Series acquisition is never paused."""
-        return self._controller["pause"](enabled)
+        """Freeze or resume this placement's observation; Series acquisition never pauses."""
+        enabled=_boolean(enabled)
+        if enabled:
+            if self._frozen is None:self._capture_frozen()
+        else:
+            self._frozen=None
 
     @action
     def resume(self):
         """Resume observation, equivalent to pause(False)."""
-        return self._controller["pause"](False)
+        return self.pause(False)
 
     @action
     def zoom(self,start=None,end=None):
-        """Set the viewport or linked selection bounds; empty args reset the view."""
-        return self._controller["zoom"](start,end)
+        """Set fixed bounds, or reset to live follow with the configured tail.
+        start == end selects one timestamp. Empty args return to live follow."""
+        if start is None and end is None:
+            if self._linked is not None:self._linked.zoom(None,None)
+            else:self._fixed=None
+            self._frozen=None
+            return
+        start=_number(start,"start") if start is not None else None
+        end=_number(end,"end") if end is not None else None
+        if start is None or end is None or not isfinite(start) or not isfinite(end) or start>end:
+            raise ValueError("Invalid window")
+        if self._linked is not None:self._linked.zoom(start,end)
+        else:self._fixed=(start,end)
+        self._frozen=None
 
+    @action
+    def follow(self,tail=None):
+        """Follow latest samples with an optional new tail duration (seconds).
+        None means the complete retained timeline. Linked placements keep their
+        shared Selection bounds, so only empty args (clearing bounds) apply."""
+        desired=_tail_value(tail)
+        if self._linked is not None:
+            if desired is not None:
+                raise ValueError("Linked selection uses explicit bounds; use zoom(start,end) or Selection.zoom")
+            self._linked.zoom(None,None)
+        else:
+            self._tail=desired
+            self._fixed=None
+        self._frozen=None
+        return self._status()
+
+    @action
+    def bind(self,source):
+        """Bind this existing placement to another Series or a Selection.
+        The view identity is unchanged. Presentation for matching channels is
+        kept; old sources and old shared selections are never mutated."""
+        if (source is not None and source is self._linked) or (self._linked is None and source is self._series):
+            return self._status()
+        if isinstance(source,Selection):
+            series=source.history
+            if not isinstance(series,Series):raise ValueError("Selection has no Series history")
+            linked=source
+            available=tuple(series.units)
+            linked_visible=tuple(source.keys)
+            selected=self._selected if self._selected in series.segments else None
+            reference=self._reference if self._reference in series.segments else None
+            fixed=tail=None
+            requested=None
+        elif isinstance(source,Series):
+            series=source
+            linked=None
+            requested=self._requested_keys
+            if requested is not None and all(key in series.units for key in requested):
+                available=requested
+            else:
+                available=tuple(series.units)
+                requested=None
+            old_visible=self.visible_keys()
+            overlap=tuple(key for key in old_visible if key in available)
+            if overlap:linked_visible=overlap
+            elif old_visible:linked_visible=available
+            else:linked_visible=()
+            selected=self._selected if self._selected in series.segments else None
+            reference=self._reference if self._reference in series.segments else None
+            fixed=self._fixed
+            tail=self._tail
+        else:
+            raise ValueError("Bind a Series or Selection")
+        labels={key:value for key,value in self._labels.items() if key in series.units}
+        colors={key:value for key,value in self._colors.items() if key in series.units}
+        self._series=series
+        self._linked=linked
+        self._requested_keys=requested
+        self.available=available
+        self._visible=tuple(dict.fromkeys(linked_visible))
+        self._fixed=fixed
+        self._tail=tail
+        self._selected=selected
+        self._reference=reference
+        self._labels=labels
+        self._colors=colors
+        self._frozen=None
+        self._view_frame=None
+        self._view_frame_key=None
+        self._view_data=None
+        return self._status()
+
+    @action
+    def select(self,name=None,reference=None):
+        """Choose this placement's selected/reference history layers."""
+        for key in (name,reference):
+            if key is not None and key not in self._series.segments:raise KeyError(key)
+        self._selected,self._reference=name,reference
+        self._frozen=None
+
+    @action
+    def fft(self,key):
+        """Replace the frozen observation with the selected channel's spectrum."""
+        data,window,selected,reference=self._current_observation()
+        rows=data["channels"][key]
+        if not rows:raise ValueError("Empty channel")
+        values=self._series.samples(key,segment=selected,start=rows[0][0],end=rows[-1][0])
+        n=min(16384,1<<(len(values).bit_length()-1)) if values else 0
+        if n<2:raise ValueError("Not enough samples")
+        spectrum=self._series.spectrum(key,segment=selected,start=values[-n][0],end=values[-1][0])
+        self._frozen={"data":dict(data,channels={key:spectrum},units={key:data["units"][key]},
+                                  reference={},frequency=True),
+                      "window":window,"selected":selected,"reference":reference,
+                      "keys":tuple(self.visible_keys()),"frequency":True,"rows":None}
+
+    @action
+    def stats(self):
+        """Exact raw statistics for the current selection and visible channels."""
+        keys,selected,window,frequency=self._analysis_context()
+        if frequency:raise ValueError("Choose time view for raw statistics")
+        start,end=window
+        if self._linked is None and self._frozen is not None:
+            rows=self._frozen["rows"]
+            result={}
+            for key in keys:
+                count,total,low,high=rows[key].aggregate(start,end)
+                result[key]=dict(count=count) if not count else dict(count=count,minimum=low,
+                                                                    maximum=high,mean=total/count)
+            return result
+        return {key:self._series.stats(key,segment=selected,start=start,end=end) for key in keys}
+
+    def _export_raw(self,path,replace=False):
+        """Write the current explicit raw selection, using frozen rows for a paused standalone view."""
+        keys,selected,window,frequency=self._analysis_context()
+        if frequency:raise ValueError("Choose time view for raw export")
+        if self._linked is not None and selected is None:
+            self._linked.export(path,replace=replace)
+            return
+        if not keys:raise ValueError("No visible channels")
+        if self._linked is None and self._frozen is not None:
+            start,end=window
+            rows=[]
+            for key in keys:
+                history=self._frozen["rows"][key]
+                lo,hi=history.bounds(start,end)
+                unit=self._series.units[key]
+                rows.extend((key,t,v,unit) for t,v in history.data[lo:hi])
+            target=Path(path)
+            if target.is_symlink() and not replace:raise FileExistsError(target)
+            if target.exists() and not replace:raise FileExistsError(target)
+            _export_csv(target,rows,replace)
+            return
+        self._series.export(path,keys=keys,segment=selected,start=window[0],end=window[1],replace=replace)
+
+    @action
+    def export(self,path,replace=False):
+        """Export raw rows for the current selection and visible channels."""
+        replace=_boolean(replace)
+        self._export_raw(path,replace=replace)
+
+    def save(self,kind="svg"):
+        """Toolbar file action: choose a target and export the current observation."""
+        if kind=="csv":
+            _keys,_selected,_window,frequency=self._analysis_context()
+            if frequency:raise ValueError("Choose time view for CSV")
+        if kind not in ("svg","csv"):raise ValueError("Invalid format")
+        from corig import choose_file
+        path=choose_file(kind,save=True)
+        if not path:return
+        if kind=="csv":
+            self._export_raw(path)
+        else:
+            data=self.read()
+            shown=set(self.visible_keys())
+            self._series.export_svg(path,self._pixels,data=dict(data,
+                channels={k:v for k,v in data["channels"].items() if k in shown},
+                reference={k:v for k,v in data["reference"].items() if k in shown},
+                units={k:v for k,v in data["units"].items() if k in shown}))
+
+    def png(self,data):
+        """Toolbar PNG action: validate the canvas image and save a new file."""
+        import base64
+        image=base64.b64decode(data,validate=True)
+        if not image.startswith(bytes.fromhex("89504e470d0a1a0a")):raise ValueError("Expected PNG")
+        from corig import choose_file
+        path=choose_file("png",save=True)
+        if path:
+            with Path(path).open("xb") as stream:stream.write(image)
 
 class Series:
     def __init__(self,channels,capacity=200000,time="device"):
         self.units=dict(channels) if isinstance(channels,dict) else dict.fromkeys(channels,"")
-        if capacity<2 or not self.units:raise ValueError("Expected channels and capacity >= 2")
+        # capacity counts raw rows retained independently by every channel; it is not a sample rate or time span.
+        if isinstance(capacity,bool) or not isinstance(capacity,int) or capacity<2 or not self.units:
+            raise ValueError("Expected channels and an integer capacity >= 2 rows per channel")
+        self._source_id = f"series-{next(_SERIES_IDS)}"
         self.clock=time
         self.rows={k:_History(capacity) for k in self.units}
         self.lock=RLock()
@@ -395,7 +861,7 @@ class Series:
         with self.lock:
             for key in (name,reference):
                 if key is not None and key not in self.segments:raise KeyError(key)
-            if start is not None and end is not None and start>=end:raise ValueError("Invalid interval")
+            if start is not None and end is not None and start>end:raise ValueError("Invalid interval")
             self.selected,self.reference,self.range=name,reference,(start,end)
             self.revision+=1
 
@@ -418,9 +884,7 @@ class Series:
         """Discard live samples strictly before a timestamp."""
         with self.lock:
             for rows in self.rows.values():
-                keep=rows.window(before,None)
-                rows.clear()
-                for row in keep:rows.append(row)
+                rows.trim(before)
             self.revision+=1
 
     def reading(self,key):
@@ -494,31 +958,46 @@ class Series:
 
     def state(self,pixels=800,*,keys=None,window=None,tail=None,selection=None):
         """Independent viewport queries leave the active selection unchanged."""
+        data,_bounds=self._state_query(pixels,keys=keys,window=window,tail=tail,selection=selection)
+        return data
+
+    def _state_query(self,pixels=800,*,keys=None,window=None,tail=None,selection=None,capture=False):
+        """Return one cached viewport snapshot with exact bounds; capture freezes raw rows."""
         if pixels<1:raise ValueError("Expected positive pixel count")
         with self.lock:
             keys=tuple(self.units if keys is None else keys)
-            start,end=self.range if window is None else window
-            selected,reference=selection if selection is not None else (self.selected,self.reference)
-            if tail is not None:
-                if tail<=0 or not isfinite(tail):raise ValueError("Expected positive tail duration")
-                source=self.rows if selected is None else self.segments[selected]
-                end=max((source[k][-1][0] for k in keys if source[k]),default=0)
-                start=end-tail
+            start,end,selected,reference=self._resolve_query(keys,window,tail,selection)
             def layer_signature(segment):
                 source=self.rows if segment is None else self.segments[segment]
                 return tuple((k,source[k].signature(start,end)) for k in keys)
             token=(pixels,keys,start,end,selected,reference,tuple(self.segments),
                    layer_signature(selected),layer_signature(reference) if reference else ())
-            if token in self.cache:return self.cache[token]
-            def layer(segment):
-                rows=self.rows if segment is None else self.segments[segment]
-                return {k:rows[k].window(start,end,pixels) for k in keys}
-            data=dict(clock=self.clock,units={k:self.units[k] for k in keys},segments=list(self.segments),
-                      selected=selected,baseline=reference,channels=layer(selected),
-                      reference=layer(reference) if reference else {})
-            if len(self.cache)>=4:self.cache.clear()
-            self.cache[token]=data
-            return data
+            data=self.cache.get(token)
+            if data is None:
+                def layer(segment):
+                    rows=self.rows if segment is None else self.segments[segment]
+                    return {k:rows[k].window(start,end,pixels) for k in keys}
+                data=dict(clock=self.clock,units={k:self.units[k] for k in keys},segments=list(self.segments),
+                          selected=selected,baseline=reference,channels=layer(selected),
+                          reference=layer(reference) if reference else {})
+                if len(self.cache)>=4:self.cache.clear()
+                self.cache[token]=data
+            if not capture:return data,(start,end)
+            source=self.rows if selected is None else self.segments[selected]
+            # Live rows are copied by index only (COW rows); an already frozen segment is immutable.
+            rows={k:(source[k].freeze() if selected is None else source[k]) for k in keys if k in source}
+            return data,(start,end),rows
+
+    def _resolve_query(self,keys,window,tail,selection):
+        """Resolve explicit, active or tail bounds; caller holds the series lock."""
+        start,end=self.range if window is None else window
+        selected,reference=selection if selection is not None else (self.selected,self.reference)
+        tail=_tail_value(tail)
+        if tail is not None:
+            source=self.rows if selected is None else self.segments[selected]
+            end=max((source[k][-1][0] for k in keys if source[k]),default=0)
+            start=end-tail
+        return start,end,selected,reference
 
     def state_summary(self):
         """Summarize the active raw layers without materializing channel arrays."""
@@ -559,6 +1038,8 @@ class Series:
 
     def export_svg(self,path,pixels=1000,*,data=None):
         """Save the active time window with independent scales and dashed reference traces."""
+        if type(pixels) is bool or not isinstance(pixels,(int,float)) or not isfinite(pixels) or pixels<1:
+            raise ValueError("Expected positive pixel count")
         from xml.etree import ElementTree as xml
         data=data or self.state(pixels)
         groups=list(dict.fromkeys(data["units"].values()))
@@ -586,16 +1067,45 @@ class Series:
                         op="L"
                     xml.SubElement(root,"path",d=" ".join(points),fill="none",stroke=["#008779","#b66c08","#3874ba"][j%3],
                                    **{"stroke-dasharray":"4 4" if layer=="reference" else "none"})
-        with Path(path).open("xb") as stream:xml.ElementTree(root).write(stream,encoding="utf8")
+        path=Path(path)
+        if path.is_symlink() or path.exists():raise FileExistsError(path)
+        if os.name=="nt":
+            from corig.replay import _open_recording
+            fd=_open_recording(path,create=True)
+            try:
+                stream=os.fdopen(fd,"wb")
+            except BaseException:
+                try:os.close(fd)
+                except OSError:pass
+                raise
+        else:
+            stream=path.open("xb")
+        created=None
+        try:
+            with stream:
+                created=os.fstat(stream.fileno())
+                xml.ElementTree(root).write(stream,encoding="utf-8",xml_declaration=True)
+                stream.flush()
+                os.fsync(stream.fileno())
+        except BaseException:
+            if created is not None:
+                try:
+                    current=os.stat(path)
+                    if (current.st_dev,current.st_ino)==(created.st_dev,created.st_ino):
+                        path.unlink(missing_ok=True)
+                except OSError:pass
+            raise
 
     def selection(self, keys=None, *, start=None, end=None):
         """Share a range between UI and business logic without mutating other views."""
         return Selection(self, keys, start, end)
 
     def view(self,*,name="history",pixels=800,keys=None,tail=None,tools=True,selection=None,labels=None,colors=None,time_format="seconds",axis_precision=None,axis_offset=False,axis_style=None,legend_style=None,toolbar=None,status=None,**style):
-        """Each placement has independent zoom, follow, freeze and segment selection.
+        """Mount one independent history placement on this Series.
+        Each placement owns zoom, follow, freeze and view-local history layers;
+        an optional shared Selection owns channels and bounds for linked views.
         Optional toolbar and status bands wrap the chart for region replacement."""
-        from corig import ui,choose_file
+        from corig import ui
         from corig.ui import View,_style
         if selection is not None and (not isinstance(selection,Selection) or selection.history is not self
                                       or keys is not None or tail is not None):
@@ -605,124 +1115,8 @@ class Series:
             raise ValueError("Unknown channel or time format")
         if any(not isinstance(v,str) or not _COLOR.fullmatch(v) for v in colors.values()):
             raise ValueError("Use #RRGGBB channel colors")
-        available=tuple(self.units if keys is None else keys)
-        display={"visible":tuple(dict.fromkeys(available))}
-        viewport={"start":None,"end":None,"tail":tail,"frozen":None}
-        def visible_keys():
-            return list(selection.keys) if selection is not None else list(display["visible"])
-        def select(name=None,reference=None):
-            if selection is not None:raise ValueError("Linked selection uses the live timeline")
-            for key in (name,reference):
-                if key is not None and key not in self.segments:raise KeyError(key)
-            viewport.update(selection=(name,reference),frozen=None)
-        def read():
-            data=visible()
-            # Preserve frame identity until data or presentation state changes.
-            style=(tuple(labels.items()),tuple(colors.items()),tuple(visible_keys()))
-            if viewport.get("source") is not data or viewport.get("style")!=style:
-                viewport.update(source=data,style=style,
-                    frame=dict(data,labels=labels,colors=colors,timeFormat=time_format,linked=list(visible_keys())))
-            return viewport["frame"]
-        def visible():
-            if viewport["frozen"] is not None:return viewport["frozen"]
-            if selection is not None:
-                data=self.state(pixels,window=selection.bounds,selection=(None,None))
-                linked=viewport.get("linked")
-                if not linked or linked[0] is not data or linked[1]!=selection.keys:
-                    viewport["linked"]=(data,selection.keys,dict(data,linked=list(selection.keys),segments=[]))
-                return viewport["linked"][2]
-            if any(key is not None and key not in self.segments for key in viewport.get("selection",())):
-                viewport.pop("selection")
-            window=(viewport["start"],viewport["end"]) if viewport["start"] is not None else None
-            return self.state(pixels,keys=available,window=window,tail=viewport["tail"],selection=viewport.get("selection"))
-        def zoom(start=None,end=None):
-            start=None if start is None else _number(start,"start")
-            end=None if end is None else _number(end,"end")
-            if start is not None and (end is None or not start<end):raise ValueError("Invalid window")
-            if selection is not None:selection.zoom(start,end)
-            viewport.update(start=start,end=end,tail=tail if start is None else None,frozen=None)
-        def pause(enabled):
-            enabled=_boolean(enabled)
-            viewport["frozen"]=visible() if enabled else None
-        def configure(label_updates=None,color_updates=None,visible_updates=None):
-            """Validate every requested change before publishing any of them."""
-            new_labels=new_colors=new_visible=None
-            if label_updates is not None:
-                data=_decode_argument(label_updates)
-                if not isinstance(data,dict):raise ValueError("Expected label mapping")
-                new_labels={}
-                for key,value in data.items():
-                    if key not in self.units:raise ValueError("Unknown channel: "+str(key))
-                    if value is None or value=="":new_labels[key]=None
-                    elif not isinstance(value,str) or not value.strip():raise ValueError("Expected nonempty channel labels")
-                    else:new_labels[key]=value
-            if color_updates is not None:
-                data=_decode_argument(color_updates)
-                if not isinstance(data,dict):raise ValueError("Expected color mapping")
-                new_colors={}
-                for key,value in data.items():
-                    if key not in self.units:raise ValueError("Unknown channel: "+str(key))
-                    if value is None or value=="":new_colors[key]=None
-                    elif not isinstance(value,str) or not _COLOR.fullmatch(value):raise ValueError("Use #RRGGBB channel colors")
-                    else:new_colors[key]=value
-            if visible_updates is not None:
-                data=_decode_argument(visible_updates)
-                if not isinstance(data,(list,tuple)):raise ValueError("Expected visible channel list")
-                chosen=tuple(dict.fromkeys(data))
-                if any(key not in available for key in chosen):raise ValueError("Expected known channels")
-                if selection is not None and not chosen:raise ValueError("Expected known channels")
-                new_visible=chosen
-            if new_labels is not None:
-                for key,value in new_labels.items():
-                    if value is None:labels.pop(key,None)
-                    else:labels[key]=value
-            if new_colors is not None:
-                for key,value in new_colors.items():
-                    if value is None:colors.pop(key,None)
-                    else:colors[key]=value
-            if new_visible is not None:
-                if selection is not None:selection.channels(new_visible)
-                else:display["visible"]=new_visible
-            if label_updates is not None or color_updates is not None or visible_updates is not None:
-                viewport["style"]=None
-            return {"labels":dict(labels),"colors":dict(colors),"visible":visible_keys()}
-        def set_channels(keys):
-            return configure(visible_updates=keys)
-        def resume():
-            return pause(False)
-        def save(kind="svg"):
-            if kind=="csv" and read().get("frequency"):raise ValueError("Choose time view for CSV")
-            if kind not in ("svg","csv"):raise ValueError("Invalid format")
-            path=choose_file(kind,save=True)
-            if not path:return
-            if kind=="csv" and selection is not None:
-                selection.export(path)
-            elif kind=="svg":
-                data=read();shown=set(visible_keys())
-                self.export_svg(path,pixels,data=dict(data,channels={k:v for k,v in data["channels"].items() if k in shown}))
-            else:
-                data=read()
-                chosen=[k for k in data["channels"] if k in set(visible_keys())]
-                points=[t for k in chosen for t,_ in data["channels"][k]]
-                if not points:raise ValueError("Empty view")
-                self.export(path,keys=chosen,segment=data["selected"],start=min(points),end=max(points))
-        def png(data):
-            import base64
-            image=base64.b64decode(data,validate=True)
-            if not image.startswith(bytes.fromhex("89504e470d0a1a0a")):raise ValueError("Expected PNG")
-            path=choose_file("png",save=True)
-            if path:
-                with Path(path).open("xb") as stream:stream.write(image)
-        def fft(key):
-            data=read()
-            rows=data["channels"][key]
-            if not rows:raise ValueError("Empty channel")
-            values=self.samples(key,segment=data["selected"],start=rows[0][0],end=rows[-1][0])
-            n=min(16384,1<<(len(values).bit_length()-1)) if values else 0
-            if n<2:raise ValueError("Not enough samples")
-            spectrum=self.spectrum(key,segment=data["selected"],start=values[-n][0],end=values[-1][0])
-            viewport["frozen"]=dict(data,channels={key:spectrum},units={key:data["units"][key]},
-                                    reference={},frequency=True)
+        if pixels<1:raise ValueError("Expected positive pixel count")
+        _tail_value(tail)
         if axis_precision is not None and (type(axis_precision) is not int or not 0<=axis_precision<=12):
             raise ValueError("Expected axis_precision 0..12")
         digits="" if axis_precision is None else f' precision="{axis_precision}"'
@@ -733,13 +1127,10 @@ class Series:
             if rule is not None:
                 spec=ui._style({"label_style":rule})["label_style"]
                 digits+=f' {part}="{escape(spec,quote=True)}"'
-        html='<corig-plot data-corig-id="plot"'+digits+('' if tools else ' minimal')+'></corig-plot>'
-        actions={"select":select,"svg":save,"zoom":zoom,"pause":pause,"fft":fft,"png":png,
-                 "channels":set_channels,"resume":resume,
-                 "configure":lambda labels=None,colors=None,visible=None:configure(labels,colors,visible)}
-        panel=HistoryChart(html,read,actions,{"configure":configure,"channels":set_channels,
-                                                "pause":pause,"resume":resume,"zoom":zoom})
-        view=View(panel,"custom",name=name,mode="embedded",html=panel.html,**_style(style))
+        html='<corig-plot data-corig-id="plot"'+digits+('' if tools else ' minimal')+'>'+'</corig-plot>'
+        panel=HistoryChart(self,html=html,pixels=pixels,keys=keys,tail=tail,selection=selection,
+                           labels=labels,colors=colors,time_format=time_format)
+        view=View(panel,"custom",name=name,mode="fill",html=panel.html,**_style(style))
         if toolbar is not None or status is not None:
             return ui.instrument(workspace=view,toolbar=ui._band(toolbar),status=ui._band(status))
         return view

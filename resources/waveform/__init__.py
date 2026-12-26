@@ -4,16 +4,20 @@ import json
 import struct
 import time
 from collections import deque
-from itertools import chain, islice
+from itertools import chain, count, islice
 from math import isfinite
 import re
 from threading import Lock
+from weakref import WeakKeyDictionary
 
 from corig import action
 from corig.streams import Samples, SampleStream
 
 
 _COLOR = re.compile(r"#[0-9a-fA-F]{6}\Z")
+_STREAM_IDS = WeakKeyDictionary()
+_STREAM_IDS_LOCK = Lock()
+_STREAM_SEQ = count(1)
 
 
 def _decoded(value):
@@ -38,6 +42,19 @@ def _tail_rows(rows, window):
     return tuple(reversed(tuple(islice(reversed(rows), size))))
 
 
+def _stream_descriptor(source, channels):
+    """Describe a live input by stable identity without exposing its private buffer."""
+    with _STREAM_IDS_LOCK:
+        try:
+            identity = _STREAM_IDS.get(source)
+            if identity is None:
+                identity = f"stream-{next(_STREAM_SEQ)}"
+                _STREAM_IDS[source] = identity
+        except TypeError:
+            identity = f"stream-object-{id(source)}"
+    return {"kind": "stream", "id": identity, "channels": channels}
+
+
 class Waveform:
     def __init__(self, source: SampleStream, window: int = 512, *, sample_rate_hz=0, names=(), unit=""):
         """Use sample indices until the device's actual per-channel rate is known."""
@@ -45,6 +62,7 @@ class Waveform:
             raise ValueError("Invalid sample rate")
         self.rate = sample_rate_hz
         self.unit = unit
+        self._source = source
         self.names = list(names) or [f"CH {i+1}" for i in range(source.channels)]
         if len(self.names)!=source.channels or len(set(self.names))!=len(self.names):
             raise ValueError("Supply one unique name per channel")
@@ -66,17 +84,29 @@ class Waveform:
         self.has_plot = False
         self.export_path = self.export_request = self.exported = ""
         self._display = ()
+        self._generation = 0
         self.zoom(window)
-        self._unsubscribe = source.subscribe(self._push)
+        self._unsubscribe = source.subscribe(self._subscriber(self._generation))
 
-    def _push(self, batch: Samples) -> None:
+    def _subscriber(self, generation):
+        """Ignore late callbacks captured by an older source subscription."""
+        def receive(batch):
+            self._push(batch, generation)
+        return receive
+
+    def _push(self, batch: Samples, generation=None) -> None:
         with self._lock:
-            if self.stale:
+            if self.stale or (generation is not None and generation != self._generation):
                 return
             self._rows.extend(batch.rows)
             self._stamp = (time.time_ns() - (time.perf_counter_ns()-batch.received_ns))/1e6
             self._last = batch.first + len(batch.rows) - 1
             self._received += len(batch.rows)
+
+    @property
+    def source(self):
+        """The currently bound live SampleStream."""
+        return self._source
 
     def _channel_index(self, key) -> int:
         """Resolve a stable channel key or 0-based position before mutating anything."""
@@ -194,6 +224,79 @@ class Waveform:
             return cached
 
     @action
+    def bind(self, source):
+        """Bind this existing display to another live stream of the same width.
+        Channel configuration is preserved; the old display history is cleared
+        and the new source starts following immediately. Invalid sources leave
+        the current binding and visible history untouched. Subscription happens
+        outside the display lock so a source may publish synchronously; those
+        batches are buffered and replayed in order after the binding commits."""
+        channels = getattr(source, "channels", None)
+        if (source is None or isinstance(channels, bool) or not isinstance(channels, int)
+                or channels != self.channels
+                or not callable(getattr(source, "subscribe", None))):
+            raise ValueError("Expected a SampleStream with the same channel count")
+        with self._lock:
+            if source is self._source:
+                return {"source": _stream_descriptor(source, self.channels), "window": self.window,
+                        "paused": self._frozen is not None, "visible": list(self._visible_keys())}
+        pending = []
+        gate = Lock()
+        active = False
+        generation = None
+
+        def receive(batch):
+            with gate:
+                if not active:
+                    pending.append(batch)
+                    return
+                current = generation
+            self._push(batch, current)
+
+        # Never call user/source code while holding the display lock.
+        unsubscribe = source.subscribe(receive)
+        with self._lock:
+            if source is self._source:
+                duplicate = True
+            else:
+                duplicate = False
+                previous = self._unsubscribe
+                self._generation += 1
+                generation = self._generation
+                self._unsubscribe = unsubscribe
+                self._source = source
+                self._rows.clear()
+                self._frozen = None
+                # received stays cumulative like clear()/begin_session(); the new batch
+                # then changes display_frame()'s key even when sample numbering repeats.
+                self._last = 0
+                self._stamp = 0.0
+                self._display = ()
+                self.session = ""
+                self.stale = False
+        if duplicate:
+            try:
+                unsubscribe()
+            except Exception:
+                pass
+            with self._lock:
+                return {"source": _stream_descriptor(source, self.channels), "window": self.window,
+                        "paused": self._frozen is not None, "visible": list(self._visible_keys())}
+        if previous is not None:
+            try:
+                previous()
+            except Exception:
+                pass
+        with gate:
+            active = True
+            buffered = pending[:]
+            pending.clear()
+            for batch in buffered:
+                self._push(batch, generation)
+        return {"source": _stream_descriptor(source, self.channels), "window": self.window,
+                "paused": False, "visible": list(self._visible_keys())}
+
+    @action
     def zoom(self, window: int) -> None:
         """Select the horizontal span in samples, from 32 through 4096."""
         if not 32 <= window <= 4096:
@@ -273,13 +376,17 @@ class Waveform:
                 selected = frozen_rows[-window:]
             received = self._received
             keys, names, colors, _cleared, visible, revisions = self._channels()
+            source = _stream_descriptor(self._source, self.channels)
+            group = getattr(self, "selection", None)
+            selection = None if group is None or not hasattr(group, "selected") else {
+                "items": list(getattr(group, "items", ())), "selected": list(group.selected)}
         self._display = selected
         displayed = len(self._display)
         latest = [v if isfinite(v) else None for v in latest_row]
         return dict(session=self.session,stale=self.stale,window=window, paused=frozen is not None, received=received,
                     displayed=displayed, last=last, latest=latest, exported=self.exported,
                     export_request=self.export_request, keys=list(keys), names=list(names), colors=dict(colors),
-                    visible=list(visible), channel_revisions=dict(revisions))
+                    visible=list(visible), channel_revisions=dict(revisions), source=source, selection=selection)
 
     @action
     def export(self, path: str):
@@ -320,4 +427,6 @@ class Waveform:
         return key, self.channels, struct.pack("<d", last) + data.tobytes(), stamp
 
     def close(self) -> None:
+        with self._lock:
+            self._generation += 1
         self._unsubscribe()

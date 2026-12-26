@@ -1,6 +1,7 @@
 """Real WebView interaction and exact export checks. Only click inside this test window."""
 import csv
 import json
+import os
 import subprocess
 import time
 import tomllib
@@ -22,6 +23,29 @@ def wait(predicate):
     raise AssertionError("Expected transition did not occur")
 
 
+def channel_button_bounds(hwnd, name="CH 1"):
+    """Return the rendered screen bounds of a channel button from UI Automation."""
+    script = r'''
+    $ErrorActionPreference='Stop'
+    Add-Type -AssemblyName UIAutomationClient
+    $root=[System.Windows.Automation.AutomationElement]::FromHandle([intptr]::Parse($env:TARGET))
+    $cond=[System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::NameProperty,$env:LABEL)
+    $b=$root.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$cond)
+    if (!$b) { throw "No match for $env:LABEL" }
+    $r=$b.Current.BoundingRectangle
+    Write-Output ([int]$r.Left)
+    Write-Output ([int]$r.Top)
+    Write-Output ([int]$r.Width)
+    Write-Output ([int]$r.Height)
+    '''
+    result = subprocess.run(["pwsh", "-NoProfile", "-Command", script],
+                            env=dict(os.environ, TARGET=str(hwnd), LABEL=name),
+                            capture_output=True, text=True, timeout=20)
+    assert result.returncode == 0, result.stderr[-500:]
+    return [int(line) for line in result.stdout.split()]
+
+
 def fft_check():
     """A coherent sinusoid at 64 Hz and DC offset must retain frequency and amplitude."""
     source = (root/"tools/web/curves.js").read_text("utf8")
@@ -41,9 +65,10 @@ def exercise():
     def call(name,*args):
         cli("call",name,*args,app=app)
 
-    def capture(name):
+    def capture(name, size=None):
         path = out/(name+".png")
-        cli("capture","--output",path,app=app)
+        if size: cli("capture","--output",path,"--size",size,app=app)
+        else: cli("capture","--output",path,app=app)
         with Image.open(path) as src:
             return src.convert("RGB")
 
@@ -123,7 +148,14 @@ def exercise():
         assert zoom["x_max"]-zoom["x_min"]<511
         press(center,(center[0]+72,center[1]+26))
         assert preferences()["zoom"]["x_min"]<zoom["x_min"]
-        press(point(181,196),point(238,196))
+        # The channel rail width is user-adjustable; derive its centre from the
+        # rendered CH 1 button instead of assuming the old default window width.
+        channel_left, channel_top, channel_width, channel_height = channel_button_bounds(hwnd, "CH 1")
+        # channel_button_bounds returns the first named control (the checkbox).
+        # .channels has 7px left padding and the 7px rail sits directly left of it.
+        rail_x = channel_left - round((7 + 3.5) * scale)
+        rail_y = channel_top + channel_height // 2
+        press((rail_x, rail_y), (rail_x - round(57 * scale), rail_y))
         assert preferences()["width"]>210
         cli("theme","set","light",app=app)
         cli("language","set","zh-CN",app=app)
@@ -142,7 +174,7 @@ def exercise():
     try:
         call("tape.load","path="+str(path))
         call("tape.seek","cursor=1024")
-        restored=capture("restored")
+        restored=capture("restored", f"{round(before.width/scale)}x{round(before.height/scale)}")
         assert not cli("status","port.connected",app=app)["port.connected"]
         assert restored.size==before.size
         assert ImageChops.difference(restored.crop(region),before.crop(region)).getbbox()

@@ -144,6 +144,48 @@ class Matrix:
         self.cancel()
 
 
+class HistoryStats:
+    """Read-only table model for raw statistics from one HistoryChart controller."""
+    def __init__(self,chart,formatter=None):
+        if not callable(getattr(chart,"stats",None)) or not callable(getattr(chart,"state",None)):
+            raise TypeError("Expected a HistoryChart controller")
+        if formatter is not None and not callable(formatter):
+            raise TypeError("formatter must be callable or None")
+        self.chart,self.formatter=chart,formatter
+
+    def state(self):
+        try:
+            values=self.chart.stats()
+        except ValueError as error:
+            # A frozen FFT view is derived data: raw statistics are unavailable by contract.
+            if "raw statistics" in str(error):
+                values={}
+            else:
+                raise
+        data=self.chart.state()["data"]
+        labels,units=data.get("labels") or {},data.get("units") or {}
+        rows=[]
+        for key,summary in values.items():
+            row=dict(key=key,channel=labels.get(key,key),count=summary.get("count",0),unit=units.get(key,""))
+            for name in ("minimum","maximum","mean"):
+                value=summary.get(name)
+                if value is None:
+                    row[name]=""
+                elif self.formatter is not None:
+                    row[name]=str(self.formatter(value))
+                elif isinstance(value,bool):
+                    row[name]=str(value)
+                elif isinstance(value,(int,float)):
+                    row[name]=format(value,".6g")
+                else:
+                    row[name]=str(value)
+            rows.append(row)
+        return {"rows":rows}
+
+    def close(self):
+        pass
+
+
 def matrix(group,specs,selection,name,style):
     from corig.ui import View,_style
     if selection not in ("single","multiple"):
