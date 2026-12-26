@@ -63,11 +63,16 @@ for i,png in enumerate(sorted((out/"shots"/"0").glob("*.png"))):
     if i in (0,1,2,3,8,10,22):
         shutil.copyfile(png,out/png.name)
 assert report["ok"],str(report)[:1700]
-assert report["reports"][0]["pages"]==(26 if "--matrix" in sys.argv else 7)
+# Matrix: 20 theme/locale views + minimum, breakpoint pair, 3 sizes and minimum revisit.
+# Normal: initial view + minimum, breakpoint pair, 5 distinct sizes and minimum revisit.
+expected_pages=27 if "--matrix" in sys.argv else 10
+assert report["reports"][0]["pages"]==expected_pages,report["reports"][0]["pages"]
+assert len(list((out/"shots"/"0").glob("*.png")))==expected_pages
 app=cli("run",project,"--hidden")["app"]
 try:
     def status(key):
-        return cli("status",key,"--app",app)[key]
+        # Row-level readback requires the original values, not the bounded summary.
+        return cli("status",key,"--app",app,"--full")[key]
     def call(name,*args,**opts):
         return cli("call",name,*args,"--app",app,**opts)
     call("parameters.read_rows")
