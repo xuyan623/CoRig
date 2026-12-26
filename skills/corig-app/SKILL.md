@@ -7,7 +7,7 @@ description: CoRig 总入口。依据明确操作、工程和已选规格分派�
 
 ## 分派
 
-已从子技能进入时只用公共规则，不再分派。选一个操作和至多一个规格，不遍历技能目录；按下列顺序判断，命中即停。
+仅处理用户的 CoRig 上位机工程，不开发 CoRig 自身。已从子技能进入时只用公共规则，不再分派。选一个操作，创建时至多一个规格；不遍历技能目录，按下列顺序判断，命中即停。
 
     IF 仅审查 → [审查](../corig-review/SKILL.md)
     IF 仅交付 → [交付](../corig-deliver/SKILL.md)
@@ -22,40 +22,53 @@ description: CoRig 总入口。依据明确操作、工程和已选规格分派�
 只执行可信代码。未经授权不接触真实设备、外部工程或 Git。保留 CORIG_SCOPE。只控制本次启动回执中的 app；丢失回执立即停止发令，不猜 ID、不重发。依赖 SDK 的脚本用 corig python。
 离线工作区只限制验证方式，不削减交付能力：真实设备或外部路径照常实现，模拟、回环或演示只在显式选择时启用，不写死为唯一路径。
 
-    INPUT 用户要求、明确排除项、生效规格、现有入口与已知事实；排除项不加入界面或交付物
-    FOR 每项尚缺的业务结果，按下列顺序只查当前缺口，命中即停；已有事实不重复查：
-        明确输入、状态变化和可观察结果；公开能力足够或可局部定制时直接实现。
-        IF 缺名称 → corig find 关键词，按 suggestions 更正一次
-        IF 缺签名、导入、依赖或调用 → corig describe 名称 --brief --guide
-        IF guide_kind 为 fragment → 按 imports、requires 和签名补齐输入，不当作独立程序
-        IF 缺状态、动作、组合位置或限制 → 只查对应 --state、--actions、--composition、--limitations
-        WHEN 公开契约足以实现 → 停止查询并实现，不读私有源码；只用公开接口、常规 Python 或公开自定义视图，不访问或改写 SDK 私有字段、闭包或内部对象
-        IF 只有局部缺口 → 复用现有资源、视图和状态，允许自定义缺少部分
-        IF 公开契约与实际行为冲突 → 最小复现，局部检查实现并记录原因；不把私有实现当接口使用
-        IF 涉及数据 → 区分可丢弃的缓存、按次留存的记录与跨启动保留的用户数据
-            连续记录用 History.append 安全追加，导出默认独占新文件、显式覆盖才用 replace=True；用户数据不写入安装或缓存目录，失败不破坏旧数据
-            Windows 上 History.append 以读写句柄加共享只读在追加/尾裁剪/回滚/新建全程持句柄（其他 writer/deleter 被系统拒绝、普通 reader 可读，预持 writer 在修改前报 busy）；POSIX 仅合作侧车锁与校验（交付 Windows x64）。记录目录内 .corig-history.lock 保留（不依赖 TEMP、不列作记录）；写入前发现变化不改原文件，写入中/部分写/fsync 失败仅能确认尾部字节属于本次写入才回滚，回滚 fsync 失败报 unsynced，无法安全回滚时保留有效数据并把 unsafe 细节与冲突/重试诊断拼入异常；History.load 不持读锁（可能读到追加前快照/忽略未终止残尾）；Recorder/RecordGroup/Series.export 新建用独占共享句柄且只清理本次新建且 inode 匹配的失败产物
-        IF 观察运行状态 → corig inspect --app 默认摘要；--full 完整，--fields a.b,c 只取完整字段（缺失报错）；status 对标量原样、非标量默认摘要
-        IF 需要分页或落盘 → read target --since N --limit M 分页读列表、文本、字节和 Series 原始行；--output 只写新文件并返回 path/bytes/sha256 回执，stdout 只看回执；摘要用 $omitted 与 observation 标明省略和读取提示
-        IF 调用动作或读提示 → call 返回 {ok,result} 业务结果、batch 返回 {ok,results}，不套用状态摘要；call --output 写完整 result；$omitted 的 read 提示用可读点路径（如 Terminal hex 的 term.lines）
+## 工作流
 
-    VERIFY 只验证请求和生效规格需要的结果，走最短可用路径
+按当前已知事实与尚缺结果分支，命中即停；简单工程直接走所需步骤，不套完整产品流程，也不要求每次遍历目录、全示例或全组件查询。公共规则只在这里维护，分支按需引用。
+
+    INPUT 用户要求、明确排除项、生效规格、现有入口与已知事实；排除项不加入界面或交付物
+    IF 需求或交付规格明确 → 保留用户显式选择（含配置覆盖、品牌、主题、已有风格与定制），不扩范围、不猜规格；目标或操作冲突时先澄清；未要求不为简单需求加多语言/主题/打包/Git
+    FOR 每项尚缺的业务结果，按下列顺序只查当前缺口，命中即停；已有事实不重复查：
+        IF 官方完整组件已满足 → 直接组合公开资源、布局和模型；只查缺失的调用知识，不重建官方已有能力
+        IF 缺名称 → corig find 关键词，按 suggestions 更正一次
+        IF 缺调用事实 → 紧凑能力查询 corig describe 名称 --brief --guide，多个对象并入同一次空格并列查询。按 guide_kind 使用片段或配方，缺字段才深入。大列表先 --summary-only，按 --slice 0 10 取范围；验证回执用 verify --summary-only，需完整证据用 verify --evidence 目录 --details。
+        IF 公开契约足以实现 → 停止查询并实现，不读私有源码；只用公开接口、常规 Python 或公开自定义视图，不访问或改写 SDK 私有字段、闭包或内部对象
+        IF 官方组件部分覆盖或只有局部缺口 → 复用现有资源、视图和状态，允许自定义缺少部分，在现有资源之外补业务；不因局部缺口重写稳定专用实现
+        IF 特殊界面、已有风格或明确局部定制 → 保留自定义与用户显式设计，不按默认模板改写；默认视觉只补未指定处
+        IF 使用或验证官方复合资源（终端、参数表/网格、图表工具栏、工作区、窗口等）→ 以公开契约为单一来源：业务调用走公开方法、动作和模型；界面验证与交互优先公开 UI 目标（如 --targets、ui tree、verify steps/exercise 实际点击/输入/选择）。直接调用业务方法不能证明界面控件可见、可用或已到达，二者不互相代替
+        IF 公开契约与实际行为冲突 → 最小复现，局部检查实现并记录原因；不把私有实现当接口使用
+        IF 多设备批量操作 → selection=lambda 绑定目标；冻结预览，改稿/改选/换代次即 stale 重预览；提交中取消只停未发送；只重试仍失败字段，ACK 后核对回读。
+    VERIFY 只验证请求和生效规格需要的结果，走最短可用路径；未要求时不追加验证层、启动器检查或重复手工检查
         IF 已有证据 → corig verify 工程 --evidence latest --impact
-            已覆盖且未失效 → 复用；否则只补缺失或失效范围
+            证据对应当前源码、输入、实例、目标、场景、生效配置与环境且覆盖所需范围 → 复用，不重跑；只补缺失或失效范围
+            源码、目标、配置或环境已变，或 partial/invalidated/uncovered/不可信 → 不复用失效范围，只重验受影响范围
         IF 缺证据或范围失效 → corig verify 工程，只运行所需范围，按需加 --exercise、--scenario、--sizes 或 --responsive
             静态声明用 --declarations，动态注册随界面检查用 --registered；声明动作须实际执行并核对结果
-        IF 已有工程临时交互 → 优先 corig verify 工程 --steps steps.json（或 --steps - 读 stdin）；JSON 顶层非空数组、每项 [action,target,...]，复用 app.exercise 全部操作，无需改源码或预注册 app.exercise；步骤先执行再页面审查；与 --exercise/--evidence/--impact/--declarations 互斥，可配 --copy/--demo/--scenario/--registered/--reuse/--fresh/--output/尺寸/--replay；仅 JSON 字面量不求值表达式
-        IF --steps 诊断/复用 → 显式空 --steps 路径、格式/动作或 NaN/Infinity 常量在启动前 failed（stage=interaction；空路径 Invalid --steps path、常量带来源行列号、溢出数值按步骤号、回执含正常 verify 字段）；worker 校验临时步骤摘要，篡改拒绝执行；运行时 Exercise step N 按动作映射失败层；报告 exercise=null、steps_sha256 为规范化摘要，空白格式不影响摘要且仅同内容可复用；原 app.exercise/--exercise 继续适用
-        IF 需防止回调改写原工程 → 默认 verify 原地执行可信回调；显式用 corig verify 工程 --copy，复制入口所在整个项目目录（单文件入口同样复制整个目录）保持相对路径，拒绝 junction/链接/盘根/主目录，--output 必须位于原工程外，结束清理临时副本；copy 仅隔离文件副作用、不是安全沙箱，--reuse 与 --copy 不保证命中
-        IF 状态随操作变化 → 用 ("remember",路径,别名) 存基线，再以 ("delta",路径,别名,数值)、("same",路径,别名) 或 ("changed",路径,别名) 比较；delta 用 math.isclose(rel_tol=1e-9, abs_tol=1e-9) 且只接受有限数值（排除 bool）；remember 不计断言，delta/same/changed 才计入业务断言，别名限本次 exercise
-        IF 只需截图或导出 → 读返回 evidence 或 --evidence latest --output 新目录
-        IF 验证业务结果 → 从用户实际入口操作，核对可观察结果和真实产物：文件看内容与可重开，跨启动数据重开后读取；演示、直接调用内部函数或成功提示不代替实际路径
-        IF 失败 → 先读错误类型、对象、输入和首个失败点定位原因，只修正对应步骤并复查受影响范围；原因不明不原样重试，有副作用的动作不重放，不靠等待或吞异常掩盖失败
-        IF 报告含未验证项 → 核对 unverified_reasons（panel/reason/detail）与 hardware="uncovered"；not_ready、hidden、not_operable、offscreen_or_scrolled、panel_error、obscured 分列，隐藏的自定义面板也计入 unverified 并给 hidden，obscured 用多点采样判定部分/完全遮挡，未验证或部分覆盖不算通过
-        IF 缺授权、设备或输入 → 标为未验证
-        未要求时不追加验证层、启动器检查或重复手工检查
-    FINISH 按实际回执报告结果、失败和未验证范围：asserted 仅证对应断言，executed 仅证交互执行，inspected 仅证布局检查，captured 仅证截图，verified 仅证静态或交付检查；uncovered、invalidated、partial 不算通过，hardware 单列 uncovered，仅声明未执行不算验证，模拟路径不代替真实功能。
+        IF 读验证结论 → verdict=failed 查 failures，partial 按 unverified_reasons、not_covered 补缺口；passed/complete=true 仅证明请求范围，coverage_layers/project_completion=not_evaluated 非工程完成；ok/exit 0 不等于通过
+        IF 需求已有可复查证据 → 停止。不要重复启动、截图或再跑全量验证。需控件测量或面板时序时先读 evidence，必要时 --details。--full 扩大视口范围
+        IF 状态不可信 → 先查 errors 与原始证据，恢复后再验证。
+        IF 验证业务结果 → 从用户实际入口操作，核对可观察结果和真实产物：文件看内容与可重开，跨启动数据重开后读取；演示、直接调用内部函数或成功提示不代替实际路径；真实设备/外部路径与离线模拟、演示、回放、截图分开报告，未实机验证标为未覆盖
+        IF 失败 → 按结构化错误（类型、对象、输入、首个失败点或纠正提示）定位原因，只修正对应一步并复查受影响范围；原因不明不原样重试，有副作用的动作不重放，不靠等待、吞异常、删功能、隐藏内容、压缩到不可读或全改单列来消警告；缺条件时记录并停止该路径
+        IF 缺授权、设备或输入 → 标为未验证；不伪造现场，不擅自绕过授权
+        IF 仍有未覆盖的必需范围且可安全补验 → 只补该缺口所需验证；否则在报告中列为未覆盖并停止扩大到无关范围
+    FINISH IF 请求与生效规格已满足且有充分证据 → 报告实际结果与未验证范围，停止。
+
+## 界面默认
+
+用户未指定视觉时采用克制专业默认。默认原则：内容优先、主工作区优先、工具栏紧凑、对齐、分割清晰、颜色表状态，避免重复标题装饰；显式品牌、主题、特殊主题、大屏与局部样式优先。只按公开组件能力响应式调整，不能靠删功能、隐藏重要内容、把文字压到不可读、改死单列或去掉正常留白来消警告。
+主要数据和主要操作优先。比较多对象用表格、矩阵或共享曲线。明确空间归属，帮助按需，避免纯装饰，不为通过检查添加无业务内容的标题、工具栏、空白或占位。
+规则与可覆盖细节见[界面](references/interface.md)；不按固定禁标题或限色数判用户设计错。显式工程外观与定制优先。
+
+## 多代理交接
+
+主代理保留用户目标、授权、生效规格、已确认工程约束和最终集成；拆分任务时只向负责人提供：
+
+- 任务范围、写入边界、验收与证据要求；
+- 相关技能入口（如本技能公共规则、[修改](../corig-modify/SKILL.md)、[审查](../corig-review/SKILL.md)或对应 references），由负责人按需阅读，不复制整套技能；
+- 已确认的工程约束、用户决定、当前事实和未决项，只给与任务相关的部分。
+
+子代理从提供的入口进入后不再遍历技能目录，只改授权范围，回报改动、证据和未覆盖；主代理复核集成结果和最终差异。
 
 截图只证明画面，行为看操作和状态，文件看实际内容与可重开。关闭自己启动的实例，分开说明结果、失败与缺口。
 
-能力以当前工具包的公开契约和 `corig describe --guide` 为准；本技能只保留决策与索引，不复制接口清单。仅在对应问题未解决时读专题：布局见[界面](references/interface.md)，并发回读、设备与数据见[集成](references/integration.md)，自定义见[扩展](references/customization.md)，异常见[排查](references/troubleshooting.md)。
+能力以当前工具包的公开契约和紧凑查询 `corig describe 名称 [名称 ...] --brief --guide` 为准（缺字段才深入，全量用 `--contract`）；本技能只保留决策与索引，不复制接口清单。仅在对应问题未解决时读专题：布局见[界面](references/interface.md)，并发回读、设备与数据见[集成](references/integration.md)，自定义见[扩展](references/customization.md)，异常见[排查](references/troubleshooting.md)。

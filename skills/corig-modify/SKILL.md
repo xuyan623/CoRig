@@ -7,12 +7,29 @@ description: 修改指定已有工程，保留无关行为、数据与交付配�
 
 遵循[公共规则](../corig-app/SKILL.md#公共规则)，跳过总入口分派。
 
-    REQUIRE 目标工程及变更范围
-    IF 找不到入口或多工程歧义 → 停止并澄清，不创建替代工程
-    READ 入口和保存配置，依赖不清时 corig project inspect 工程 --capabilities
+    REQUIRE 目标工程、变更范围与授权；以现有工程为唯一基线，不重建替代工程
+    IF 找不到入口或多工程歧义 → 停止并澄清
+    READ 入口、保存配置、实际运行态和生效规格；不因本次修改猜规格或重置用户选择
+    IF 依赖或能力不清 → corig project inspect 工程 --capabilities；缺具体调用知识才用紧凑能力查询 corig describe 名称 [名称 ...] --brief --guide（多目标空格并列、不用逗号，一次进程；UTF-8 JSON 数组逐项判断 error/hint，未知对象不吞其他结果；fragment 按 imports、requires 和签名补齐；缺字段才深入，--contract 才取全量）
     IDENTIFY 变更涉及的输入、状态、消费者和已有数据；区分可丢弃缓存、按次记录与跨启动保留数据
+    INVENTORY 保留业务规则、协议/单位/时序、已有数据、操作习惯与明确定制；区分真实需求与旧框架限制造成的绕行、重复工具、纯装饰或过检查结构
+    IF 需求与交付规格明确 → 只实现请求差异，保留用户选择、无关行为与既有配置，不扩范围
     IF 需要破坏性迁移或外部写入且未授权 → 停止该步骤
-    CHANGE 保留未涉及的功能、生效规格和用户修改，仅实现请求差异；持久写入先保护旧数据（History.append 或 replace=True），失败不破坏已有记录
-    VERIFY 按已有证据复查变更路径和共享状态关联行为，只补所需范围；从实际入口核对业务结果，跨启动数据重开后读取；已有工程临时交互优先 corig verify 工程 --steps <json|->（复用 app.exercise 全部操作，无需添加 app.exercise；与 --exercise 互斥，可配 --copy）；相对断言用 remember/delta/same/changed（delta 用 isclose 容差并排除 bool）；需要防止回调改写原工程时用 --copy
+    CHANGE 只实现请求差异；优先公开接口，不用私有结构替代
+        IF 官方组件完整覆盖所需变化 → 直接组合并复用同一真实状态，只查缺失调用知识，不重查已有事实
+        IF 官方部分覆盖 → 在现有资源、视图与状态之外用业务代码或公开自定义补齐；不重写稳定专用实现
+        IF 特殊界面、已有风格或明确定制 → 保留自定义与显式样式，不按默认原则强行改版
+        IF 官方能力已解决旧缺陷 → 只在有等价证据且已授权范围内简化对应绕行、重复、装饰或过检查结构，不为了使用新 API 重写稳定专用实现
+        IF 有界面且未指定视觉 → 沿用或收敛到克制专业默认（应用名交给窗口、内容优先、主工作区优先、工具栏紧凑、对齐、分割清晰、颜色表状态、帮助按需、比较用表格/矩阵/共享曲线、语义色）；显式品牌/主题/布局优先；遮挡问题先定位空间归属，不加无业务占位
+        IF 涉及官方复合资源交互 → 按[公共规则的工作流](../corig-app/SKILL.md#工作流)区分业务调用与界面验证，保留稳定专用实现，不改写私有结构
+        IF 涉及持久写入 → 保护旧数据（History.append 或 replace=True），冲突或失败诊断不盲重放；并发与回滚语义见[集成](../corig-app/references/integration.md#数据寿命与存放)
+        IF 实现失败 → 按结构化错误定位输入、对象或首个失败点，只改对应处并复查；不隐藏告警、不删功能、不把内容压到不可读或全改单列来消警告
+    VERIFY 只验证变更影响、共享状态关联行为和生效规格需要的结果，未要求时不追加验证层
+        IF 已有证据的源码、目标、配置、环境与当前一致并覆盖所需范围 → 复用；否则只补受影响、缺失或失效范围
+        IF 需要界面验证 → 优先 corig verify 工程 --steps <json|->（复用 app.exercise 全部操作，无需添加 app.exercise；与 --exercise 互斥，可配 --copy）；相对断言用 remember/delta/same/changed（delta 用 isclose 容差并排除 bool）
+        IF 需要防回调改写原工程 → 用 --copy，未锁定源工程声明项目外 [python].paths 时同时给 --workspace-root，--output 须在原工程与工作区根外；copy 仅隔离文件副作用、不是安全沙箱，结束清理副本
+        IF 需要联合页面/多范围校验 → 读回执先看 verdict、coverage/complete、failed_pages/failed_stages/errors_count/issue_count/affected_* 与 failures 全量（page/error/stage），同名内容跨范围不抵消，partial 不是完整通过；普通按钮滚动可达看 reachable/reachability/probe，禁用单独核对联锁，裁切、遮挡、恢复失败仍失败
+        IF 核对业务结果 → 从实际入口操作并查看实际画面；文件看内容、导出规则与可重开，跨启动数据重开后读取；真实设备/外部路径与离线模拟、演示分开报告
+        IF 仍有未覆盖的必需范围 → 只补该范围必要验证；缺授权/设备/输入则标未覆盖，不伪造成功
     IF 用户要求新交付 → 再进入交付
-    FINISH 核对差异，报告影响和剩余风险，不自行升级固定运行时
+    FINISH IF 请求差异已实现且所需范围有充分证据 → 核对差异，报告影响、验证范围与剩余风险并结束；不自行升级固定运行时或重写无关功能

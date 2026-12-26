@@ -58,7 +58,9 @@ for rule in ("尚缺的业务结果", "公开契约足以实现", "最小复现"
 for kind in ("quick","tool","portable","product"):
     assert "只依据生效配置追加检查，用户关闭的产物无需生成" in (
         tree/f"corig-{kind}/SKILL.md").read_text("utf8"), kind
-# Round 5 entries: bounded observation, safe history, dynamic channels,
+assert len(main.encode())<9500
+routed=main+"\n"+"\n".join(p.read_text("utf8") for p in (tree/"corig-app/references").glob("*.md"))
+# Low-level contracts must stay reachable through the topic routes.
 # structured verification reasons and UI option contracts stay in the index.
 for rule in ("离线工作区只限制验证方式", "只用公开接口、常规 Python 或公开自定义视图",
              "不访问或改写 SDK 私有字段", "区分可丢弃的缓存", "History.append",
@@ -66,16 +68,38 @@ for rule in ("离线工作区只限制验证方式", "只用公开接口、常�
              "--output", "$omitted", "observation", "remember", "delta",
              "unverified_reasons", "hardware", "--copy", "--reuse",
              "math.isclose(rel_tol=1e-9, abs_tol=1e-9)", "term.lines",
-             "隐藏的自定义面板", "多点采样", ".corig-history.lock", "冲突/重试", "inode",
-             "--steps", "steps_sha256", "exercise=null", "Exercise step N",
-             "JSON 字面量", "不求值表达式", "stage=interaction", "Windows", "POSIX",
-             "busy", "unsynced", "unsafe", "History.load", "Invalid --steps path",
-             "NaN/Infinity", "正常 verify 字段", "篡改"):
-    assert rule in main, rule
+             "隐藏的自定义面板", "多点采样",
+             "--steps", "JSON 字面量", "不求值表达式",
+             "界面默认", "克制专业", "纯装饰", "帮助按需", "表格、矩阵或共享曲线",
+             "空间归属", "不为通过检查添加无业务内容", "多代理交接", "不复制整套技能",
+             "相关技能入口", "已确认的工程约束", "not_covered", "inactive_tab",
+             "capture_stable", "capture_retries", "Surface 尺寸失配", "最多 3 次",
+             "--pages list", "visited_pages", "unvisited_pages", "reason=not_selected",
+             "tabs-only", "ui.modes", "visibility_mismatch", "unexpected_hidden"):
+    assert rule in routed, rule
+# Low-level safety details live in the referenced skill files; the short main skill routes to them.
+all_skill = "\n".join(p.read_text("utf8") for p in (tree/"corig-app").rglob("*.md"))
+for rule in (".corig-history.lock", "冲突/重试", "inode"):
+    assert rule in all_skill, rule
 references = tree/"corig-app/references"
 interface = (references/"interface.md").read_text("utf8")
 for rule in ("ui.file", "name_browse", "ui.plot", "corig.signals.Series", "ui.log",
-             "tools=False", "HistoryChart", "configure", "channel_meta", "Waveform", "cleared"):
+             "tools=False", "HistoryChart", "configure", "channel_meta", "Waveform", "cleared",
+             "克制专业", "应用名", "纯装饰", "帮助按需", "主要数据和主要操作",
+             "表格、矩阵或共享曲线", "空间归属", "不靠关闭检查", "无业务内容的标题",
+             "可关闭", "旧绕行", "ParameterGrid", "search_text", "search_extra",
+             "visible_keys", "set_filter", "clear_filter", "parameter_table",
+             "filters=False", "receive_controls", "transmit_controls", "log_tools",
+             "ui.badge", "data-corig-id", "bind(source)", "follow(tail=None)",
+             "History.load", "available", "snapshot", "Waveform.bind", "themes.audit",
+             "themes.contrast", "select(name, reference)", "fft(key)", "ui.receive_status",
+             "ui.settings", "ui.shell", "Only one ui.settings() entry is allowed per window",
+             "36px", "obscured", "history_channels", "history_toolbar", "history_stats",
+             "waveform_channels", "waveform_toolbar", "min_column_width", "grid_column_min",
+             "ui.instrument", "data-corig-scope", "data-corig-name", "chart.plot",
+             "panel.<instance>.pause", "duplicate_control", "Ambiguous panel control",
+             "panel.plot.pause", "plot_actions", "let corig", "theme set --app",
+             "ui.modes", "mode.N", "visibility_mismatch", "unexpected_hidden", "--pages all"):
     assert rule in interface, rule
 integration = (references/"integration.md").read_text("utf8")
 for rule in ("History.append", "replace=True", "Recorder.start", "state_summary",
@@ -83,10 +107,12 @@ for rule in ("History.append", "replace=True", "Recorder.start", "state_summary"
              "--output", "$omitted", "observation", ".corig-history.lock", "TEMP",
              "冲突/重试", "RecordGroup.start", "Series.export", "inode",
              "CreateFileW", "FILE_SHARE_READ", "PermissionError", "busy",
-             "Windows", "POSIX", "unsynced", "unsafe", "History.load"):
+             "Windows", "POSIX", "unsynced", "unsafe", "History.load",
+             "Job.state()", "worker_alive", "busy: key",
+             "TimeoutError('Job timed out')", "Service.close", "BaseException"):
     assert rule in integration, rule
 customization = (references/"customization.md").read_text("utf8")
-for rule in ('mode="fill"', "embedded", "padding", "overflow", "data-density", "data-theme", "hidden", "多点采样"):
+for rule in ('mode="fill"', "embedded", "padding", "overflow", "data-density", "data-theme", "hidden", "多点采样", "可关闭", "空间归属", "无业务占位", "CustomEvent", "window.rigTheme", "palettechange", "data-corig-scope", "data-corig-name", "corig.call(method, args, sourceElement)", "duplicate_control", "Conflicting panel scopes", "Ambiguous panel control", "window.rigTheme=palette", "plot_actions", "Unknown embedded plot scope", "Supply at least one embedded plot controller", "theme set --app", "let corig", "size/radius/spacing/control_height"):
     assert rule in customization, rule
 troubleshooting = (references/"troubleshooting.md").read_text("utf8")
 for rule in ("unverified_reasons", "not_ready", "hidden", "not_operable",
@@ -96,7 +122,22 @@ for rule in ("unverified_reasons", "not_ready", "hidden", "not_operable",
              "may remain", "--steps", "steps_sha256", "exercise=null",
              "Exercise step N", "stage=interaction", "Windows", "POSIX", "busy",
              "unsynced", "unsafe", "Invalid --steps path", "NaN/Infinity",
-             "正常 verify 字段", "篡改"):
+             "正常 verify 字段", "篡改", "空间归属", "旧框架", "离线工作区",
+             "ParameterGrid.search", "ui.badge", "receive_controls", "chart.bind(source)",
+             "follow(tail)", "Selection.zoom", "Waveform.bind(source)", "ui.settings()",
+             "Only one ui.settings() entry is allowed per window", "ui.shell(..., settings=True)",
+             "36px", "obscured", "Toast", "not_covered", "inactive_tab",
+             "capture_stable", "capture_retries", "expected_image_size", "最多 3 次",
+             "--state_access", "--conditions", "--choices", "ui.alarms",
+             "Unsupported style: name", "Unknown state field", "migrate apply",
+             "operability", "lock_kind", "lock_reason", "requested_size",
+             "layout_version", "observed_revision", "revision", "partial 退出 0",
+             "window.rigTheme", "palettechange", "verification.pages", "pages list",
+             "unvisited_pages", "not_selected", "via=declared", "--targets",
+             "Panel.invoke(method, payload, scope='')", "plot_actions", "let corig",
+             "theme set --app", "ui.modes", "layout.modes", "mode.N",
+             "visibility_mismatch", "unexpected_hidden", "Verification evidence is busy",
+             "6 次并发×12 页"):
     assert rule in troubleshooting, rule
 for kind, rule in (("create", "History.append"), ("modify", "replace=True"),
                    ("modify", "--copy"), ("modify", "isclose"),
@@ -104,11 +145,20 @@ for kind, rule in (("create", "History.append"), ("modify", "replace=True"),
                    ("tool", "History.append"), ("review", "hardware=uncovered"),
                    ("review", "--copy"), ("review", "--steps")):
     assert rule in (tree/f"corig-{kind}/SKILL.md").read_text("utf8"), (kind, rule)
+for kind, rules in (
+    ("create", ("克制专业", "可关闭", "真实设备")),
+    ("modify", ("操作习惯", "明确定制", "旧框架", "绕行", "过检查", "空间归属")),
+    ("review", ("显式要求", "纯装饰", "帮助按需", "主要数据/操作", "空间归属", "旧框架", "不按固定禁标题", "真实设备")),
+):
+    text = (tree/f"corig-{kind}/SKILL.md").read_text("utf8")
+    for rule in rules:
+        assert rule in text, (kind, rule)
 # Distinguish fragments requiring caller inputs from complete recipes.
 brief=cli("describe","App.service","--brief","--guide")[0]
 assert brief["signature"] and brief["guide_kind"]=="fragment" and brief["imports"] and brief["requires"]
 assert cli("describe","App.service","--brief","--examples")[0]["example"]
-assert cli("describe","button","--brief","--guide")[0]["guide_kind"]=="recipe"
+button_guide = cli("describe","button","--brief","--guide")[0]
+assert button_guide["guide_kind"]=="fragment" and button_guide["guide"] and button_guide["imports"]
 # Gap queries offer corrections, and explicit creation never overwrites a project.
 found=cli("find","curves")
 assert "curves" in found["resources"]
