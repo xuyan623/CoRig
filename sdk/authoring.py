@@ -1130,7 +1130,9 @@ def _reject_ui_verb(o,request):
 
 def preview_ui(o,exe,start,request):
     from wire import CliError
-    _reject_ui_verb(o,request)
+    # Plain preview shares startup but has no UI verb or target.
+    if o.op=="ui":
+        _reject_ui_verb(o,request)
     if o.op=="ui" and o.app:
         if o.action in DISCOVERY_UI_ACTIONS:return describe_api(o)
         try:
