@@ -6,6 +6,8 @@
 
 CoRig combines serial communication, live plots, parameter editing and recording in one desktop toolkit. Write the application in Python or ask a coding agent to build and inspect it through the same `corig.exe` that launches the GUI.
 
+> Get signed Windows x64 releases and SHA-256 checksums from [GitHub Releases](https://github.com/xuyan623/CoRig/releases). Local test builds use a temporary key and are intended for isolated testing.
+
 > Show six channels from my microcontroller. Keep recording while I pause the display, then export the selected interval to CSV. Start with offline data.
 
 ![SignalDesk replay with six live traces and per-channel values](docs/images/signal-dark.png)
@@ -31,12 +33,22 @@ Install the [CoRig skills](skills/corig-app/SKILL.md) from the launcher. Start a
 | `corig-portable` | A standalone application for another PC |
 | `corig-product` | Project-specific branding, verification and release materials |
 
-The CLI can check a project and capture its internal UI without opening a visible window. Hidden execution can still run device code. Use offline inputs for testing.
+The CLI can check a project and capture its internal UI without opening a visible window. Hidden execution can still run device code. Use offline inputs for testing. When an unlocked source project declares shared modules outside its directory via `[python].paths`, `corig verify --copy` also needs `--workspace-root DIR` containing the project and those declared paths; simple standalone projects (or locked bundles carrying `_corig_python`) can use `--copy` without it.
 
 ```powershell
 corig check .\main.py
 corig ui review .\main.py --quick --output .\review
 ```
+
+Read `verdict`, `coverage`/`complete`, `errors`, `state_trusted`, `execution_ok`, `unverified_reasons` and `not_covered` before accepting a run: `ok` only means no hard error, a `partial` result is not complete coverage, and navigation or restore errors can mark state untrusted. Follow-up probes only fill gaps in the same scope; a page missing from one profile is reported as `not_present_in_profile`, not as a failure. Scope now includes the business-page path (root/tab/mode/declared-view ancestry); hidden structural gaps are filled only within the same scope, never across business pages. Verify and UI review report `failed = len(failures) = failed_pages + errors_count + failed_stages`, full `failures` entries (page/error/stage), `issue_count`/`issue_types`, `failed_reports`, and `affected_pages`/`affected_controls` deduplicated by stable page/control identity; `examples` stays a 3-item preview. Ordinary non-primary business buttons clipped only by a scroll container are probed with bounded read-only scrolling and restored: reachable buttons expose `reachable`/`reachability`/`reachable_rect`/`reachable_via`/`probe` and no longer report `action_offscreen`. Disabled actions retain their business locks. Clipping, obstruction and failed restoration remain failures. Inconclusive probes are reported as unverified.
+
+Without an explicit `ui.window(...)` or a restored position, visible startup measures the first frame and sets the initial window once from content; explicit sizes, maximized/full-screen, saved placement and manual resizing win. Narrow toolbars and filter bars fold low-priority actions into a localized More menu while keeping original control IDs and bindings; parameter tables reflow into a two-line compact layout below 460px; tiny windows use one vertical scroll container with a sticky status bar. Initial-window measurements currently cover a single 150%-scaled desktop; multi-monitor and other DPI settings remain untested.
+
+Verification now reports content-usability grades (`unusable` / `quality_risk` / `uncovered` / `normal`) from real plot, data and editing areas, per-control `business_state`, and `panel_diagnostics` with request phases and elapsed time. Hidden, unmounted, reloaded or closed panels cancel immediately; only a genuinely silent panel times out at the 1500 ms budget, and late replies are discarded. `verify` and Lab metrics use explicit `report_mode`, `starter` and `complete` proof rules, so compact `--issues` receipts with no passing rows are not mistaken for empty verification. `ui tree` / `ui check` expose stable `composites[]` automation targets for serial, terminal, parameter grids, plots, files, workspaces and overflow menus; UI verbs run real DOM events and confirm against the re-read model while device-effect actions stay marked `ui_only: false`. `corig describe` accepts several names in one call; `--brief --guide` returns the shortest fragment, standalone `--guide` keeps full recipes, and CLI failures return structured `code`/`object`/`allowed`/`missing`/`correction` fields. `verify --steps` accepts UTF-8 with or without BOM and distinguishes sender-side encoding damage. Secondary windows separate `requested_visible` from actual `visible`, `active_hidden` and `closed`, while instance records distinguish the launcher, native host and Python worker (`role`, `launcher`). Lab task scratch lives in `.lab/tmp` (`CORIG_LAB_TEMP`) with bounded task-local cleanup; this is a permission policy, not an OS sandbox. See [usage](docs/USAGE.md) for the full contracts and limits.
+
+### Performance
+
+On 2026-12-24 the Beta 10 F4 candidate `faa5404b…` completed a same-load alternating paired comparison against the old da36 baseline (407.8 s; system CPU busy about 34.6%–86.9%). No paired slowdown reached 15%: warm-start paired delta was -10.5 ms (-0.44%), big-inspect output stayed bounded, sequential internal capture was -17.1 ms (-11.8%), the 60 s long-run kept host+worker stable with no leftover processes, and the only >=15% flag was a faster release (-82.1%). Long-run coverage is 60 s; real devices, visible-window interaction and multi-monitor DPI remain untested, and these deterministic numbers do not measure external AI development efficiency. See the [evaluation report](docs/EVALUATION.md#beta-10-f4-同负载配对性能f4-测量候选-faa5404b) for samples, paired deltas and limits.
 
 ## Write a control panel
 
