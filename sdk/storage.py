@@ -118,7 +118,23 @@ def execute(o):
                     if item!=marker:
                         item.unlink()
                         count+=1
-        return dict(removed=count)
+        # Managed verification snapshots are cleaned per project under the
+        # store lock (never through the generic file sweep above, which
+        # knows nothing about in-use snapshots or unfinished reservations).
+        # Cleanup reaps only snapshots beyond each project's retained
+        # newest eight; it never purges the retained snapshots.
+        # Only a marked, non-linked verification cache is adopted, and only
+        # real per-project identity directories inside it are visited.
+        verification=0
+        folder=DIR["cache"]/"verification"
+        marker=folder/".corig-cache"
+        if folder.resolve()==folder and marker.is_file() and marker.read_text()=="CoRig":
+            from verification import store
+            for root in folder.iterdir():
+                if len(root.name)!=64 or any(ch not in "0123456789abcdef" for ch in root.name):continue
+                if root.resolve()!=root or not root.is_dir():continue
+                verification+=store.clean(root)
+        return dict(removed=count,verification=verification)
     if o.cache==Path("."): raise ValueError("Specify a dedicated cache directory")
     return configure({k:getattr(o,k) for k in ("data",*AREAS) if getattr(o,k)},o.operation=="migrate",o.legacy)
 

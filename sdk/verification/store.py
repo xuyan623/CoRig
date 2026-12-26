@@ -149,16 +149,82 @@ def reserve(root,key):
         return folder
 
 
+def _evict_managed(root,keep=8,protect=None,strict=False):
+    """Shared safe eviction for publish (best-effort) and clean (strict).
+
+    The caller must already hold ``locked(root)``. Candidates come from
+    ``snapshots(root)``: the single per-project pool of completed managed
+    snapshots (real ``v-<32hex>`` directories holding both ``.managed`` and
+    ``manifest.json``; links, unfinished reservations and non-managed
+    entries are never enumerated). Only snapshots beyond the newest
+    ``keep`` are removed, after re-validating each candidate at deletion
+    time; the ``protect`` folder (the snapshot publish just wrote) is
+    never removed in this pass. ``shutil.rmtree`` does not follow linked
+    directories inside a candidate. With ``strict`` a removal failure
+    propagates; without it the failure is skipped so a completed publish
+    is never rolled back over eviction of an old snapshot.
+    A partially failed ``rmtree`` (for example a read-only or locked file
+    inside the candidate) can delete some entries and then raise, leaving
+    a residue shell. Once either marker is gone the shell is no longer
+    enumerated by ``snapshots()``, so neither path accounts for it or
+    recursively removes it afterwards; strict mode still reports the
+    failure that produced the shell.
+    """
+    protected=Path(protect).resolve() if protect is not None else None
+    removed=0
+    for folder in snapshots(root)[keep:]:
+        try:
+            if protected is not None and folder.resolve()==protected:continue
+            if folder.resolve()!=folder:continue
+            if not (folder/".managed").is_file():continue
+            if not (folder/"manifest.json").is_file():continue
+            shutil.rmtree(folder)
+        except OSError:
+            if strict:raise
+            continue
+        removed+=1
+    return removed
+
+
 def publish(root,folder,reports):
-    """Never delete or adopt a user-selected output directory."""
+    """Publish a snapshot, then best-effort evict beyond the retained eight.
+
+    Never delete or adopt a user-selected output directory. Eviction runs
+    through the same safe path as explicit cleanup, but its failure must
+    not roll back the completed publish. ``clean`` reaps only leftovers
+    that still carry both ``.managed`` and ``manifest.json`` at cleanup
+    time; a shell left by a partially failed removal has lost a marker,
+    is no longer enumerated, and is not auto-cleaned.
+    """
     with locked(root):
         for index,row in enumerate(reports):
             seal_checkpoints(folder,index,row)
         atomic(folder/"manifest.json",reports)
-        for old in snapshots(root)[8:]:
-            if old==folder:continue
-            try:shutil.rmtree(old)
-            except OSError:pass
+        _evict_managed(root,protect=folder)
+
+
+def clean(root):
+    """Explicit cleanup reaps only managed snapshots beyond the newest eight.
+
+    This is excess-only cleanup, not a full purge: the newest eight
+    retained snapshots are always kept, so latest/reuse keep working, and
+    repeated calls are idempotent (a second call removes nothing).
+
+    Runs under the per-project lock, so snapshots being read, exported or
+    published by a cooperating process are never deleted mid-use. Only
+    completed managed snapshots (real ``v-<32hex>`` directory holding both
+    ``.managed`` and ``manifest.json``) beyond the newest eight are removed.
+    Unfinished reservations have no manifest yet, may still be running, and
+    are always left alone, as are non-managed entries and user outputs
+    outside the managed cache root. A removal failure propagates instead
+    of being reported as a successful cleanup. Residue shells that have
+    already lost a marker (for example from an earlier best-effort publish
+    eviction) are invisible to ``snapshots()`` and are not recursively
+    cleaned here; clean only accounts for enumerated excess snapshots
+    that still carry both markers.
+    """
+    with locked(root):
+        return _evict_managed(root,strict=True)
 
 
 def folder_root(folder):

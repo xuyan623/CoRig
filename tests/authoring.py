@@ -232,4 +232,11 @@ assert (export_target/"0"/"000.png").read_bytes()==b"png"
 for _ in range(10):
     store.publish(root,store.reserve(root,None),[dict(verdict="passed")])
 assert len(store.snapshots(root))==8
+# Explicit cleanup reaps beyond-retention leftovers, spares unfinished reservations.
+pending=store.reserve(root,"scope")
+for _ in range(2):
+    leftover=store.reserve(root,None)
+    (leftover/"manifest.json").write_text("[]","utf8")
+assert len(store.snapshots(root))==10
+assert store.clean(root)==2 and len(store.snapshots(root))==8 and pending.is_dir()
 print("Authoring checks passed")
