@@ -1,5 +1,6 @@
 """Resolve UI, resource and runtime contracts."""
 import inspect
+import json
 from functools import lru_cache
 
 import catalog
@@ -53,6 +54,9 @@ def runtime_api():
         ui.ParameterGrid.connect:("bridge = grid.connect(app, send, timeout=2)","Bind a new context on reconnect. Resolve with actual keyed values."),
         App.submit:("app.submit(read, key='sensor', on_done=display)","Timeout is cooperative. A pending callback reserves the key."),
         Series.state:("history.state(800, tail=10)","Display envelope only. Use samples for analysis."),
+        Series:("history = app.series({\"speed\": \"rpm\"}); history.append(0, speed=12)","Bounded in-memory history. Usually created with app.series(channels); methods are described under series.* (or Series.* alias)."),
+        series.Selection:("region = history.selection([\"speed\"], start=0.2, end=0.5)","One raw range and channel set over a Series; keys/bounds are readable attributes changed only by channels()/zoom(); use ui.plot(history, selection=region) to link views."),
+        series.HistoryChart:("chart = history.view(name=\"chart\").device","Public controller and state owner for one Series.view placement; configure/channels/zoom/pause/resume/follow/bind mutate this view only. Read chart.state()[\"data\"] or chart.read() for the viewport frame."),
 
     }
     # Only trusted SDK modules participate. Never import project drivers to inspect them.
@@ -93,15 +97,24 @@ def ui_row(name,fn):
     events.extend(k for k in inspect.signature(fn).parameters if k.startswith("on_") and k not in events)
     if name=="file":
         events.extend(k for k in ("on_change","set_value") if k not in events)
-    if name in ("plot","scope"):
-        events.extend(["pause","resume","zoom","clear","export"])
+    if name=="plot":
+        controller=sorted(k.partition(".")[2] for k in runtime_api() if k.startswith("HistoryChart."))
+        events=list(dict.fromkeys(controller))
+    elif name=="scope":
+        events=list(dict.fromkeys(a for a in RESOURCE_SPECS.get("waveform",{}).get("actions",[])
+                                  if a not in ("view","close")))
     return dict(name=name,signature=str(inspect.signature(fn)),events=events,
-                limitations={"parameter_table":"Return actual readbacks or resolve the current ticket on the app thread.",
-                             "scope":"Groups a Waveform view by unit. One source clock.",
+                limitations={
+                             "scope":"Stacked Waveform panes share one clock. group_by: unit/channel/all; legend: auto/right/hidden/floating; units needs one entry per channel. The passed wave owns configure(names, colors, visible), channel_meta(), bind(source) for another same-channel SampleStream, zoom(window 32..4096), pause/resume, view(variant=plot/compact/statistics, show_legend=...) and state() (source/selection/keys/names/colors/visible/channel_revisions/window/paused/stale). legend='auto' may clip long channel names in narrow containers; use legend='hidden' and show names elsewhere. For Series history use ui.plot + HistoryChart.",
                              "template":"Structural HTML and named slots only. Use custom for scripts.",
-                             "plot":"One Series history per call, or Signal fields, or one Group with groups=. Multiple histories and mixed histories/Signals are rejected with ValueError. Mixed Signal units create lanes; Group fields create unit tabs; toolbar/status wrap the result in a Layout.",
+                             "plot":"One Series history/Selection per call, or Signal fields, or one Group with groups=. ui.plot(selection, pixels=..., labels=..., colors=..., time_format=...) is supported directly; do not also pass keys/tail/selection/unit/window/sample_rate_hz with a Selection. Multiple histories and mixed histories/Signals are rejected with ValueError. Mixed Signal units create lanes; Group fields create unit tabs; toolbar/status wrap the result in a Layout. For Series, view.device is a HistoryChart controller: configure(labels, colors, visible), channels(keys), zoom(start,end) time bounds (start==end allowed), follow(tail), bind(source), select(name,reference), fft(key), pause/resume, read(), state(), stats() and export(path, replace=False); paused standalone stats/export use captured raw rows, linked uses shared Selection, FFT-frozen refuses raw stats/export. tools=False hides the built-in toolbar and legend (minimal plot); frame fields include source, paused, following, tail, window, available, visible, selection, sampling, snapshot. External toolbar via chart methods + stats/export is supported; no separate legend-only option. Single top-level Series plot/HistoryChart keeps flat chart.plot/chart.pause/chart.reset/chart.fft/chart.csv/chart.svg/chart.png/chart.channel-<key>/chart.selected/baseline targets with no migration; embedded plots inside ui.custom use panel.<instance>.* (see ui.custom targets).",
                              "file":"Returns a Layout row handle with value, set_value, on_change, set_state and state delegated to the editable path text; the browse button is name_browse. save=True picks a destination; extension='directory' selects a folder.",
-                             "log":"tools=False hides the built-in search/level/pause/copy/export bar so an outer section or toolbar can provide actions; the list still scrolls and updates.",
+                             "log":"tools=False hides the built-in search/level/pause/copy/export bar so an outer section or toolbar can provide actions; search=False hides only the built-in search input. query accepts a Control/callable/str for external filtering and auto-hides the duplicate search; paused accepts a Control/callable/bool to freeze displayed rows (business continues; built-in pause omitted). The list still scrolls and updates.",
+                             "events":"Read-only bounded list of strings from a public list field. tools=False hides the filter bar; search=False hides only the search input; query=Control/callable/str enables external filtering and auto-hides the duplicate built-in search. Alarms messages use ui.events(alarms, 'messages'); structured alarm rows use ui.table(alarms, 'rows', ...); ui.log adds search/pause/copy/CSV tools. There is no ui.alarms factory: create the model with app.alarms().",
+                             "table":"Device table or keyed list: tools=False hides built-in actions, search=False hides only the search input, query=Control/callable/str filters externally and auto-hides duplicate search. Group/matrix tables support selection but reject tools/search/query with ValueError. row_key gives stable row keys; columns maps field keys to captions.",
+                             "parameter_table":"Return actual readbacks or resolve the current ticket on the app thread. tools=False hides the action bar; search=False hides only the built-in search input. On a new grid, filter(row) is a server-side predicate and search_text(row) extends key+label search with search_extra. Replace built-in search with an external Control.on_change(grid.search), or use grid.set_filter/clear_filter/visible_keys. tools/search/filter/search_text cannot be combined with model= (ValueError).",
+                             "parameters":"filters=False hides the built-in parameter_state filter bar so an outer search can own it; toolbar/status may replace or omit their bands. Use parameter_table(model=...) for explicit grid search/filter hooks.",
+                             "parameter_batch":"Tabs of independently bound parameter_table grids; configure search/filter options on each grid/view; each target keeps drafts and tickets.",
                              "hold_button":"A device-side timeout is still required.",
                              "workspace":"Side width and min/max options are numeric CSS pixels (or callables); min <= width <= max; center is required.",
                              "readout":"Reads one public field path; unit is a display suffix only (no conversion); no history or thresholds. Use value for scalars and meters/plot for Series history.",
@@ -110,11 +123,21 @@ def ui_row(name,fn):
                              "meters":"Built from one Series; latest two samples per channel; open-ended limits; gaps stop comparisons; not a recorder.",
                              "row":"widths accepts one entry per item: positive CSS pixels or a nonempty CSS track string such as '1fr' or 'auto'.",
                              "column":"heights accepts one entry per item: positive CSS pixels or a nonempty CSS track string such as '1fr' or 'auto'.",
-                             "instrument":"One required workspace plus optional toolbar/status bands.",
-                             "terminal":"One Terminal model per port; configured rx/tx codecs and endings; preview needs explicit Loopback; explicit open/send only.",
-                             "receive":"Reuses a Terminal model and writes model.rx settings; display/search/pause/save do not own the port.",
-                             "transmit":"Reuses a Terminal model and writes model.tx settings; period is milliseconds (0 sends once); periodic send needs explicit stop.",
-                             "custom":"Trusted local content only. Default mode='fill' fills available parent space when height is omitted; explicit height/width override; embedded is the legacy box. overflow='hidden' disables inner scrolling; padding insets the panel."}.get(name,""),
+                             "instrument":"One required workspace plus optional toolbar/status bands. toolbar/status accept a sequence, a single Layout/Control/View (auto-wrapped into a band), or empty/False to omit the band.",
+                             "settings":"Host-owned settings slot: ui.settings() returns Layout(kind='host', slot='settings'); at most one per window (duplicate ValueError). Use in a toolbar/status or any layout; without it the host integrates into existing toolbar/status or reserves a rail. App(theme_switch=False) hides only theme switching; shell(settings=False) hides all settings with no empty placeholder. Host owns trigger/popover/theme/language/text scale.",
+                             "grid":"Responsive grid: columns is the maximum positive integer (bool rejected); min_column_width (default 180 CSS pixels, also grid_column_min) is a positive finite number (bool rejected) used by the browser to reduce columns to fit the actual container.",
+                             "shell":"One global settings anchor: settings=False hides all host settings; settings=True resolves an explicit ui.settings() slot, existing toolbar/status, or a host right rail. App(theme_switch=False) only hides the theme selector.",
+                             "terminal":"One Terminal model per port; configured rx/tx codecs and endings; preview needs explicit Loopback; explicit open/send only. toolbar/bottom accept explicit regions or False to omit; center accepts an explicit region or None for default ui.receive, but False or an empty sequence raises ValueError('ui.terminal requires a center region; use center=None for the default receive view or pass a nonempty view/layout'); a list/tuple toolbar/bottom becomes a toolbar Layout; use receive_controls()/transmit_controls() to compose custom regions.",
+                             "receive":"Reuses a Terminal model and writes model.rx settings; display/search/pause/save do not own the port. toolbar/status accept explicit items or False (omit); receive_controls(model, prefix=...) returns {format, encoding, save, clear} for an external toolbar; receive_status(model) gives status readouts; log_tools=False hides inner log tools; toolbar=False and status=False return the bare log View.",
+                             "transmit":"Reuses a Terminal model and writes model.tx settings; period is milliseconds (0 sends once); periodic send needs explicit stop. transmit_controls(model, prefix=..., placeholder=...) returns {message, period, format, encoding, ending, send, stop} for external composition; transmit() remains the default full toolbar.",
+                             "custom":"Trusted local content only. Default mode='fill' fills available parent space when height is omitted; explicit height/width override; embedded is the legacy box. overflow='hidden' disables inner scrolling; padding insets the panel. Inside the iframe window.rigTheme is the current palette and documentElement.dataset.theme (data-theme attribute) mirrors mode; first state and palette changes dispatch palettechange then a 'corig' CustomEvent whose detail carries state/invalid/colors/mode/theme/locale/language/density/fontSize/width/height/palette. Namespace: a single top-level ui.plot/history.view keeps legacy flat targets (chart.plot/chart.pause/chart.reset/chart.fft/chart.csv/chart.svg/chart.png/chart.channel-<key>/chart.selected/baseline) with no migration. Inside ui.custom, each embedded corig-plot is scoped as panel.<instance>.pause/.reset/.fft/.csv/.svg/.png/.channel-<key>/.selected/.baseline; the instance name priority is data-corig-id > data-corig-name > source last segment > tag name without corig-; same-parent duplicates append -2/-3, explicit duplicates raise Ambiguous panel control '<target>' diagnostic, nested data-corig-scope composes dotted paths. Panel-level data-corig-id='pause' stays panel.pause and does not collide. corig.call(method,args,sourceElement) passes local scope; Panel.invoke(method,payload,scope='') routes payload.$scope and/or explicit scope (must agree), injects 'scope' only for callbacks that accept it, and rejects conflicting scopes/undeclared actions. Migration: old ui.custom flat panel.pause/... targets need explicit data-corig-id or data-corig-name per plot and panel.<instance>.pause etc.; old data-corig-id='plot' becomes panel.plot.pause.",
+                             "badge":"Decorative Layout(kind='decor', element='badge'), not a Control. ui.badge(text, **style) does not accept name (ValueError: Unsupported style: name); it has no value/state()/actions and is not addressable in ui tree or exercise. For readable or assertable status use a named ui.value/ui.text control or a custom panel element with data-corig-id; wrap decorative badges in section/toolbar/row for layout.",
+                             "history_channels":"External visibility switch toolbar for a HistoryChart or its View: switches read/write real visible_keys()/channels() on the same controller; names derive from name + channel key; no device writes.",
+                             "history_toolbar":"Optional external toolbar for a tools=False HistoryChart view. Flags: pause (pause/resume, label follows paused), fit (zoom()), follow (follow()), export (True/'csv'/'svg'/sequence -> controller.save(kind)), fft (first visible channel), channels (append history_channels). At least one flag must be enabled; buttons call the same controller.",
+                             "history_stats":"Read-only table View backed by HistoryStats(chart): columns channel/count/minimum/maximum/mean/unit by default; formatter formats numeric stats; follows visible channels/selection; FFT-frozen chart shows an empty table; no device writes.",
+                             "waveform_channels":"External visibility switch toolbar for a Waveform model/View; switches read state().visible and call configure(visible=ordered list); no device writes.",
+                             "waveform_toolbar":"Optional external toolbar for compact/statistics Waveform views: pause/resume, clear, numeric sample-window control 32..4096 (zoom), optional channel switches; names derive from name+control; at least one flag enabled; display only.",
+                             "window":"Unnamed window(...) configures the dashboard: integer CSS pixels width 320..16384, height 200..16384, min_width <= width and min_height <= height. Named windows require a nonempty ASCII identifier other than 'dashboard' and width/height 160..16384; invalid values raise ValueError."}.get(name,""),
                 help=inspect.getdoc(fn) or "",example=EXAMPLES.get(name,'ui.'+name+str(inspect.signature(fn))))
 
 
@@ -182,6 +205,12 @@ def lookup(raw,ui,runtime,resources,project):
         module_name, _, item = name.partition(".")
         if item:
             prefix, name = module_name, item
+    # Series methods live under runtime["series.*"]; accept the class spelling too.
+    if prefix in ("","runtime") and name=="Series" and "series.Series" in runtime:
+        name="series.Series"
+    elif prefix in ("","runtime") and name.startswith("Series."):
+        alias="series."+name.split(".",1)[1]
+        if alias in runtime:name=alias
     if prefix=="App" and (name not in runtime or "." in name or not hasattr(runtime["App"][0],name)):
         return "",dict(name=raw,error="unknown")
     if raw=="ui":
@@ -198,11 +227,23 @@ def lookup(raw,ui,runtime,resources,project):
         key=resources.get(name.casefold()) or resources.get(name.replace("_","").casefold())
         if key:return "resource",resource_row(key,project)
     from difflib import get_close_matches
-    return "",dict(name=raw,error="unknown",suggestions=get_close_matches(name,[*ui,*runtime,*set(resources.values())]))
+    suggestions=get_close_matches(name,[*ui,*runtime,*set(resources.values())])
+    row=dict(name=raw,error="unknown",suggestions=suggestions)
+    if prefix=="ui" and name=="alarms":
+        row["suggestions"]=list(dict.fromkeys([*suggestions,"events"]))
+        row["hint"]=("There is no ui.alarms factory. Use alarms = app.alarms() (corig.alarms.Alarms) and "
+                     "ui.events(alarms, \"messages\") for text events, or ui.table(alarms, \"rows\", ...) for structured rows.")
+    elif prefix=="ui" and name in runtime:
+        row["hint"]=f"{raw} is not a ui.* factory. Use runtime.{name} (describe {name}); UI factories are in `corig ui catalog`."
+    elif prefix in ("","runtime") and name.casefold()=="history":
+        row["hint"]=("There is no App.history factory. Use from corig.replay import History; History(folder) for CSV recordings; "
+                     "Series.selection() or History.load() returns a Selection (range/channel view over a Series).")
+    return "",row
 
 
 DETAILS=("behavior","style","interaction","lifecycle","identity","category","aliases","state","actions","units",
-         "presentation","composition","verification","imports","requires","provides","layout","offline")
+         "presentation","composition","verification","imports","requires","provides","layout","offline",
+         "returns","state_access","conditions","choices","targets")
 
 
 def example_for(kind,row,owner=None):
@@ -229,6 +270,8 @@ def usage_fragment(kind,row,owner):
     imports=source_import(kind,name,row,owner)
     example=(row.get("example") or "").strip()
     lines=[imports] if imports else []
+    if kind=="runtime" and example.startswith(("from ","import ")):
+        lines=[]
     if kind=="resource":
         entry=next(iter(row.get("classes") or {}),"")
         spec=RESOURCE_SPECS.get(row["name"],{})
@@ -255,15 +298,121 @@ def usage_fragment(kind,row,owner):
 
 
 def requested_fields(o,details):
-    """Keep default rows intact. Brief queries and field selectors trim output."""
+    """Project one contract row for a query; only --brief selects the curated core."""
     extra={"events":"events","examples":"example","limitations":"limitations"}
     chosen=[key for flag,key in extra.items() if getattr(o,flag,False)]
-    if not getattr(o,"contract",False) and (chosen or getattr(o,"brief",False) or getattr(o,"signature",False)):
+    if getattr(o,"contract",False):
+        return None
+    if getattr(o,"signature",False) and not getattr(o,"brief",False):
+        return ["name","signature"]
+    if getattr(o,"brief",False):
+        # Stable key order, omitted when the contract has no value. Generic styling is
+        # deliberately absent: callers ask for --style/--contract only when needed.
+        wanted=[*COMPACT_FIELDS,*(k for k in details if k not in COMPACT_DETAILS),*chosen]
+        return list(dict.fromkeys(wanted))
+    if chosen:
         return ["name","signature",*details,"guide","guide_kind","imports","requires",*chosen]
 
 
+COMPACT_FIELDS=("name","imports","requires","signature","help","behavior","description","units",
+                "conditions","choices","limitations","returns","lifecycle","events","actions",
+                "state_access","example","guide","guide_kind")
+# These supplemental contract sections populate only compact keys that carry useful
+# guidance for a builder. State capture lists and style/alias catalogues stay on demand.
+COMPACT_DETAILS=("behavior","actions","imports","requires","units","state_access","conditions","choices","returns","lifecycle")
+COMPACT_CONDITIONS_CHARS=900
+
+
+def compact_conditions(value):
+    """Keep complete leading constraints within a small default budget.
+
+    Long class prose (for example a chart's full validation catalogue) stays in the
+    single source; --conditions returns every entry. Never cut an individual rule
+    in half, and state how many complete rules remain available on demand.
+    """
+    if not isinstance(value,dict):return value
+    if len(json.dumps(value,ensure_ascii=False,default=str))<=COMPACT_CONDITIONS_CHARS:return value
+    kept={};used=0
+    for key,text in value.items():
+        size=len(str(key))+len(json.dumps(text,ensure_ascii=False,default=str)) + 6
+        if kept and used+size>COMPACT_CONDITIONS_CHARS:break
+        kept[key]=text;used+=size
+    return {**kept,"omitted":len(value)-len(kept)}
+
+
+GENERIC_RETURNS=("UI node returned by this factory","Python value; see the method docstring","instance or value; see lifecycle/composition")
+GENERIC_LIFECYCLES=("Mounted inside one App form; views reuse the bound resource state and are released when the App closes.",)
+
+
+def _words(value):
+    """Case-folded words for detecting prose duplicated across contract facets."""
+    import re
+    return set(re.findall(r"[a-z0-9_]+",str(value).casefold()))
+
+
+COMPACT_STATE_CHARS=1100
+
+
+def compact_state_access(value):
+    """Keep the read/mutate facts before descriptive property catalogues.
+
+    State access is an authoring guide, not a capture payload. When over budget,
+    keep whole keyed entries (mutation, state(), read()) and report how many
+    descriptive entries remain available through --state_access/--contract.
+    """
+    if not isinstance(value,dict):return value
+    if len(json.dumps(value,ensure_ascii=False,default=str))<=COMPACT_STATE_CHARS:return value
+    priority=("mutation","state()","read()")
+    order=[key for key in priority if key in value]+[key for key in value if key not in priority]
+    kept={};used=0
+    for key in order:
+        text=value[key]
+        size=len(str(key))+len(json.dumps(text,ensure_ascii=False,default=str))+6
+        if kept and used+size>COMPACT_STATE_CHARS:continue
+        kept[key]=text;used+=size
+    return {**kept,"omitted":len(value)-len(kept)}
+
+
+def compact_row(row, explicit=(), *, guided=False):
+    """Keep one authoritative answer per fact; explicit/full queries bypass this.
+
+    The full contract row is never mutated or replaced. This only omits boilerplate
+    and exact/redundant presentations from the routine brief projection.
+    """
+    row=dict(row)
+    for field in ("help","behavior","description","units","conditions","choices","limitations","returns",
+                  "lifecycle","events","actions","state_access","example","guide","guide_kind"):
+        if field in row and row[field] in (None,"",[],{}):row.pop(field)
+    if row.get("behavior")==row.get("help"):row.pop("behavior",None)
+    for field in ("description","limitations"):
+        if row.get(field) in (row.get("help"),row.get("behavior"),row.get("units")):row.pop(field,None)
+    # Runtime rows expose method names as their legacy "events" catalogue. When the
+    # derived action list adds nothing, avoid printing it twice; keep a smaller or
+    # differently named authored action list, which carries prioritisation.
+    if isinstance(row.get("events"),list) and isinstance(row.get("actions"),list) and set(row["actions"])<=set(row["events"]):
+        row.pop("actions",None)
+    returns=row.get("returns")
+    if isinstance(returns,str) and any(returns.startswith(prefix) for prefix in GENERIC_RETURNS):
+        row.pop("returns")
+    if row.get("lifecycle") in GENERIC_LIFECYCLES:row.pop("lifecycle")
+    # A behaviour paragraph already states the same rule as a shorter limitations
+    # entry; retain the richer paragraph once. Structured conditions are never dropped.
+    for short,long in (("limitations","behavior"),("limitations","help"),("behavior","help")):
+        a,b=row.get(short),row.get(long)
+        if isinstance(a,str) and isinstance(b,str) and len(a)>35 and len(_words(a)&_words(b))/max(1,len(_words(a)|_words(b)))>=0.45:
+            row.pop(short,None)
+    if guided:
+        example=row.get("example")
+        if isinstance(example,str) and row.get("guide","").find(example.strip())>=0:row.pop("example",None)
+    if "conditions" not in explicit and isinstance(row.get("conditions"),dict):
+        row["conditions"]=compact_conditions(row["conditions"])
+    if "state_access" not in explicit and isinstance(row.get("state_access"),dict):
+        row["state_access"]=compact_state_access(row["state_access"])
+    return row
+
+
 def describe_names(o):
-    """Produce ordered contracts. Short forms project fields from the same underlying rows."""
+    """Produce ordered, de-duplicated contracts; one unknown never hides valid peers."""
     project=getattr(o,"project",None)
     resources={}
     for item in catalog.search("",project=project):
@@ -272,20 +421,41 @@ def describe_names(o):
         resources.setdefault(key.replace("_","").casefold(),key)
     ui,runtime=ui_api(),runtime_api()
     details=[k for k in DETAILS if getattr(o,k,False) or getattr(o,"contract",False)]
+    brief=bool(getattr(o,"brief",False) and not getattr(o,"contract",False) and not getattr(o,"signature",False))
+    explicit=set(details)
+    if brief:
+        details=list(dict.fromkeys([*details,*COMPACT_DETAILS]))
     keys=requested_fields(o,details)
     result=[]
+    seen=set()
     for raw in o.names:
         kind,row=lookup(raw,ui,runtime,resources,project)
         if kind:
             name=row["name"]
+            identity=(kind,name)
+            if identity in seen:continue
+            seen.add(identity)
             owner=runtime[name][0] if kind=="runtime" else ui.get(name) if kind=="ui" else None
             if details:row.update(contract(name,row,details,kind,owner))
             if getattr(o,"guide",False):
+                hint=(row.get("example") or "").strip()
                 recipe=example_for(kind,row,owner)
-                row["guide_kind"]="recipe" if recipe else "fragment"
-                row["guide"]=recipe or usage_fragment(kind,row,owner)
-                if not recipe:
-                    row.update(contract(name,row,["imports","requires"],kind,owner))
+                if brief and hint and not hint.startswith("#"):
+                    # The brief answer carries the shortest usage fragment, not a full
+                    # App recipe or assertions. --guide without --brief keeps recipes.
+                    row["guide_kind"]="fragment"
+                    row["guide"]=usage_fragment(kind,row,owner)
+                else:
+                    row["guide_kind"]="recipe" if recipe else "fragment"
+                    row["guide"]=recipe or usage_fragment(kind,row,owner)
+                    if not recipe:
+                        row.update(contract(name,row,["imports","requires"],kind,owner))
+            if brief:
+                row=compact_row(row,explicit,guided=bool(getattr(o,"guide",False)))
             if keys:row={k:row[k] for k in keys if k in row}
+        else:
+            identity=("unknown",str(raw).casefold())
+            if identity in seen:continue
+            seen.add(identity)
         result.append(row)
     return result

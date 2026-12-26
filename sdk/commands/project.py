@@ -181,6 +181,10 @@ def check_calls(tree,p,bindings,keys,issues):
         if fn=="tr" and node.args and isinstance(node.args[0],ast.Constant) and any(
                 k.arg=="owner" and isinstance(k.value,ast.Constant) and k.value.value=="app" for k in node.keywords):
             keys.add(node.args[0].value)
+        if fn in {"ui.badge","ui.text_label","ui.heading","ui.caption","ui.icon","ui.image","ui.divider","ui.spacer"} and any(k.arg=="name" for k in node.keywords):
+            issues.append(dict(file=p.name,line=node.lineno,
+                problem=f"{fn}() returns a decorative Layout and does not accept name; use a named ui.value/ui.text control or a custom panel element with data-corig-id for addressable status. Wrap decorative nodes in a section/toolbar/row for layout."))
+            continue
         if not fn.startswith("ui.") or any(k.arg is None for k in node.keywords) or any(isinstance(a,ast.Starred) for a in node.args):
             continue
         try:

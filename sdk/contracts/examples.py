@@ -25,7 +25,7 @@ EXAMPLES = {
     "group": 'ui.group("Power", reading)',
     "row": 'ui.row(reading, reset)',
     "column": 'ui.column(reading, reset)',
-    "grid": 'ui.grid(reading, limit, columns=2)',
+    "grid": 'ui.grid(reading, limit, columns=2, min_column_width=160)',
     "tabs": 'ui.tabs({"Monitor":reading, "Setup":limit})',
     "split": 'ui.split(reading, limit, ratio=0.7)',
     "scroll": 'ui.scroll(reading, limit, height=240)',
@@ -55,7 +55,7 @@ EXAMPLES = {
     "level": 'ui.level(sensor, "temp", "Temperature", maximum=100)',
     "file": 'ui.file("Export", name="output", save=True)',
     "parameters": 'ui.parameters(limit, title="Limits")',
-    "scope": 'ui.scope(wave, units=["V"])',
+    "scope": 'ui.scope(wave, units=["V"], group_by="unit", legend="hidden")',
     "hold_button": 'ui.hold_button("Hold",on_press=lambda:limit.set_state(1),on_release=lambda:limit.set_state(0))',
     "workspace": 'ui.workspace(center=reading, left=limit, toolbar=ui.toolbar(reset))',
     "modes": 'ui.modes({"idle":reading}, current=lambda:"idle")',
@@ -72,7 +72,7 @@ EXAMPLES = {
     "text_label": 'ui.text_label("Voltage")',
     "heading": 'ui.heading("Overview", level=2)',
     "caption": 'ui.caption("Offline")',
-    "badge": 'ui.badge("Ready")',
+    "badge": 'ui.badge("Ready", tone="success")',
     "icon": 'ui.icon("play", title="Start")',
     "image": 'ui.image(image_path, alt="Channel")',
     "template": 'ui.template(\'<main><corig-slot name="meter"></corig-slot></main>\', meter=reading)',
@@ -80,12 +80,21 @@ EXAMPLES = {
     "repeat": 'ui.repeat(lambda:["A","B"], key=str, render=lambda k:ui.text(k,name="edit"), name="rows")',
     "hexadecimal": 'ui.hexadecimal("ID", name="address", size=2)',
     "shell": 'ui.shell(reading, toolbar=ui.toolbar(reset))',
+    "settings": 'ui.settings()',
+    "history_channels": 'ui.history_channels(chart)',
+    "history_toolbar": 'ui.history_toolbar(chart, pause=True, fit=True, follow=True, export="csv", fft=True, channels=True)',
+    "history_stats": 'ui.history_stats(chart)',
+    "waveform_channels": 'ui.waveform_channels(wave)',
+    "waveform_toolbar": 'ui.waveform_toolbar(wave, pause=True, clear=True, zoom=True, channels=True)',
     "form": 'ui.form((ui.text_label("Gain"), limit))',
     "inspector": 'ui.inspector(limit, reset)',
     "notice": 'ui.notice(ui.value("Status",value="Offline"), reset)',
 }
 
-EXAMPLES.update(terminal="ui.terminal(port)",receive="ui.receive(terminal_model)",transmit="ui.transmit(terminal_model)")
+EXAMPLES.update(terminal="ui.terminal(port)",receive="ui.receive(terminal_model)",transmit="ui.transmit(terminal_model)",
+               receive_controls='ui.receive_controls(terminal_model, prefix="rx_")',
+               transmit_controls='ui.transmit_controls(terminal_model, prefix="tx_")',
+               receive_status="ui.receive_status(terminal_model)")
 SETUP = {
     "port": "from corig.resources.serial import Serial\nport=Serial()",
     "terminal_model": "from corig.resources.serial import Serial\nfrom corig.traffic import Terminal\nterminal_model=Terminal(Serial())",
@@ -95,6 +104,7 @@ SETUP = {
     "reset": 'reset = ui.button("Reset")',
     "group": 'group = app.group("cells", items=["A","B"])\ngroup.signal("voltage", unit="V")',
     "history": 'history = app.series({"speed":"rpm"})\nhistory.append(0,speed=12)\nhistory.append(1,speed=20)',
+    "chart": 'from corig.series import Series\nhistory=Series({"speed":"rpm"})\nhistory.append(0,speed=12)\nhistory.append(1,speed=20)\nchart=history.view(name="chart").device',
     "sensor": '''from corig import action
 class Sensor:
     temp = 42.5
@@ -143,14 +153,27 @@ ALIASES={
     "plot":"曲线 波形 绘图", "readout":"仪表 读数 字段 单位 只读", "value":"仪表 读数 数值 控件",
     "row":"行 横向 布局 宽度 排列", "column":"列 纵向 布局 高度 排列",
     "metrics":"指标 读数 仪表 容器 响应式", "instrument":"仪表 桌面 工作区 工具栏 状态栏 容器",
-    "workspace":"布局 自适应 工作区 侧栏 宽度 断点 密度", "table":"数据表 表格",
-    "parameter_table":"参数 批量 回读", "custom":"自定义 面板 HTML", "timeline":"回放 时间轴",
+    "workspace":"布局 自适应 工作区 侧栏 宽度 断点 密度", "table":"数据表 表格 搜索 过滤 工具 query tools search",
+    "settings":"设置 主题 语言 宿主 入口 槽位 host slot", "grid":"网格 栅格 列 最小列宽 宽度 min_column_width grid_column_min",
+    "history_channels":"曲线 通道 显示 隐藏 外部 工具栏 history switch",
+    "history_toolbar":"曲线 图表 外部 工具栏 暂停 继续 导出 频谱 跟随 通道 history toolbar",
+    "history_stats":"曲线 统计 只读 表格 history stats 最小值 最大值 平均值",
+    "waveform_channels":"波形 通道 可见性 外部 工具栏 waveform switch",
+    "waveform_toolbar":"波形 外部 工具栏 暂停 清空 窗口 通道 waveform toolbar",
+    "parameter_table":"参数 批量 回读 搜索 过滤 外部 filter search_text query tools search", "custom":"自定义 面板 HTML", "timeline":"回放 时间轴",
+    "log":"日志 筛选 搜索 暂停 外部 query paused tools search", "parameters":"参数 过滤 搜索 filters",
+    "receive_controls":"串口 接收 外部 工具栏 receive toolbar format encoding save clear",
+    "transmit_controls":"串口 发送 外部 工具栏 transmit toolbar message period send stop",
+    "receive_status":"串口 接收 状态 readout status",
     "recording":"记录 录制", "exercise":"验证 测试", "service":"设备 模拟",
     "channels":"模拟 仿真 通道 波形 信号", "sine":"模拟 正弦 波形 周期 频率",
     "triangle":"模拟 三角 波形 周期", "Channels":"模拟 仿真 通道 波形",
     "waveform":"波形 曲线 采样 流 显示", "curves":"曲线 实时 波形 采样 流 原生",
     "recorder":"记录 CSV 采样 队列", "float_decoder":"浮点 解码 采样 流 字节",
     "simulation":"模拟 仿真 波形 正弦 三角 通道",
+    "events":"告警 alarms 事件 日志 消息 摘要 列表", "scope":"波形 曲线 分组 单位 通道 图例 纵轴",
+    "badge":"徽标 装饰 标签 不可命名 name", "Selection":"选区 区间 原始数据 统计 导出 通道",
+    "HistoryChart":"历史图 控制器 视口 选区 暂停 zoom bind follow", "History":"历史 CSV 记录 持久记录",
 }
 
 
@@ -221,8 +244,16 @@ assert meta["cleared"] == ["Current"]
 state = wave.state()
 assert state["colors"] == {"Voltage": "#ff8a80"} and state["channel_revisions"] == {"names": 1, "colors": 1, "visible": 1}
 stream.publish(Samples(1, perf_counter_ns(), ((1.0, 0.5), (2.0, 0.7))))
+assert wave.state()["received"] == 2
+replacement = SampleStream(2)
+bound = wave.bind(replacement)
+assert bound["source"]["kind"] == "stream" and bound["window"] == 64 and bound["paused"] is False
+assert wave.state()["displayed"] == 0 and wave.state()["received"] == 2
+assert json.loads(wave.channel_meta())["names"] == ["Bus", "Current"]
+compact = wave.view(variant="compact", name="compact")
+assert compact.options["view"] == "compact"
 app.add("wave", wave)
-app.show(wave.view(name="scope"))
+app.show(wave.view(name="scope", show_legend=False))
 app.exercise("snapshot", ("state", "wave.received", 2), ("state", "wave.window", 64))
 app.run()
 """,
@@ -462,6 +493,107 @@ app.show(ui.value("Wave", value=lambda: source.wave, unit="V", name="wave"))
 app.exercise("advance", ("advance", 250), ("state", "sim.wave", 2.0), ("state", "sim.ramp", 2.5))
 app.run()
 """,
+    "ui.scope":"""from corig import App, ui
+import json
+from corig.resources.waveform import Waveform
+from corig.streams import Samples, SampleStream
+from time import perf_counter_ns
+
+app = App("Scope")
+stream = SampleStream(2)
+wave = Waveform(stream, window=64, names=["Voltage", "Current"], unit="V")
+stream.publish(Samples(1, perf_counter_ns(), ((1.0, 0.5), (2.0, 0.7))))
+assert wave.state()["received"] == 2
+summary = wave.configure(names={"Voltage": "Bus"}, colors={"Voltage": "#24b79e", "Current": None}, visible=["Voltage", "Current"])
+assert summary["names"]["Voltage"] == "Bus" and summary["colors"] == {"Voltage": "#24b79e"}
+meta = json.loads(wave.channel_meta())
+assert meta["names"] == ["Bus", "Current"] and meta["cleared"] == ["Current"]
+wave.zoom(32)
+wave.pause()
+assert wave.state()["paused"] is True and wave.state()["window"] == 32
+wave.resume()
+item = ui.scope(wave, units=["V", "A"], group_by="channel", legend="hidden")
+assert item.kind == "lanes" and len(item.children) == 2
+app.add("wave", wave)
+app.show(item)
+app.exercise("snapshot", ("state", "wave.window", 32), ("state", "wave.paused", False))
+app.run()
+""",
+    "ui.plot":"""from corig import App, ui
+from corig.series import Series
+
+app = App("Plot")
+history = Series({"speed": "rpm", "current": "A"})
+for i in range(20):
+    history.append(i / 10, speed=i % 5, current=1.0 + i / 10)
+region = history.selection(["speed"], start=0.2, end=0.8)
+view = ui.plot(history, name="trend", selection=region, height=200)
+chart = view.device
+assert chart.selection is region and chart.visible_keys() == ["speed"]
+chart.configure(labels={"speed": "Speed"}, colors={"speed": "#24b79e"})
+chart.zoom(0.3, 0.6)
+assert region.bounds == (0.3, 0.6)
+chart.pause(True)
+assert chart.state()["data"]["paused"] is True
+chart.resume()
+assert chart.visible_keys() == ["speed"]
+direct = ui.plot(region, name="direct", pixels=400, height=160)
+assert direct.device.selection is region
+assert direct.device.read()["visible"] == ["speed"]
+app.add("history", history)
+app.show(view)
+app.exercise("frame", ("state", "history.clock", "device"))
+app.run()
+""",
+    "runtime.Selection":"""from corig import App, ui
+from corig.series import Series
+
+app = App("Selection")
+history = Series({"speed": "rpm", "current": "A"})
+for i in range(10):
+    history.append(i / 10, speed=i % 4, current=1.0 + i / 10)
+region = history.selection(["speed"], start=0.2, end=0.5)
+assert region.keys == ("speed",) and region.bounds == (0.2, 0.5)
+assert region.stats()["speed"]["count"] == 4
+region.zoom(0.3, 0.3)
+assert region.bounds == (0.3, 0.3) and [row["time"] for row in region.rows()] == [0.3]
+region.zoom(0.2, 0.5)
+region.channels(["speed", "current"])
+assert set(row["channel"] for row in region.rows()) == {"speed", "current"}
+app.add("history", history)
+app.show(history.view(name="chart", selection=history.selection(["speed"], start=0.2, end=0.5)))
+app.exercise("source", ("state", "history.clock", "device"))
+app.run()
+""",
+    "runtime.HistoryChart":"""from corig import App, ui
+from corig.series import Series
+
+app = App("HistoryChart")
+source = Series({"speed": "rpm", "current": "A"})
+for i in range(20):
+    source.append(i / 10, speed=i % 5, current=1.0 + i / 10)
+view = source.view(name="chart", tail=1.0)
+chart = view.device
+assert chart.paused is False and chart.tail == 1.0 and chart.selection is None
+chart.configure(labels={"speed": "Speed"}, colors={"speed": "#24b79e"}, visible=["speed"])
+chart.zoom(0.2, 0.8)
+chart.pause(True)
+assert chart.state()["data"]["paused"] is True
+chart.resume()
+chart.follow(0.5)
+assert chart.tail == 0.5 and chart.read()["tail"] == 0.5
+other = source.selection(["speed", "current"], start=0.0, end=1.0)
+chart.bind(other)
+assert chart.selection is other and chart.visible_keys() == ["speed", "current"]
+chart.channels(["current"])
+assert other.keys == ("current",) and chart.visible_keys() == ["current"]
+chart.zoom(0.4, 0.4)
+assert chart.read()["window"] == [0.4, 0.4]
+app.add("history", source)
+app.show(view)
+app.exercise("bound", ("state", "history.clock", "device"))
+app.run()
+""",
 }
 RECIPES["runtime.Channels"]=RECIPES["runtime.channels"]
 
@@ -522,6 +654,6 @@ if app.mode=='preview':
 def runnable(name):
     """Return a standalone app only for mountable examples."""
     source=guide(name)
-    if name in {"status","columns","action","sync_state","window","place"}:
+    if name in {"status","columns","action","sync_state","window","place","receive_controls","transmit_controls","receive_status"}:
         return source
     return source+"\napp.show(item)\napp.run()\n"

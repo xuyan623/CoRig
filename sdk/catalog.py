@@ -2,6 +2,7 @@
 import ast
 from hashlib import sha256
 import keyword
+import json
 import os
 from pathlib import Path
 import re
@@ -380,11 +381,25 @@ def project_settings(folder: Path) -> dict:
     return config
 
 
+def _python_declared(root):
+    """Read shared module roots and explicitly declared static assets."""
+    python = project_settings(root).get("python", {})
+    if not isinstance(python, dict):
+        raise ValueError("Expected a [python] table")
+    paths = python.get("paths", [])
+    if not isinstance(paths, list) or not all(isinstance(p, str) and p.strip() for p in paths):
+        raise ValueError("Expected python.paths as a list of module directories")
+    assets = python.get("assets", [])
+    if not isinstance(assets, list) or not all(isinstance(p, str) and p.strip() for p in assets):
+        raise ValueError("Expected python.assets as a list of shared static files or directories")
+    if assets and not paths:
+        raise ValueError("python.assets requires python.paths")
+    return paths, assets
+
+
 def shared_python(root):
     """Only direct modules and explicit Python packages, never sibling data or binaries."""
-    paths=project_settings(root).get("python",{}).get("paths",[])
-    if not isinstance(paths,list) or not all(isinstance(p,str) and p.strip() for p in paths):
-        raise ValueError("Expected python.paths as a list of module directories")
+    paths, _assets = _python_declared(root)
     if paths and any((root/f).is_file() for f in ("corig.lock","corig.source.lock")):
         paths=["_corig_python"]
     files={}
@@ -410,6 +425,104 @@ def shared_python(root):
         if len(files)==before:
             raise ValueError("No Python modules in "+str(folder))
     return files
+
+
+STATIC_SHARED = (".css", ".js")
+SKIP_SHARED = {"__pycache__", ".git", "node_modules"}
+
+
+def _shared_parts(name):
+    if (not isinstance(name, str) or not name or "\\" in name or name.startswith("/")
+            or re.match(r"^[A-Za-z]:", name)):
+        raise ValueError("Invalid shared asset path: " + str(name))
+    parts = name.split("/")
+    if any(part in ("", ".", "..") or os.path.isreserved(part) for part in parts):
+        raise ValueError("Invalid shared asset path: " + name)
+    return parts
+
+
+def _shared_walk(folder, prefix, files, *, all_files, add):
+    for path in sorted(folder.iterdir()):
+        if path.is_symlink() or path.is_junction():
+            raise ValueError("Linked shared asset: " + str(path))
+        relative = prefix + path.name
+        if path.is_dir():
+            if path.name in SKIP_SHARED or path.name.startswith("."):
+                continue
+            _shared_walk(path, relative + "/", files, all_files=all_files, add=add)
+        elif path.is_file() and not path.name.startswith(".") and path.suffix.lower() != ".pyc":
+            if all_files or path.suffix.lower() in STATIC_SHARED:
+                add(relative, path)
+
+
+def shared_assets(root):
+    """Collect CSS/JS and declared static files beside shared Python modules."""
+    paths, declared = _python_declared(root)
+    if not paths:
+        return {}
+    files = {}
+    def add(name, path):
+        previous = files.get(name)
+        if previous is not None and previous.resolve() != path.resolve():
+            raise ValueError("Duplicate shared asset: " + name)
+        files[name] = path
+    locked = any((root/f).is_file() for f in ("corig.lock", "corig.source.lock"))
+    if locked:
+        base = root/"_corig_python"
+        if not base.is_dir():
+            raise ValueError("Missing shared module directory in bundle: _corig_python")
+        _shared_walk(base, "", files, all_files=False, add=add)
+        for item in declared:
+            parts = _shared_parts(item)
+            target = base.joinpath(*parts)
+            if not target.exists() and not target.is_symlink():
+                raise ValueError("Missing shared asset in bundle: " + item)
+            if target.is_symlink() or target.is_junction():
+                raise ValueError("Linked shared asset in bundle: " + item)
+            if target.is_dir():
+                _shared_walk(target, item.rstrip("/") + "/", files, all_files=True, add=add)
+            elif target.is_file():
+                add(item.rstrip("/"), target)
+            else:
+                raise ValueError("Missing shared asset in bundle: " + item)
+        return dict(sorted(files.items()))
+    roots = []
+    for path in paths:
+        folder = (root/path).resolve(strict=True)
+        if folder == folder.parent or folder == root.resolve():
+            raise ValueError("Choose a dedicated shared module directory")
+        roots.append(folder)
+    for folder in roots:
+        _shared_walk(folder, "", files, all_files=False, add=add)
+    for item in declared:
+        parts = _shared_parts(item)
+        matches = []
+        for folder in roots:
+            target = folder.joinpath(*parts)
+            if target.exists() or target.is_symlink():
+                matches.append((folder, target))
+        if not matches:
+            raise ValueError("Missing shared asset: " + item + " (declared in python.assets)")
+        if len(matches) > 1:
+            raise ValueError("Ambiguous shared asset: " + item + " (found in multiple python.paths directories)")
+        _folder, target = matches[0]
+        # Reject linked components between the shared root and the declared path.
+        cursor = target.parent
+        while cursor != cursor.parent:
+            if cursor.is_symlink() or cursor.is_junction():
+                raise ValueError("Linked shared asset: " + str(cursor))
+            if cursor == roots[0] or cursor in roots:
+                break
+            cursor = cursor.parent
+        if target.is_symlink() or target.is_junction():
+            raise ValueError("Linked shared asset: " + str(target))
+        if target.is_dir():
+            _shared_walk(target, item.rstrip("/") + "/", files, all_files=True, add=add)
+        elif target.is_file():
+            add(item.rstrip("/"), target)
+        else:
+            raise ValueError("Missing shared asset: " + item + " (declared in python.assets)")
+    return dict(sorted(files.items()))
 
 
 def referenced_files(source, declared):
@@ -510,11 +623,25 @@ def project_files(source: Path, output: Path) -> dict[str,Path]:
     for name in dict.fromkeys(includes):
         visit(name)
     referenced_files(source,result)
-    for name,path in shared_python(root).items():
-        dest="_corig_python/"+name
-        if dest in result and result[dest]!=path:
-            raise ValueError("Reserved shared module destination")
-        result[dest]=path
+    planned = {"_corig_python/"+name: path for name, path in shared_python(root).items()}
+    for name, path in shared_assets(root).items():
+        dest = "_corig_python/"+name
+        previous = planned.get(dest)
+        if previous is not None and previous.resolve() != path.resolve():
+            raise ValueError("Duplicate shared destination: "+dest)
+        planned[dest] = path
+    for dest, path in planned.items():
+        existing = result.get(dest)
+        if existing is not None and existing.resolve() != path.resolve():
+            raise ValueError("Reserved shared destination: "+dest)
+        parts = dest.split("/")
+        for index in range(1, len(parts)):
+            prefix = "/".join(parts[:index])
+            if prefix in result or prefix in planned:
+                raise ValueError("Shared file conflicts with directory: "+prefix)
+        if any(other.startswith(dest+"/") for other in (*result, *planned)):
+            raise ValueError("Shared file conflicts with directory: "+dest)
+    result.update(planned)
     return result
 
 
@@ -563,6 +690,11 @@ def bundle(entry: Path, output: Path, *, editable: bool = False) -> dict:
         lock = ['format = 2', f'project_sha256 = "{project_hash(dest)}"', f'entry_sha256 = "{sha256((dest / entry_name).read_bytes()).hexdigest()}"',
                 f'resources_sha256 = "{fingerprint(packages)}"', '', '[resources]']
         lock.extend(f'{k} = "{v}"' for k, v in sorted(versions.items()))
+        shared = {name[len("_corig_python/"):]: sha256(path.read_bytes()).hexdigest()
+                  for name, path in sorted(materials.items()) if name.startswith("_corig_python/")}
+        if shared:
+            lock.extend(['', '[shared]'])
+            lock.extend(f'{json.dumps(name)} = "{digest}"' for name, digest in shared.items())
         (dest / ("corig.source.lock" if editable else "corig.lock")).write_text("\n".join(lock)+"\n", encoding="utf8")
         # Indexing can temporarily lock a newly written directory on Windows.
         import time
@@ -579,10 +711,30 @@ def bundle(entry: Path, output: Path, *, editable: bool = False) -> dict:
 
 def verify_bundle(entry: Path) -> dict:
     """Verify the exact entry and resources before running or publishing a staged bundle."""
+    root = entry.parent
     spec = tomllib.loads(entry.with_name("corig.lock").read_text("utf8"))
-    packages = entry.with_name("resources")
-    if (entry.name != "main.py" or spec.get("format") != 2
-            or spec.get("project_sha256") != project_hash(entry.parent) or not packages.is_dir()
+    packages = root / "resources"
+    if entry.name != "main.py" or spec.get("format") != 2:
+        raise ValueError("Bundle integrity check failed")
+    shared = spec.get("shared", {})
+    if not isinstance(shared, dict) or not all(isinstance(k, str) and isinstance(v, str)
+                                                for k, v in shared.items()):
+        raise ValueError("Invalid shared asset manifest in corig.lock")
+    for name, digest in shared.items():
+        parts = name.split("/")
+        if (not name or "\\" in name or name.startswith("/") or any(
+                part in ("", ".", "..") or os.path.isreserved(part) for part in parts)):
+            raise ValueError("Invalid shared asset in corig.lock: " + name)
+        target = root/"_corig_python"/name
+        if not target.is_file():
+            raise ValueError("Missing shared asset in bundle: " + name)
+        try:
+            source = local_file(root, "_corig_python/" + name)
+        except (OSError, ValueError) as error:
+            raise ValueError("Invalid shared asset in bundle: " + name + ": " + str(error)) from error
+        if sha256(source.read_bytes()).hexdigest() != digest:
+            raise ValueError("Shared asset changed in bundle: " + name)
+    if (spec.get("project_sha256") != project_hash(root) or not packages.is_dir()
             or spec.get("entry_sha256") != sha256(entry.read_bytes()).hexdigest()
             or spec.get("resources_sha256") != fingerprint(packages)):
         raise ValueError("Bundle integrity check failed")

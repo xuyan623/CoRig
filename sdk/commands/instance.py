@@ -19,8 +19,14 @@ import catalog
 
 
 def request(app: str, **command) -> dict:
-    if not re.fullmatch("[0-9a-f]{16}", app) or not (SESSIONS / app).is_file():
-        raise ValueError("Unknown application: " + app)
+    if not re.fullmatch("[0-9a-f]{16}", app):
+        from wire import CliError
+        raise CliError("invalid_instance_id","Unknown application: " + str(app)+"; expected 16 lowercase hexadecimal characters",
+                       target=str(app),allowed=["corig list","corig run ENTRY --hidden"],missing=["valid instance id"],correction="corig list",option="--app")
+    if not (SESSIONS / app).is_file():
+        from wire import CliError
+        raise CliError("instance_not_found","Unknown application: " + app+"; no running instance has this id",
+                       target=app,allowed=["corig list","corig run ENTRY --hidden"],missing=["running instance "+app],correction="corig list",option="--app")
     with Client(endpoint(app), family="AF_PIPE", authkey=(SESSIONS / app).read_bytes()) as client:
         client.send_bytes(cbor2.dumps(command))
         if not client.poll(25):
@@ -162,7 +168,12 @@ def control(options,exe,packaged,parser):
                 continue
             try:
                 state = request(path.name, op="status")
-                active.append({key: state[key] for key in ("app", "title", "pid", "view", "visible")})
+                # Keep the original identity keys; additive process provenance is
+                # passed through verbatim so host(PID), worker(pid) and launcher
+                # never get relabelled or synthesised by the client.
+                row = {key: state[key] for key in ("app", "title", "pid", "view", "visible")}
+                row.update({key: state[key] for key in ("host", "role", "launcher", "host_running", "state") if key in state})
+                active.append(row)
             except (FileNotFoundError, EOFError, BrokenPipeError):
                 path.unlink(missing_ok=True)
         if options.op == "list":

@@ -272,6 +272,8 @@ optional<int> run(const fs::path& root,int argc,wchar_t** argv) {
     string args="CR6";
     for(int i=1;i<argc;i++) {
         wstring s=argv[i];
+        // Inventory projections belong to the client, including when attached to an older worker.
+        if((op==L"ui"||op==L"inspect")&&(s.starts_with(L"--summary-only")||s.starts_with(L"--slice")))return {};
         if(s==L"--overwrite"||s.starts_with(L"--output-dir")||s==L"--help"||s==L"-h"||s.starts_with(L"--output="))return {};
         if(s==L"--app"&&i+1<argc) { if(!id.empty())return {};id=argv[++i];continue; }
         if(s==L"--output"&&i+1<argc) {

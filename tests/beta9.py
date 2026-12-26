@@ -26,9 +26,15 @@ rows=cli("describe",*names,"readuot","--guide")
 assert rows[-1]["error"]=="unknown" and "readout" in rows[-1]["suggestions"]
 for row in rows[:-1]:
     scope={}
-    exec(row["guide"].removesuffix("app.show(item)\napp.run()\n"),scope)
+    guide=row["guide"]
+    # Official recipes may include optional exercise calls and their own show call;
+    # never execute the final blocking app.run() inside the test process.
+    if guide.endswith("app.run()\n"):
+        guide=guide[:-len("app.run()\n")]
+    exec(guide,scope)
     assert row["example"]
-    if row["name"] not in {"status","columns","action","sync_state","window","place"}:
+    if row["name"] not in {"status","columns","action","sync_state","window","place","receive_controls","receive_status","transmit_controls","plot"}:
+        assert "item" in scope, row["name"]
         scope["app"].show(scope["item"])
 assert cli("examples","readout")[0]["guide"]
 print(len(names),"component guides executed")

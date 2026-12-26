@@ -24,7 +24,139 @@ def validate_target(args):
         i=targets[0]
         target=args[i][6:] if args[i]!="--app" else next(iter(args[i+1:i+2]),"")
         if len(targets)!=1 or not re.fullmatch("[0-9a-f]{16}",target):
-            raise ValueError("Specify exactly one valid --app ID")
+            from wire import CliError
+            code="duplicate_instance_selector" if len(targets)!=1 else "invalid_instance_id"
+            message="Specify exactly one valid --app ID"
+            raise CliError(code,message+" (16 lowercase hexadecimal characters)" if len(targets)==1 else message+" (received "+str(len(targets))+" --app options)",
+                           target=target,allowed=["corig list","corig run ENTRY --hidden"],missing=["exactly one valid --app ID"],correction="corig list",option="--app")
+
+
+def _page(rows,start,count,project=None):
+    """Return one explicit page; never hide how many rows were not returned."""
+    values=list(rows)
+    page=values[start:start+count]
+    if project is not None:page=[project(row) for row in page]
+    return {"total":len(values),"start":start,"returned":len(page),
+            "remaining":max(0,len(values)-start-len(page)),"items":page}
+
+
+def _preview_text(value,limit=180):
+    """A short text fact names its source length instead of truncating silently."""
+    if not isinstance(value,str) or len(value)<=limit:return value
+    return value[:limit-1]+"… ["+str(len(value))+" chars; omit --summary-only for full]"
+
+
+def _contract_summary(row):
+    """Keep contract identity/call facts and nested maps; omit long explanatory prose."""
+    if not isinstance(row,dict):return row
+    if "error" in row:return dict(row)
+    result={};omitted=[]
+    for key,value in row.items():
+        if key in ("help","behavior","description","limitations"):
+            omitted.append(key);continue
+        if key=="targets" and isinstance(value,dict):
+            result[key]={label:_preview_text(text) for label,text in value.items()}
+            if any(isinstance(text,str) and len(text)>180 for text in value.values()):
+                result["targets_truncated"]=True
+            continue
+        result[key]=value
+    if omitted:result["omitted_fields"]=omitted
+    return result
+
+
+def _list_fields_project(value,start,count):
+    """Paginate each real top-level collection and preserve every nested mapping/value."""
+    if not isinstance(value,dict):return _page(value,start,count) if isinstance(value,list) else value
+    return {key:(_page(field,start,count) if isinstance(field,list) else field)
+            for key,field in value.items()}
+
+
+_CONTROL_SUMMARY_FIELDS=("id","kind","label","visible","mounted","offscreen","rect","locked","covered",
+                         "reason","value","clipping","visibility","expected_visible","lock_kind","lock_reason",
+                         "coverage","business_state","operable","operability")
+
+
+def _control_summary(row):
+    """UI identity, visibility/geometry/state and error locators without style measurements."""
+    if not isinstance(row,dict):return row
+    result={key:row[key] for key in _CONTROL_SUMMARY_FIELDS if key in row}
+    omitted=[key for key in row if key not in result]
+    if omitted:result["omitted_fields"]=omitted
+    return result
+
+
+def _usability_summary(value):
+    if not isinstance(value,dict):return value
+    result=dict(value);checks=value.get("checks")
+    if isinstance(checks,list):
+        fields=("id","component","region","grade","code","reason_code","recoverable","blocking")
+        compact=[]
+        for check in checks:
+            if not isinstance(check,dict):compact.append(check);continue
+            item={key:check[key] for key in fields if key in check}
+            omitted=[key for key in check if key not in item]
+            if omitted:item["omitted_fields"]=omitted
+            compact.append(item)
+        result["checks"]=compact
+        result["checks_detail"]="Summary fields only; omit --summary-only for measured geometry and recommendations"
+    return result
+
+
+_UI_LIST_FIELDS=("warnings","unverified","unverified_reasons","not_active","inactive_tabs","active_tabs",
+                 "controls","tabs","issues","advice","composites")
+
+
+def _project_ui_result(value,start,count,summary):
+    if not isinstance(value,dict):return value
+    result={}
+    for key,field in value.items():
+        if key in _UI_LIST_FIELDS and isinstance(field,list):
+            mapper=_control_summary if summary and key=="controls" else None
+            result[key]=_page(field,start,count,mapper)
+        elif key=="usability" and summary:
+            result[key]=_usability_summary(field)
+        else:result[key]=field
+    return result
+
+
+def _project_inspect(value,options,start,count,summary):
+    """Live inspect keeps id/state/error mappings; static resource inspect is a contract."""
+    if not getattr(options,"app",None):
+        return _contract_summary(value) if summary else value
+    if not isinstance(value,dict):return value
+    result={}
+    for key,field in value.items():
+        if key in ("notifications","actions","windows") and isinstance(field,list):
+            result[key]=_page(field,start,count)
+        elif key=="interfaces" and summary and isinstance(field,dict):
+            interfaces={}
+            for name,item in field.items():
+                if not isinstance(item,dict):interfaces[name]=item;continue
+                record=dict(item)
+                if "description" in record:record["description_chars"]=len(record.pop("description"))
+                interfaces[name]=record
+            result[key]=interfaces
+        else:result[key]=field
+    return result
+
+
+def project_response(value,options):
+    """Project only explicitly requested query ranges/summaries with each result's own shape."""
+    span=getattr(options,"slice",None);summary=getattr(options,"summary_only",False)
+    if options.op=="verify" or not span and not summary:return value
+    start,count=span or (0,20)
+    op=options.op
+    if op=="describe" or op=="ui" and getattr(options,"action",None)=="describe":
+        return _page(value,start,count,_contract_summary if summary else None) if isinstance(value,list) else value
+    if op=="ui" and getattr(options,"action",None)=="catalog":
+        return _page(value,start,count) if isinstance(value,list) else value
+    if op=="ui" and getattr(options,"action",None) in ("tree","check"):
+        return _project_ui_result(value,start,count,summary)
+    if op=="inspect":return _project_inspect(value,options,start,count,summary)
+    if op=="profile":return _list_fields_project(value,start,count) if getattr(options,"operation",None)=="list" and isinstance(value,dict) else value
+    if op in ("capabilities","find","examples","check","diagnose"):
+        return _list_fields_project(value,start,count)
+    return value
 
 
 def main(exe: str, args: list[str]) -> object:
@@ -43,6 +175,25 @@ def main(exe: str, args: list[str]) -> object:
     if parser is None:
         return None
     options=parser.parse_args(args)
+    span=getattr(options,"slice",None)
+    if span and (span[0]<0 or span[1]<1):
+        from wire import CliError
+        raise CliError("invalid_slice","--slice requires START >= 0 and COUNT > 0",target=span,
+                       allowed=["START >= 0","COUNT > 0"],missing=[],option="--slice",
+                       correction="corig "+options.op+" --slice 0 20")
+    if span or getattr(options,"summary_only",False):
+        if options.op=="ui" and options.action not in ("tree","describe","catalog","check"):
+            from wire import CliError
+            raise CliError("projection_unavailable","Use result projections only for UI queries",target=options.action,
+                           allowed=["corig ui tree","corig ui describe","corig ui catalog","corig ui check"],
+                           missing=[],option="--summary-only" if getattr(options,"summary_only",False) else "--slice",
+                           correction="corig ui tree --app INSTANCE_ID")
+        if options.op=="profile" and options.operation not in ("show","list","resolve"):
+            from wire import CliError
+            raise CliError("projection_unavailable","Use result projections only for profile queries",target=options.operation,
+                           allowed=["corig profile show","corig profile list","corig profile resolve"],missing=[],
+                           option="--summary-only" if getattr(options,"summary_only",False) else "--slice",
+                           correction="corig profile list")
     if options.op in ("profile","suggest","enhance","build"):
         import profiles
     if not packaged:
@@ -84,21 +235,21 @@ def main(exe: str, args: list[str]) -> object:
     if options.op in ("new","doctor","check","ui","preview","verify","project","capabilities","find","diagnose","describe"):
         from authoring import execute
         SESSIONS.mkdir(parents=True,exist_ok=True)
-        return execute(options,exe,start,request)
+        return project_response(execute(options,exe,start,request),options)
     if options.op in ("storage","install","update","uninstall","skill"):
         return maintenance(options,exe,args)
     if options.op in ("language","theme"):
         return preferences(options,parser)
     if options.op in ("categories","library","appearance","launcher","search","examples","bundle"):
-        return discover(options,exe,parser)
+        return project_response(discover(options,exe,parser),options)
     if options.op=="inspect" and not packaged and options.resource:
         if getattr(options,"fields",None):
-            raise ValueError("--fields requires a running application")
+            raise ValueError("--fields requires a running application; pass --app ID instead of a static resource")
         result = discover(options,exe,parser)
         if getattr(options,"output",None):
             return json_receipt(options, result)
-        return result
-    if options.op in ("profile","suggest","enhance"): return profiles.execute(options,exe)
+        return project_response(result,options)
+    if options.op in ("profile","suggest","enhance"): return project_response(profiles.execute(options,exe),options)
     if packaged and options.op == "run":
         if options.script.resolve() != app_dir / "main.py" or not (app_dir / "corig.lock").is_file():
             raise ValueError("Expected packaged app/main.py and app/corig.lock")
@@ -111,7 +262,21 @@ def main(exe: str, args: list[str]) -> object:
     if options.op == "build":
         from commands.delivery import build
         return build(options)
-    return control(options,exe,packaged,parser)
+    return project_response(control(options,exe,packaged,parser),options)
+
+
+def _migrate_help(cmds):
+    """Clarify that migrate apply requires --output (parser is registered by versions.py)."""
+    migrate = getattr(cmds, "_name_parser_map", {}).get("migrate")
+    if migrate is None:
+        return
+    migrate.description = ("Inspect a project's runtime pin and advice, preview the source/config diff, or create an "
+                           "independent migrated copy. inspect/preview never write project files; apply requires "
+                           "--output pointing to a new directory outside the source project and never modifies the source.")
+    migrate.epilog = "Examples: corig migrate inspect ENTRY | corig migrate preview ENTRY | corig migrate apply ENTRY --output NEW_DIR"
+    for action in migrate._actions:
+        if "--output" in action.option_strings:
+            action.help = "Required for apply: a new output directory outside the source project (must not exist); not used by inspect or preview."
 
 
 def command_parser(app_dir,packaged,args):
@@ -165,6 +330,7 @@ def command_parser(app_dir,packaged,args):
         lifecycle.commands(cmds)
         import versions
         versions.commands(cmds)
+        _migrate_help(cmds)
         storage.commands(cmds)
         import profiles
         profiles.commands(cmds)
@@ -203,39 +369,65 @@ def command_parser(app_dir,packaged,args):
                 output.add_argument("--portable", action="store_true",help="Build a portable directory (default)")
                 output.add_argument("--verify",action="store_true")
                 output.add_argument("--zip",action="store_true",help="Also write a verified ZIP")
+    op_help = {
+        "status": "Read app metadata or a resource state target (summary by default; --full for complete)",
+        "capture": "Capture the real hidden view to a new image file",
+        "stop": "Stop one running application instance",
+        "call": "Call one public action on a running application",
+        "inspect": "Inspect a running app, or a static public resource contract",
+        "batch": "Run action steps in order; stops at the first failure",
+        "read": "Read a page of list, text, bytes or raw Series rows",
+    }
     for op in ("status", "capture", "stop", "call", "inspect", "batch", "read"):
-        cmd = cmds.add_parser(op)
-        cmd.add_argument("--app",required=op in ("stop","call","batch"))
+        cmd = cmds.add_parser(op, help=op_help.get(op))
+        cmd.add_argument("--app",required=op in ("stop","call","batch"),
+                         help="Application instance id (16 lowercase hex); required for stop/call/batch")
         if op == "inspect":
             detail = cmd.add_mutually_exclusive_group()
-            detail.add_argument("--full", action="store_true")
-            detail.add_argument("--fields", help="Comma-separated state paths to return completely")
-        elif op in ("status", "call", "capture"):
-            cmd.add_argument("--full", action="store_true")
+            detail.add_argument("--full", action="store_true",
+                                help="Return complete application state under resources (action_error kept); cannot combine with --fields")
+            detail.add_argument("--fields", metavar="PATH[,PATH...]",
+                                help="Return complete values for resource state paths in a flat fields mapping. Accepts name.field or resources.name.field (list indices are dotted: channels.ch1.0); missing resource/field fails naming the requested path")
+        elif op == "status":
+            cmd.add_argument("--full", action="store_true", help="Return the complete state target instead of a bounded summary")
+        elif op == "call":
+            cmd.add_argument("--full", action="store_true", help="Also return the full app snapshot after the action (default returns {ok,result} or {ok})")
+        elif op == "capture":
+            cmd.add_argument("--full", action="store_true", help="Include complete resources in the capture metadata")
         if op in ("status", "inspect", "call", "batch"):
-            cmd.add_argument("--output", type=Path, help="Write the complete JSON result to a new file")
+            cmd.add_argument("--output", type=Path,
+                             help="Write the complete JSON result to a new file; stdout gets only path/bytes/sha256 receipt. Existing files are rejected")
         if op == "status":
-            cmd.add_argument("target", nargs="?")
+            cmd.add_argument("target", nargs="?",
+                             help="Resource state path, e.g. motor.language or resources.motor.language; omit for the app envelope")
         if op == "read":
-            cmd.add_argument("target")
-            cmd.add_argument("--since", type=int, default=0)
-            cmd.add_argument("--limit", type=int, default=50)
-            cmd.add_argument("--output", type=Path)
+            cmd.add_argument("target", help="Resource state path, e.g. history.channels.ch1 or resources.history.channels.ch1; pointers: port.rx, port.tx, terminal.lines")
+            cmd.add_argument("--since", type=int, default=0, help="Zero-based item/character/byte offset or cursor; default 0")
+            cmd.add_argument("--limit", type=int, default=50, help="Page size 1..10000; default 50")
+            cmd.add_argument("--output", type=Path,
+                             help="Write the page to a new file (raw bytes for data results, otherwise CBOR) and print a path/bytes/sha256 receipt")
         if op == "batch":
-            cmd.add_argument("steps", nargs="+", help='Quoted "action key=value" commands, in order')
+            cmd.add_argument("steps", nargs="+", help='Quoted "action key=value" commands, in order; stops at first failure and returns ok+results')
         if op == "inspect" and not packaged:
             view = cmd.add_mutually_exclusive_group()
-            view.add_argument("--api",action="store_true")
-            view.add_argument("--views", action="store_true")
-            view.add_argument("--view")
-            cmd.add_argument("resource", nargs="?", help="Resource id, or omit to inspect a running app")
+            view.add_argument("--api",action="store_true", help="Include placement options and the examples command in resource metadata")
+            view.add_argument("--views", action="store_true", help="List declared views for a resource")
+            view.add_argument("--view", help="Return one declared resource view by name")
+            cmd.add_argument("resource", nargs="?", help="Resource id, or omit (with --app) to inspect a running app")
         if op == "call":
-            cmd.add_argument("name")
-            cmd.add_argument("arguments", nargs="*", metavar="key=value")
+            cmd.add_argument("name", help="Action name, e.g. probe.ping or historyPlot.configure")
+            cmd.add_argument("arguments", nargs="*", metavar="key=value", help="Unique JSON-compatible key=value arguments; strings may be JSON literals")
         if op == "capture":
             capture_options(cmd)
-            cmd.add_argument("--size")
-            cmd.add_argument("--output",type=Path)
+            cmd.add_argument("--size", help="CSS width x height for the hidden dashboard")
+            cmd.add_argument("--output",type=Path, help="Write a new image file (or use --output-dir)")
+    for name in ("describe","find","examples","capabilities","ui","inspect","profile","check","diagnose"):
+        if name in cmds.choices:
+            commands=cmds.choices[name]
+            commands.add_argument("--slice",nargs=2,type=int,metavar=("START","COUNT"),
+                                  help="Return a zero-based range from each list, with totals")
+            commands.add_argument("--summary-only",action="store_true",
+                                  help="List identities and key facts without nested diagnostics")
     return parser
 
 
@@ -358,10 +550,16 @@ if __name__ == "__main__":
     try:
         result = main(sys.argv[1], sys.argv[2:])
         if sys.stdout is not None and result is not None:
-            print(json.dumps(result, ensure_ascii=True, default=external_value),flush=True)
+            print(json.dumps(result, ensure_ascii=True, default=external_value, separators=(",",":")),flush=True)
             if sys.argv[2:3] in (["verify"],["check"]) and result.get("ok") is False:
                 sys.exit(1)
     except Exception as error:
         from wire import failure,UsageError
-        print(json.dumps(failure(sys.argv[2:3],error),ensure_ascii=False),file=sys.stderr)
-        sys.exit(2 if isinstance(error,UsageError) else 1)
+        # Machine-readable UTF-8 stderr independent of the Windows console code page.
+        # stdout stays untouched on failure (only the successful result is printed).
+        for stream in (sys.stdout,sys.stderr):
+            if stream is not None and hasattr(stream,"reconfigure"):
+                try:stream.reconfigure(encoding="utf-8")
+                except (ValueError,OSError):pass
+        print(json.dumps(failure(sys.argv[2:3],error),ensure_ascii=False),file=sys.stderr,flush=True)
+        sys.exit(getattr(error,"exit_code",2 if isinstance(error,UsageError) else 1))
