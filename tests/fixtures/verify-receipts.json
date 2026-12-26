@@ -1,0 +1,428 @@
+[
+  {
+    "message": 70,
+    "receipt": {
+      "ok": false,
+      "verdict": "failed",
+      "source_sha256": "0c6b5d8eaf6f48aeb71caac26eeb80361dbf28c6b07f213b85142ddb50b7bb68",
+      "reviewed": 1,
+      "failed": 1,
+      "failures": [
+        {
+          "kind": "stage",
+          "scenario": "demo",
+          "exercise": null,
+          "stage": "interaction",
+          "error": "<local path>",
+          "summary": "<local path>"
+        }
+      ],
+      "unverified": [
+        "interaction"
+      ],
+      "unverified_reasons": [],
+      "not_covered": [],
+      "reused": false,
+      "reports": [
+        {
+          "ok": false,
+          "stage": "interaction",
+          "steps": [],
+          "verdict": "failed",
+          "coverage": "partial",
+          "pages": 0,
+          "failed": 1,
+          "failed_pages": 0,
+          "issue_count": 0,
+          "issue_types": {},
+          "failed_stages": 1,
+          "failed_reports": 1,
+          "unverified": [
+            "interaction"
+          ],
+          "unverified_reasons": [],
+          "errors": [],
+          "errors_count": 0,
+          "state_trusted": true,
+          "source_sha256": "0c6b5d8eaf6f48aeb71caac26eeb80361dbf28c6b07f213b85142ddb50b7bb68",
+          "context_sha256": "7f74d67c63dcf7f028f727c9053c5de9fce54c9c4b1dde7f0ffe350f94ca8464",
+          "scope": {
+            "policy": "delivery",
+            "appearances": [],
+            "size": null,
+            "sizes": null,
+            "responsive": true,
+            "full": false,
+            "demo": true
+          },
+          "starter": null,
+          "exercise": null,
+          "scenario": "demo",
+          "asserted": [],
+          "layers": {
+            "static": "verified",
+            "business": "uncovered",
+            "interaction": "failed",
+            "layout": "uncovered",
+            "visual": "uncovered",
+            "data": "uncovered",
+            "delivery": "not_applicable",
+            "hardware": "uncovered"
+          }
+        }
+      ],
+      "coverage": "partial",
+      "complete": false,
+      "execution_ok": true,
+      "errors": [],
+      "errors_count": 0,
+      "state_trusted": true,
+      "failed_reports": 1,
+      "failed_pages": 0,
+      "failed_stages": 1,
+      "issue_count": 0,
+      "issue_types": {},
+      "affected_pages": 0,
+      "affected_controls": 0,
+      "unverified_count": 1,
+      "not_covered_count": 0,
+      "next_step": "Resolve failures before rerunning verification"
+    }
+  },
+  {
+    "message": 75,
+    "receipt": {
+      "ok": false,
+      "verdict": "failed",
+      "source_sha256": "0c6b5d8eaf6f48aeb71caac26eeb80361dbf28c6b07f213b85142ddb50b7bb68",
+      "reviewed": 1,
+      "failed": 2,
+      "failures": [
+        {
+          "kind": "page",
+          "scenario": "demo",
+          "exercise": null,
+          "stage": null,
+          "page": "main",
+          "file": "001.png",
+          "issue_count": 2,
+          "issue_types": {
+            "key_offscreen": 2
+          },
+          "controls": [
+            "main_temperature",
+            "main_pressure"
+          ],
+          "error": "001.png: key_offscreen main_temperature, key_offscreen main_pressure",
+          "summary": "001.png: key_offscreen main_temperature, key_offscreen main_pressure",
+          "evidence": {
+            "file": "001.png",
+            "page": "main",
+            "business_path": [
+              "main"
+            ]
+          }
+        },
+        {
+          "kind": "page",
+          "scenario": "demo",
+          "exercise": null,
+          "stage": null,
+          "page": "main",
+          "file": "011.png",
+          "issue_count": 2,
+          "issue_types": {
+            "key_offscreen": 2
+          },
+          "controls": [
+            "main_temperature",
+            "main_pressure"
+          ],
+          "error": "011.png: key_offscreen main_temperature, key_offscreen main_pressure",
+          "summary": "011.png: key_offscreen main_temperature, key_offscreen main_pressure",
+          "evidence": {
+            "file": "011.png",
+            "page": "main",
+            "business_path": [
+              "main"
+            ]
+          }
+        }
+      ],
+      "unverified": [
+        "main_chart"
+      ],
+      "unverified_reasons": [
+        {
+          "panel": "main_chart",
+          "reason": "offscreen_or_scrolled",
+          "detail": "panel has no visible area (viewport:viewport)"
+        }
+      ],
+      "not_covered": [],
+      "reused": false,
+      "reports": [
+        {
+          "ok": false,
+          "verdict": "failed",
+          "coverage": "partial",
+          "capture_stable": true,
+          "capture_retries": 0,
+          "sizes": [
+            "980x660",
+            "640x420",
+            "740x540",
+            "742x540",
+            "760x540",
+            "762x540",
+            "960x540",
+            "1280x720",
+            "1920x1080",
+            "2560x1440",
+            "1024x768"
+          ],
+          "warnings": [
+            {
+              "code": "selection_clipped",
+              "id": "device_select"
+            }
+          ],
+          "unverified": [
+            "main_chart"
+          ],
+          "unverified_reasons": [
+            {
+              "panel": "main_chart",
+              "reason": "offscreen_or_scrolled",
+              "detail": "panel has no visible area (viewport:viewport)"
+            }
+          ],
+          "not_covered": [],
+          "pages": 12,
+          "failed": 2,
+          "failed_pages": 2,
+          "errors_count": 0,
+          "issue_count": 4,
+          "issue_types": {
+            "key_offscreen": 4
+          },
+          "failed_stages": 0,
+          "failed_reports": 1,
+          "affected_pages": 1,
+          "affected_controls": 2,
+          "errors": [],
+          "state_trusted": true,
+          "steps": [
+            {
+              "step": 1,
+              "action": "click",
+              "target": "start_acquisition"
+            },
+            {
+              "step": 2,
+              "action": "advance",
+              "target": 30000
+            },
+            {
+              "step": 3,
+              "action": "state",
+              "target": "monitor.sample_count"
+            },
+            {
+              "step": 4,
+              "action": "click",
+              "target": "close_observer"
+            },
+            {
+              "step": 5,
+              "action": "advance",
+              "target": 45000
+            },
+            {
+              "step": 6,
+              "action": "state",
+              "target": "monitor.sample_count"
+            },
+            {
+              "step": 7,
+              "action": "state",
+              "target": "monitor.acquiring"
+            },
+            {
+              "step": 8,
+              "action": "click",
+              "target": "open_observer"
+            },
+            {
+              "step": 9,
+              "action": "state",
+              "target": "observer_status.value"
+            },
+            {
+              "step": 10,
+              "action": "state",
+              "target": "observer_chart.data.tail"
+            },
+            {
+              "step": 11,
+              "action": "select",
+              "target": "device_select"
+            },
+            {
+              "step": 12,
+              "action": "state",
+              "target": "monitor.device_id"
+            },
+            {
+              "step": 13,
+              "action": "state",
+              "target": "observer_device.value"
+            },
+            {
+              "step": 14,
+              "action": "state",
+              "target": "observer_status.value"
+            },
+            {
+              "step": 15,
+              "action": "advance",
+              "target": 2000
+            },
+            {
+              "step": 16,
+              "action": "state",
+              "target": "monitor.sample_count"
+            },
+            {
+              "step": 17,
+              "action": "click",
+              "target": "stop_acquisition"
+            },
+            {
+              "step": 18,
+              "action": "state",
+              "target": "monitor.acquiring"
+            },
+            {
+              "step": 19,
+              "action": "state",
+              "target": "observer_status.value"
+            },
+            {
+              "step": 20,
+              "action": "remember",
+              "target": "monitor.sample_count"
+            },
+            {
+              "step": 21,
+              "action": "advance",
+              "target": 5000
+            },
+            {
+              "step": 22,
+              "action": "same",
+              "target": "monitor.sample_count"
+            }
+          ],
+          "context_sha256": "7f74d67c63dcf7f028f727c9053c5de9fce54c9c4b1dde7f0ffe350f94ca8464",
+          "scope": {
+            "policy": "delivery",
+            "appearances": [],
+            "size": null,
+            "sizes": null,
+            "responsive": true,
+            "full": false,
+            "demo": true
+          },
+          "source_sha256": "0c6b5d8eaf6f48aeb71caac26eeb80361dbf28c6b07f213b85142ddb50b7bb68",
+          "starter": null,
+          "exercise": null,
+          "scenario": "demo",
+          "steps_sha256": "925b9ff67b0cb406161cf6ca89ef32603a36daa65acf68fe3b1ba4b75c7cd062",
+          "asserted": [
+            3,
+            6,
+            7,
+            9,
+            10,
+            12,
+            13,
+            14,
+            16,
+            18,
+            19,
+            22
+          ],
+          "layers": {
+            "static": "verified",
+            "business": "asserted",
+            "interaction": "executed",
+            "layout": "failed",
+            "visual": "captured",
+            "data": "uncovered",
+            "delivery": "not_applicable",
+            "hardware": "uncovered"
+          }
+        }
+      ],
+      "coverage": "partial",
+      "complete": false,
+      "execution_ok": true,
+      "errors": [],
+      "errors_count": 0,
+      "state_trusted": true,
+      "failed_reports": 1,
+      "failed_pages": 2,
+      "failed_stages": 0,
+      "issue_count": 4,
+      "issue_types": {
+        "key_offscreen": 4
+      },
+      "affected_pages": 1,
+      "affected_controls": 2,
+      "unverified_count": 1,
+      "not_covered_count": 0,
+      "next_step": "Resolve failures before rerunning verification",
+      "capture_stable": true,
+      "capture_retries": 0,
+      "executed": 1,
+      "reused_reports": 0
+    }
+  },
+  {
+    "message": 81,
+    "receipt": {
+      "ok": true,
+      "verdict": "passed",
+      "source_sha256": "8778ba042dc0f38e3b3416211cc9ab3dcda594362f8dddb006339a3233f2c6ab",
+      "reviewed": 1,
+      "failed": 0,
+      "failures": [],
+      "unverified": [],
+      "unverified_reasons": [],
+      "not_covered": [],
+      "reused": false,
+      "reports": [],
+      "coverage": "complete",
+      "complete": true,
+      "execution_ok": true,
+      "errors": [],
+      "errors_count": 0,
+      "state_trusted": true,
+      "failed_reports": 0,
+      "failed_pages": 0,
+      "failed_stages": 0,
+      "issue_count": 0,
+      "issue_types": {},
+      "affected_pages": 0,
+      "affected_controls": 0,
+      "unverified_count": 0,
+      "not_covered_count": 0,
+      "next_step": null,
+      "capture_stable": true,
+      "capture_retries": 0,
+      "executed": 1,
+      "reused_reports": 0
+    }
+  }
+]

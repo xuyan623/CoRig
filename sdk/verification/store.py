@@ -56,10 +56,6 @@ def locked(root):
         root.mkdir(parents=True,exist_ok=True)
         handle=(root/".lock").open("a+b")
         try:
-            handle.seek(0,2)
-            if handle.tell()==0:
-                handle.write(b"\0")
-                handle.flush()
             deadline=time.monotonic()+60
             while True:
                 try:
@@ -69,6 +65,12 @@ def locked(root):
                 except OSError:
                     if time.monotonic()>=deadline:raise TimeoutError("Verification evidence is busy")
                     time.sleep(.02)
+            # Initialize the lock byte only while holding the lock. Flushing an empty
+            # file before locking races with another process's byte-range lock.
+            handle.seek(0,2)
+            if handle.tell()==0:
+                handle.write(b"\0")
+                handle.flush()
             held[key]=1
             try:yield
             finally:
@@ -93,6 +95,9 @@ def request_key(o):
           "demo","registered","candidate","offline_key","replay")
     scope={key:getattr(o,key,None) for key in keys}
     if getattr(o,"steps_sha256",None):scope["steps_sha256"]=o.steps_sha256
+    if getattr(o,"pages",None) is not None:
+        scope["pages"]=getattr(o,"page_request",None) or o.pages
+        scope["pages_sha256"]=getattr(o,"page_declarations_sha256",None)
     return hashlib.sha256(json.dumps(scope,default=str,sort_keys=True).encode()).hexdigest()
 
 

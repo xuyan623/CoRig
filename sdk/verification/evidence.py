@@ -250,6 +250,47 @@ def affected_layers(row,changed,current):
     return affected
 
 
+USABILITY_GRADES=("unusable","quality_risk","uncovered","normal")
+
+
+def _number(value):
+    return type(value) in (int,float) and value>=0
+
+
+def validate_usability(value):
+    """Validate the renderer evidence envelope without reinterpreting its grades."""
+    if not isinstance(value,dict) or type(value.get("version")) is not int or value["version"]!=1:
+        raise ValueError("Invalid evidence or changed environment")
+    summary=value.get("summary");checks=value.get("checks")
+    if (not isinstance(summary,dict) or set(summary)!={*USABILITY_GRADES,"total"}
+            or any(type(summary[key]) is not int or summary[key]<0 for key in (*USABILITY_GRADES,"total"))
+            or summary["total"]!=sum(summary[key] for key in USABILITY_GRADES)
+            or not isinstance(checks,list) or summary["total"]!=len(checks)):
+        raise ValueError("Invalid evidence or changed environment")
+    counted={grade:0 for grade in USABILITY_GRADES}
+    required=("id","component","region","grade","code","reason_code","reason","suggestion",
+              "recoverable","blocking","size","effective","required")
+    for check in checks:
+        if (not isinstance(check,dict) or any(key not in check for key in required)
+                or not isinstance(check["id"],str) or not check["id"]
+                or any(not isinstance(check[key],str) for key in ("component","region","code","reason_code","reason","suggestion"))
+                or check["grade"] not in USABILITY_GRADES
+                or type(check["blocking"]) is not bool or check["blocking"]!=(check["grade"]=="unusable")
+                or check["recoverable"] not in (None,True,False)
+                or not isinstance(check["size"],dict) or not _number(check["size"].get("width")) or not _number(check["size"].get("height"))
+                or not isinstance(check["effective"],dict)
+                or any(not _number(check["effective"].get(key)) for key in ("width","height"))
+                or not isinstance(check["required"],dict)
+                or check["required"].get("source") not in ("declared","derived","explicit","unknown","content","default")
+                or any(check["required"].get(key) is not None and not _number(check["required"].get(key))
+                       for key in ("min_width","min_height","preferred_width","preferred_height"))
+                or ("detail" in check and not isinstance(check["detail"],dict))):
+            raise ValueError("Invalid evidence or changed environment")
+        counted[check["grade"]]+=1
+    if any(summary[grade]!=counted[grade] for grade in USABILITY_GRADES):
+        raise ValueError("Invalid evidence or changed environment")
+
+
 def validate_row(folder,index,row,context):
     """Reject malformed rows, changed context, replay inputs and altered retained pictures."""
     if not isinstance(row,dict) or row.get("context_sha256")!=context or row.get("verdict") not in ("passed","failed","partial"):
@@ -258,16 +299,39 @@ def validate_row(folder,index,row,context):
     if steps_digest is not None and (not isinstance(steps_digest,str) or len(steps_digest)!=64
             or any(ch not in "0123456789abcdef" for ch in steps_digest)):
         raise ValueError("Invalid evidence or changed environment")
+    if "usability" in row:
+        if row["usability"] is not None:validate_usability(row["usability"])
+    if "panel_diagnostics" in row and not isinstance(row["panel_diagnostics"],dict):
+        raise ValueError("Invalid evidence or changed environment")
     reasons=row.get("unverified_reasons")
     if reasons is not None:
         names=row.get("unverified")
         if not isinstance(reasons,list) or not isinstance(names,list):
             raise ValueError("Invalid evidence or changed environment")
         for item in reasons:
-            if (not isinstance(item,dict) or set(item)!={"panel","reason","detail"}
+            # B3 adds machine fields to its own new uncovered reasons. Legacy
+            # reasons remain valid unchanged; unknown extension keys are refused.
+            optional={"code","component","region","control"}
+            if (not isinstance(item,dict) or not {"panel","reason","detail"}<=set(item)
+                    or not set(item)<={"panel","reason","detail"}|optional
                     or not isinstance(item["panel"],str) or not item["panel"]
                     or not isinstance(item["reason"],str) or not item["reason"]
-                    or not isinstance(item["detail"],str) or item["panel"] not in names):
+                    or not isinstance(item["detail"],str) or item["panel"] not in names
+                    or any(key in item and (not isinstance(item[key],str) or not item[key]) for key in optional)):
+                raise ValueError("Invalid evidence or changed environment")
+    errors=row.get("errors")
+    if errors is not None:
+        if not isinstance(errors,list) or row.get("errors_count")!=len(errors):
+            raise ValueError("Invalid evidence or changed environment")
+        if row.get("state_trusted") not in (True,False):
+            raise ValueError("Invalid evidence or changed environment")
+        for item in errors:
+            if (not isinstance(item,dict) or not isinstance(item.get("id"),str) or not item["id"]
+                    or item.get("phase") not in ("enter","exit","restore","inspect")
+                    or not isinstance(item.get("detail"),str) or not item["detail"]
+                    or not isinstance(item.get("untrusted"),bool)
+                    or not isinstance(item.get("scope"),dict)
+                    or any(key not in item["scope"] for key in ("size","theme","language","page"))):
                 raise ValueError("Invalid evidence or changed environment")
     files=checkpoint_files(row)
     pages=row.get("pages",0)

@@ -41,7 +41,9 @@ def _write_checkpoint(job,report,shot,relative):
 def _checkpoint_record(job,shot,name):
     return dict(file=name,kind="checkpoint",label=shot["label"],
                 requested_size=getattr(job,"size",None),revision=shot.get("revision"),size=shot.get("size"),
-                theme=None,language=None,locale=None,pixel_ratio=None,tabs=[],tab_labels=[],layout_version=None,
+                theme=None,language=None,locale=None,pixel_ratio=None,tabs=[],tab_labels=[],
+                layout_version=shot.get("layout_version"),
+                capture=shot.get("capture"),stream_frames=shot.get("stream_frames"),
                 issues=[],advice=[],warnings=[],unverified=[],unverified_reasons=[])
 
 
@@ -107,7 +109,9 @@ def verify_scenarios(o,entry,digest,context,result,exe,start,request,execute,reu
             job=Namespace(appearances=o.appearances,registered=o.registered,exercise=exercise,op="ui",action="review",target=str(entry),app=None,packaged=False,
                           changed=False,quick=False,full=o.full,responsive=o.responsive,matrix=None,all_pages=True,size=o.size,sizes=o.sizes,
                           output=o.output/str(index) if o.output else None,scenario=scenario,replay=o.replay,stage="startup",steps=[],
-                          temporary_steps=getattr(o,"temporary_steps",None),temporary_steps_file=getattr(o,"temporary_steps_file",None),steps_sha256=getattr(o,"steps_sha256",None))
+                          temporary_steps=getattr(o,"temporary_steps",None),temporary_steps_file=getattr(o,"temporary_steps_file",None),steps_sha256=getattr(o,"steps_sha256",None),
+                          pages=getattr(o,"pages",None),page_request=getattr(o,"page_request",None),
+                          page_declarations=getattr(o,"page_declarations",[]),page_declarations_sha256=getattr(o,"page_declarations_sha256",None))
             try:
                 report=execute(job,exe,start,request)
                 attach_checkpoints(job,report)
@@ -117,7 +121,9 @@ def verify_scenarios(o,entry,digest,context,result,exe,start,request,execute,reu
                 report=failed_report(job.stage,error,job.steps)
                 _attach_failed_checkpoints(job,report)
                 if hasattr(job,"declarations"):report["registered"]=job.declarations
-        report.update(context_sha256=context,scope=dict(policy=o.policy,appearances=o.appearances,size=o.size,sizes=o.sizes,responsive=o.responsive,full=o.full,demo=o.demo),
+        page_scope={"pages":getattr(o,"page_request",None) or o.pages,
+                    "pages_sha256":getattr(o,"page_declarations_sha256",None)} if getattr(o,"pages",None) is not None else {}
+        report.update(context_sha256=context,scope=dict(policy=o.policy,appearances=o.appearances,size=o.size,sizes=o.sizes,responsive=o.responsive,full=o.full,demo=o.demo,**page_scope),
                       source_sha256=digest,starter=result["starter"],exercise=exercise,
                       scenario=scenario_label(o,scenario))
         if graph:report.update(dependencies=graph,impact_facts=facts)
@@ -154,5 +160,7 @@ def run_steps(o,info,request,steps):
                 pending=[]
                 o.checkpoint_images=pending
             pending.append(dict(step=result["step"],label=result.get("label",result.get("target")),
-                                png=png,size=result.get("size"),revision=result.get("revision")))
+                                png=png,size=result.get("size"),revision=result.get("revision"),
+                                layout_version=result.get("layout_version"),capture=result.get("capture"),
+                                stream_frames=result.get("stream_frames")))
         steps.append(result)

@@ -1,4 +1,5 @@
 """Offline project checks, reproducible viewports and verified Windows delivery."""
+import argparse
 import ast
 import copy
 import hashlib
@@ -21,14 +22,27 @@ from verification.exercise import verify_scenarios, run_steps, requested_cases, 
 from verification.evidence import (source_hash, review_context, load_evidence, current_impact,
                                    reusable_cases, declarations)
 from verification.result import failed_report, summarize
+from verification import traversal
 
 SIZES = ("960x540","1010x623","1280x720","1440x900","1920x1080")
 LAYOUTS = ("instrument","workbench","monitor","experiment","analysis","workspace","tuning","acquisition","calibration","maintenance")
+LIVE_UI_ACTIONS=("tree","click","set","select","hover","focus","key","drag","scroll","check","explain","reveal")
+OFFLINE_UI_ACTIONS=("check","review","capture")
+DISCOVERY_UI_ACTIONS=("catalog","describe")
+# Gestures accepted by every mounted control; direct editing verbs depend on kind.
+UI_GESTURE_ACTIONS=("hover","focus","key","drag","scroll","reveal","explain")
+
+
+class SingleViewport(argparse.Action):
+    """Reject accidental last-value-wins verification of only one viewport."""
+    def __call__(self,parser,namespace,values,option_string=None):
+        if getattr(namespace,self.dest,None) is not None:
+            raise argparse.ArgumentError(self,"Use --sizes WIDTHxHEIGHT,WIDTHxHEIGHT for multiple viewports")
+        setattr(namespace,self.dest,values)
 
 
 def positive_limit(value):
     """Parse an explicit positive find limit; an omitted limit stays unbounded."""
-    import argparse
     try:
         number=int(value)
     except ValueError as error:
@@ -40,13 +54,15 @@ def positive_limit(value):
 def commands(cmds, packaged):
     """Packaged applications only expose live control inspection."""
     u = cmds.add_parser("ui",help="Inspect Web controls, or review a trusted project offline")
-    u.add_argument("action",choices=("tree","click","set","select","hover","focus","key","drag","scroll","check","reveal","explain","capture","review","catalog","describe"))
+    # Unknown verbs are diagnosed after parsing with actionable, instance-aware errors.
+    u.add_argument("action",metavar="ACTION",help="Live: tree, click, set, select, hover, focus, key, drag, scroll, check, reveal, explain. Offline: check, review, capture. Discovery: catalog, describe")
     u.add_argument("target",nargs="?")
     u.add_argument("value",nargs="?")
     u.add_argument("--app")
     u.add_argument("--size")
     u.add_argument("--include-hidden",action="store_true")
     u.add_argument("--all-pages",action="store_true")
+    u.add_argument("--pages",action="append",metavar="SELECTOR",help="Traverse declared and safely reachable UI pages: list, all, or comma-separated page IDs/labels")
     u.add_argument("--output",type=Path)
     mode=u.add_mutually_exclusive_group()
     mode.add_argument("--matrix",choices=["standard"])
@@ -59,15 +75,26 @@ def commands(cmds, packaged):
         return
     diagnose=cmds.add_parser("diagnose",help="Static review of a project without importing it")
     diagnose.add_argument("entry",type=Path)
-    describe=cmds.add_parser("describe",help="Look up multiple UI factories")
-    describe.add_argument("names",nargs="+")
-    describe.add_argument("--guide",action="store_true",help="Include executable component setup")
+    describe=cmds.add_parser("describe",help="Look up public contracts for UI, runtime, resource and simulation names")
+    describe.add_argument("names",nargs="+",help="Names such as ui.scope, ui.badge, Selection, HistoryChart, Series, series.Series or resource.waveform")
+    describe.add_argument("--guide",action="store_true",help="Include an executable recipe or dependency-aware fragment; guide_kind distinguishes them")
+    detail_help={"brief":"Return the compact core projection when present: name, imports, requires, signature, help, behavior, units, conditions, choices, limitations, returns, lifecycle, events, actions, state_access, example; use --contract or named detail flags for full detail",
+                 "contract":"Return the complete public contract with all supported detail fields",
+                 "events":"List public callback/action names",
+                 "examples":"Include the short public example expression",
+                 "limitations":"Include restrictions, rejected values and recommended alternatives",
+                 "signature":"Return name and Python signature only",
+                 "returns":"Describe return type/shape; absent when not declared",
+                 "state_access":"Describe readable state, how to change it and any state() wrapper",
+                 "conditions":"Describe preconditions, valid ranges, failure messages and alternatives",
+                 "choices":"List legal enum values or accepted option shapes",
+                 "targets":"Describe public DOM/control target names, scoping rules and migration"}
     for flag in ("brief","events","examples","limitations","signature",*DETAILS,"contract"):
-        describe.add_argument("--"+flag,action="store_true")
+        describe.add_argument("--"+flag,action="store_true",help=detail_help.get(flag,"Include the "+flag+" detail in contract rows"))
     find=cmds.add_parser("find",help="Search SDK and resources")
-    find.add_argument("find",nargs="+",help="Search terms; every term must match")
+    find.add_argument("find",nargs="+",help="Search terms; every term must match aliases, names, docs or examples")
     find.add_argument("--limit",type=positive_limit,help="Limit each result category; use a positive integer")
-    caps=cmds.add_parser("capabilities",help="List available UI factories and offline review modes")
+    caps=cmds.add_parser("capabilities",help="List available UI factories, runtime names, resources and offline review modes")
     for cmd in (find,caps,describe):cmd.add_argument("--project",type=Path,help="Include local resource overrides")
     caps.add_argument("--find",help="Match names and public descriptions")
     cmds.add_parser("doctor",help="Verify runtime and toolchain")
@@ -93,6 +120,7 @@ def commands(cmds, packaged):
     verify.add_argument("--declarations",action="store_true",help="List literal offline declarations without executing or rendering the project")
     verify.add_argument("--candidate",action="store_true",help="Offline review with this kit, without changing the project runtime pin")
     verify.add_argument("--copy",action="store_true",help="Verify a temporary copy of the entry's project directory so callbacks cannot modify the original tree")
+    verify.add_argument("--workspace-root",type=Path,help="With --copy, use an explicit workspace root containing the project and its declared external [python].paths dependencies")
     verify.add_argument("--impact",action="store_true",help="Compare --evidence with current dependencies without starting the project")
     verify.add_argument("--reuse",action="store_true",help="Declare stable offline inputs and reuse identical successful checks")
     verify.add_argument("--fresh",action="store_true",help="Force execution even for deterministic projects")
@@ -102,14 +130,19 @@ def commands(cmds, packaged):
     verify.add_argument("--offline-key",help="Explicit shared offline storage namespace")
     verify.add_argument("--evidence",type=Path,help="Inspect prior evidence without launching the project")
     verify.add_argument("--issues",action="store_true",help="Return only failed or incomplete reports")
-    verify.add_argument("--full",action="store_true")
+    verify.add_argument("--full",action="store_true",help="Expand viewport coverage")
+    verify.add_argument("--failure-page",type=positive_limit,help="Show a page of 10 failures (1-based) with aggregate counts")
+    verify.add_argument("--summary-only",action="store_true",help="Return proof and scope without per-control diagnostics or steps")
+    verify.add_argument("--details",action="store_true",help="Include measured controls and panel timelines in the receipt")
     verify.add_argument("--responsive",action="store_true")
     u.add_argument("--responsive",action="store_true")
     verify.add_argument("--scenario",action="append")
     verify.add_argument("--replay",type=Path)
     verify.add_argument("--output",type=Path)
-    verify.add_argument("--size",help="CSS width x height, defaults to declared window")
+    verify.add_argument("--size",action=SingleViewport,help="CSS width x height, defaults to declared window")
     verify.add_argument("--sizes",help="Targeted comma-separated CSS viewports")
+    verify.add_argument("--pages",action="append",metavar="SELECTOR",help="Verify declared and safely reachable UI pages: list, all, or comma-separated page IDs/labels; omit for legacy tabs-only review")
+    verify.add_argument("--all-pages",dest="traverse_all",action="store_true",help="Traverse all declared and safely reachable UI pages (shorthand for --pages all)")
     preview = cmds.add_parser("preview",help="Run trusted preview code with device actions disabled")
     preview.add_argument("--watch",action="store_true")
     preview.add_argument("--app")
@@ -126,8 +159,11 @@ def _has_steps(o):
 
 def validate_review(o):
     """Reject conflicting execution, retrieval and output modes before launching."""
+    traversal.validate_options(o)
+    if getattr(o,"workspace_root",None) is not None and not getattr(o,"copy",False):
+        raise ValueError("Use --workspace-root only with --copy")
     if getattr(o,"declarations",False):
-        conflicting=(o.evidence,o.impact,o.output,o.registered,o.size,o.sizes,o.exercise,o.scenario,getattr(o,"copy",False),
+        conflicting=(o.evidence,o.impact,o.output,o.registered,o.size,o.sizes,o.exercise,o.scenario,getattr(o,"copy",False),getattr(o,"pages",None),
                      o.replay,o.demo,o.full,o.responsive,o.offline_key,o.fresh,o.reuse,o.issues)
         if any(conflicting) or _has_steps(o):
             raise ValueError("Use --declarations alone")
@@ -140,10 +176,12 @@ def validate_review(o):
         raise ValueError("Choose --exercise or --steps, not both")
     if o.impact and not o.evidence:
         raise ValueError("--impact requires --evidence")
+    if o.evidence and getattr(o,"pages",None) is not None:
+        raise ValueError("Use --pages only when executing a project verification")
     if o.sizes and any((o.full,o.responsive,o.size)):
         raise ValueError("Choose --sizes alone")
     execution=(o.registered,o.size,o.sizes,o.exercise,_has_steps(o),o.scenario,o.replay,o.demo,o.full,
-               o.responsive,o.offline_key,o.fresh,o.reuse)
+               o.responsive,o.offline_key,o.fresh,o.reuse,getattr(o,"pages",None))
     if o.evidence and any(execution):
         raise ValueError("Use --evidence with --impact, --issues or --output")
     if o.reuse and any((o.fresh,o.offline_key,o.replay)):
@@ -224,23 +262,32 @@ def reuse_partial(o,entry,digest,context,root,key,exe,start,request):
     return target,reports,persisted
 
 
-def _reject_link(path):
+def _reject_link(path,label="project"):
     """Refuse symlinks, junctions and other reparse points while staging a copy."""
     info=path.lstat()
     reparse=getattr(info,"st_file_attributes",0)&getattr(stat,"FILE_ATTRIBUTE_REPARSE_POINT",0)
     if stat.S_ISLNK(info.st_mode) or reparse:
-        raise ValueError(f"Linked project path: {path}")
+        raise ValueError(f"Linked {label} path: {path}")
 
 
-def _copy_plain_tree(source,destination):
-    _reject_link(source)
+def _reject_linked_route(base,target,label):
+    """Reject links/junctions on existing path components between base and target."""
+    current=base
+    for part in target.relative_to(base).parts:
+        current=current/part
+        if os.path.lexists(current):
+            _reject_link(current,label)
+
+
+def _copy_plain_tree(source,destination,label="project"):
+    _reject_link(source,label)
     destination.mkdir(parents=True,exist_ok=False)
     for child in sorted(source.iterdir(),key=lambda item:item.name):
         if child.name in ("__pycache__",".git",".opencode"):
             continue
-        _reject_link(child)
+        _reject_link(child,label)
         if child.is_dir():
-            _copy_plain_tree(child,destination/child.name)
+            _copy_plain_tree(child,destination/child.name,label)
         elif child.is_file():
             shutil.copyfile(child,destination/child.name)
         else:
@@ -251,8 +298,150 @@ class _UnsafeCopyOutput(ValueError):
     """Reject copy mode output destinations that would write into the original project."""
 
 
-def stage_project_copy(source,output=None):
-    """Copy a directory project or a standalone entry into a fresh system temp directory."""
+def _remove_copy_temp(path,*,attempts=120,delay=0.05):
+    """Delete staged files, retrying while a stopping worker still holds its copied cwd."""
+    import time
+    path=Path(path)
+    def clear(function,target,error):
+        try:
+            os.chmod(target,stat.S_IWRITE)
+            function(target)
+        except OSError:
+            raise error
+    for attempt in range(attempts):
+        if not os.path.lexists(path):
+            return True
+        try:
+            if sys.version_info>=(3,12):
+                shutil.rmtree(path,onexc=clear)
+            else:
+                shutil.rmtree(path,onerror=lambda function,target,info:clear(function,target,info[1]))
+        except OSError:
+            pass
+        if not os.path.lexists(path):
+            return True
+        if attempt+1<attempts:
+            time.sleep(delay)
+    return not os.path.lexists(path)
+
+
+def _show_items(items,limit=4):
+    """Keep dependency diagnostics bounded while naming every omitted item by count."""
+    shown="; ".join(items[:limit])
+    return shown if len(items)<=limit else shown+f"; ... (+{len(items)-limit} more)"
+
+
+def _declared_dependency_paths(root):
+    """Read [python].paths before copying; bundled projects already own _corig_python."""
+    if any((root/name).is_file() for name in ("corig.lock","corig.source.lock")):
+        return []
+    python=catalog.project_settings(root).get("python",{})
+    if not isinstance(python,dict):
+        raise ValueError("Expected a [python] table")
+    paths=python.get("paths",[])
+    assets=python.get("assets",[])
+    if not isinstance(paths,list) or not all(isinstance(p,str) and p.strip() for p in paths):
+        raise ValueError("Expected python.paths as a list of module directories")
+    if not isinstance(assets,list) or not all(isinstance(p,str) and p.strip() for p in assets):
+        raise ValueError("Expected python.assets as a list of shared static files or directories")
+    if assets and not paths:
+        raise ValueError("python.assets requires python.paths")
+    return list(dict.fromkeys(paths))
+
+
+def _dependency_target(root,declared):
+    relative=Path(declared)
+    if relative.is_absolute() or relative.drive or relative.root:
+        raise ValueError(f"Use a relative python.paths entry for --copy: {declared}")
+    return Path(os.path.abspath(root/relative))
+
+
+def _workspace_dependencies(workspace,root,declared):
+    """Resolve only declared module roots inside workspace and return copy-relative paths."""
+    dependencies,issues,missing,outside=[],[],[],[]
+    for name in declared:
+        try:
+            target=_dependency_target(root,name)
+        except ValueError as error:
+            issues.append(str(error)); continue
+        if target==root or root.is_relative_to(target):
+            issues.append(f"Declared python.paths dependency must be a dedicated directory, not the project or its parent: {name}")
+            continue
+        if not target.is_relative_to(workspace):
+            (missing if not os.path.lexists(target) else outside).append(name)
+            continue
+        try:
+            _reject_linked_route(workspace,target,"dependency")
+        except ValueError as error:
+            issues.append(f"{error} (use real directories inside the workspace, not symlinks or junctions)")
+            continue
+        if not os.path.lexists(target):
+            missing.append(name); continue
+        try:
+            resolved=target.resolve(strict=True)
+        except OSError:
+            missing.append(name); continue
+        if not resolved.is_relative_to(workspace):
+            outside.append(name); continue
+        if not resolved.is_dir():
+            issues.append(f"Declared python.paths dependency is not a directory: {name}"); continue
+        if resolved==root or resolved==workspace or root.is_relative_to(resolved):
+            issues.append(f"Declared python.paths dependency must be a dedicated directory, not the project, workspace root or a parent: {name}")
+            continue
+        if resolved.is_relative_to(root):
+            continue
+        dependencies.append(resolved.relative_to(workspace))
+    if missing:
+        issues.append("Missing declared dependencies: "+_show_items(missing)+" (restore them or fix [python].paths in corig.toml)")
+    if outside:
+        issues.append("Dependencies outside workspace root: "+_show_items(outside)+" (choose --workspace-root DIR containing the project and these dependencies)")
+    if issues:
+        raise ValueError("; ".join(issues))
+    return dependencies
+
+
+def _validate_standalone_dependencies(root,declared):
+    """Fail before copying when a standalone project declares missing, linked or external deps."""
+    if not declared:
+        return
+    issues,missing,external=[],[],[]
+    for name in declared:
+        try:
+            target=_dependency_target(root,name)
+        except ValueError as error:
+            issues.append(str(error)); continue
+        if target==root or root.is_relative_to(target):
+            issues.append(f"Declared python.paths dependency must be a dedicated directory, not the project or its parent: {name}")
+            continue
+        if not target.is_relative_to(root):
+            if not os.path.lexists(target):
+                missing.append(name)
+            else:
+                try:
+                    _reject_link(target,"dependency")
+                except ValueError as error:
+                    issues.append(str(error))
+                else:
+                    external.append(name)
+            continue
+        try:
+            _reject_linked_route(root,target,"project")
+        except ValueError as error:
+            issues.append(str(error)); continue
+        if not os.path.lexists(target):
+            missing.append(name); continue
+        if not target.is_dir():
+            issues.append(f"Declared python.paths dependency is not a directory: {name}")
+    if missing:
+        issues.append("Missing declared dependencies: "+_show_items(missing)+" (restore them or fix [python].paths in corig.toml)")
+    if external:
+        issues.append("Dependencies outside the project directory: "+_show_items(external)+" (pass --workspace-root DIR containing the project and these dependencies)")
+    if issues:
+        raise ValueError("; ".join(issues))
+
+
+def stage_project_copy(source,output=None,*,workspace_root=None):
+    """Copy a project and its declared dependencies at a stable workspace-relative layout."""
     raw=Path(source)
     if not raw.exists():
         raise FileNotFoundError(f"Project not found: {raw.absolute()}")
@@ -261,16 +450,55 @@ def stage_project_copy(source,output=None):
     root=entry.parent.resolve()
     if root==root.parent or root==Path.home().resolve():
         raise ValueError("Choose a dedicated project folder for --copy")
+    explicit=workspace_root is not None
+    if explicit:
+        raw_workspace=Path(workspace_root)
+        if not raw_workspace.exists():
+            raise FileNotFoundError(f"Workspace root not found: {raw_workspace.absolute()}")
+        _reject_link(raw_workspace,"workspace root")
+        if not raw_workspace.is_dir():
+            raise ValueError(f"Workspace root must be a directory: {raw_workspace.absolute()}")
+        lexical_workspace=Path(os.path.abspath(raw_workspace))
+        workspace=raw_workspace.resolve(strict=True)
+        if workspace==workspace.parent or Path.home().resolve().is_relative_to(workspace):
+            raise ValueError("Choose a dedicated workspace folder for --copy")
+        lexical_source=Path(os.path.abspath(raw))
+        if not lexical_source.is_relative_to(lexical_workspace):
+            raise ValueError("Project directory must be inside the workspace root; choose --workspace-root DIR containing the project")
+        _reject_linked_route(lexical_workspace,lexical_source,"project")
+        if not root.is_relative_to(workspace):
+            raise ValueError("Project directory must be inside the workspace root; choose --workspace-root DIR containing the project")
+    else:
+        workspace=root
     if output:
         destination=Path(output).resolve()
         if destination==root or destination.is_relative_to(root):
             raise _UnsafeCopyOutput("With --copy, keep --output outside the original project")
+        if explicit and (destination==workspace or destination.is_relative_to(workspace)):
+            raise _UnsafeCopyOutput("With --copy, keep --output outside the original project and workspace root")
+    declared=_declared_dependency_paths(root)
+    if explicit:
+        dependencies=_workspace_dependencies(workspace,root,declared)
+        project_relative=root.relative_to(workspace)
+        selected=[(project_relative,"project"),*((relative,"dependency") for relative in dependencies)]
+    else:
+        _validate_standalone_dependencies(root,declared)
+        project_relative=Path(".")
+        selected=[(project_relative,"project")]
     temp=Path(tempfile.mkdtemp(prefix="corig-verify-"))
     try:
         copy_root=temp/"project"
-        # Always copy the entry's whole project folder so cwd and relative data semantics stay intact.
-        _copy_plain_tree(root,copy_root)
-        copied=copy_root/entry.relative_to(root)
+        copied_roots=[]
+        for relative,label in sorted(selected,key=lambda item:(len(item[0].parts),item[0].as_posix())):
+            if any(relative==prior or relative.is_relative_to(prior) for prior in copied_roots):
+                continue
+            copied_roots.append(relative)
+            destination=copy_root if relative==Path(".") else copy_root/relative
+            if destination!=copy_root:
+                destination.parent.mkdir(parents=True,exist_ok=True)
+            source_path=root if label=="project" else workspace/relative
+            _copy_plain_tree(source_path,destination,label)
+        copied=copy_root/project_relative/entry.relative_to(root)
         if not copied.is_file():
             raise ValueError("Copied entry is missing")
         return temp,copied
@@ -279,37 +507,221 @@ def stage_project_copy(source,output=None):
         raise
 
 
+STEPS_UTF8_ADVICE=("Only UTF-8 JSON is accepted (with or without a UTF-8 BOM). Ensure the sender emits UTF-8 bytes; "
+                   "in PowerShell set $OutputEncoding and [Console]::OutputEncoding to UTF-8 before piping, or use "
+                   "PowerShell 7's UTF-8 pipeline. Passing the original UTF-8 file with --steps FILE preserves its bytes.")
+
+
+def _cli_error_info(error):
+    """Stable structured fields for a failed verify stage; old message fields stay."""
+    from wire import CliError
+    if not isinstance(error,CliError):return None
+    info={"code":error.code,"object":error.target,"allowed":error.allowed,"missing":error.missing,"correction":error.correction}
+    info.update(error.details)
+    return {key:value for key,value in info.items() if value is not None}
+
+
+def _decode_steps_input(raw,label,source):
+    """Decode steps bytes strictly and distinguish transport loss from CoRig decoding.
+
+    Legacy/UTF-16 sender encodings and question-mark replacement are reported as
+    sender-side problems, never silently repaired or executed. A decoding failure
+    in CoRig remains a separate steps_decode_error with its byte offset.
+    """
+    import codecs
+    from wire import CliError
+    if raw.startswith((codecs.BOM_UTF16_LE,codecs.BOM_UTF16_BE)):
+        raise CliError("steps_input_not_utf8",f"{label}: input has a UTF-16 BOM and is not UTF-8; the sender encoded the text differently. No steps were run. "+STEPS_UTF8_ADVICE,
+                       target=label,allowed=["Send UTF-8 bytes on --steps -",f"Pass a UTF-8 file with --steps {source if source!='-' else 'FILE'}"],
+                       missing=["UTF-8 encoded JSON bytes"],correction=(f"corig verify PROJECT --steps {source}" if source!="-" else "Set $OutputEncoding to UTF-8 before piping, or save the original JSON as UTF-8 and pass --steps FILE"),
+                       option="--steps",details={"source":label,"encoding":"UTF-16 sender bytes; not decoded as steps","input_preserved":True})
+    try:
+        return raw.decode("utf-8-sig")
+    except UnicodeDecodeError as error:
+        offset=error.start;snippet=raw[offset:offset+4].hex()
+        legacy=None
+        try:
+            candidate=raw.decode("gb18030")
+            if any(ord(char)>127 for char in candidate):legacy="GBK/CP936"
+        except UnicodeError:pass
+        if legacy:
+            code="steps_encoding_mismatch"
+            reason=f"bytes at offset {offset} look like {legacy} text produced by the sender, not UTF-8"
+        else:
+            code="steps_decode_error"
+            reason=f"invalid UTF-8 sequence at byte {offset} (hex {snippet})"
+        raise CliError(code,f"{label}: {reason}; input is not valid UTF-8 JSON and no steps were run. "+STEPS_UTF8_ADVICE,
+                       target=label,allowed=["Send UTF-8 bytes on --steps -",f"Pass a UTF-8 file with --steps {source if source!='-' else 'FILE'}"],
+                       missing=["UTF-8 encoded JSON bytes"],correction=(f"corig verify PROJECT --steps {source}" if source!="-" else "Use a UTF-8 sender or pass the UTF-8 file path with --steps FILE"),
+                       option="--steps",details={"source":label,"byte_offset":offset,"input_encoding":"not valid UTF-8","likely_sender_encoding":legacy,"input_preserved":True}) from error
+
+
 def prepare_temporary_steps(o):
     """Read one --steps JSON source and stage its canonical form for the worker."""
+    from wire import CliError
     source=getattr(o,"step_file",None)
     if source is None:return None
     if not str(source).strip():
-        raise ValueError("Invalid --steps path: expected a nonempty file path or '-'")
-    label="stdin" if str(source)=="-" else str(source)
+        raise CliError("steps_path_invalid","Invalid --steps path: expected a nonempty file path or '-'",
+                       target=str(source),allowed=["corig verify PROJECT --steps FILE","corig verify PROJECT --steps -"],missing=["nonempty --steps path or -"],
+                       correction="corig verify PROJECT --steps FILE",option="--steps")
+    stdin=str(source)=="-"
+    label="stdin" if stdin else str(source)
+    path=None if stdin else Path(source).absolute()
     try:
-        if str(source)=="-":
-            text=sys.stdin.buffer.read().decode("utf-8-sig")
+        raw=sys.stdin.buffer.read() if stdin else path.read_bytes()
+    except UnicodeEncodeError as error:
+        # sys.stdin was replaced by a text-only stream; encoding it is not our input.
+        raise CliError("steps_read_error",f"Cannot read steps from {label}: {error}",target=label,allowed=["Pass a UTF-8 file with --steps FILE"],missing=["binary stdin"],correction="corig verify PROJECT --steps FILE",option="--steps") from error
+    except OSError as error:
+        base=Path.cwd()
+        if stdin:
+            message=f"Cannot read steps from stdin: {error}"
+            correction="Provide JSON on stdin, or pass a UTF-8 file with --steps FILE"
         else:
-            text=Path(source).read_text("utf-8-sig")
-    except (OSError,UnicodeError) as error:
-        raise ValueError(f"Cannot read steps from {label}: {error}") from error
-    steps=parse_steps(text,label)
+            message=f"Cannot read steps from {label}: {error}. The path resolved to {path} against base {base}."
+            correction=f"Check that the UTF-8 steps file exists at {path} or pass an absolute path"
+        raise CliError("steps_read_error",message,target=str(path) if path is not None else label,
+                       allowed=[f"corig verify PROJECT --steps {path if path is not None else 'FILE'}"],missing=["readable steps file"],
+                       correction=correction,option="--steps",details={"source":label,"resolved":str(path) if path is not None else None,"base":str(base) if not stdin else None}) from error
+    text=_decode_steps_input(raw,label,source)
+    try:
+        steps=parse_steps(text,label)
+    except ValueError as error:
+        # Validation messages come from the shared steps parser; keep them verbatim
+        # and add an actionable envelope without modifying the source file.
+        raise CliError("steps_invalid_steps",str(error),target=label,allowed=[f"corig verify PROJECT --steps {'-' if stdin else path}"],
+                       missing=["valid nonempty JSON array of [action, target, ...] steps"],correction=f"Fix the JSON at the reported location and rerun corig verify PROJECT --steps {'-' if stdin else path}",
+                       option="--steps",details={"source":label}) from error
     canonical=json.dumps(steps,ensure_ascii=False,sort_keys=True,separators=(",",":"),allow_nan=False)
     digest=hashlib.sha256(canonical.encode("utf8")).hexdigest()
     temp=Path(tempfile.mkdtemp(prefix="corig-steps-"))
     try:
-        path=temp/"steps.json"
-        path.write_text(canonical,"utf8")
+        path_out=temp/"steps.json"
+        path_out.write_text(canonical,"utf8")
         o.temporary_steps=steps
         o.steps_sha256=digest
-        o.temporary_steps_file=str(path)
+        o.temporary_steps_file=str(path_out)
         return temp
     except Exception:
         shutil.rmtree(temp,ignore_errors=True)
         raise
 
 
+
 def verify_project(o,exe,start,request):
+    """Project the final CLI response only. Saved evidence and its hashes stay complete."""
+    short=getattr(o,"summary_only",False)
+    if short and getattr(o,"details",False):raise ValueError("Choose --summary-only or --details")
+    issues=bool(getattr(o,"issues",False))
+    if issues:
+        # Validate the real options first, then ask summarize() for every row.
+        # --issues only selects the view; it must not change counted steps or
+        # evidence/reuse identity. Filtering happens after totals are known.
+        validate_review(o)
+        o=copy.copy(o);o.issues=False
+    result=_stage_review(o,exe,start,request)
+    page=getattr(o,"failure_page",None)
+    if not page and not getattr(o,"details",False) and len(result.get("failures",[]))>10:
+        page=1
+    if page and result.get("failures"):
+        offset=(page-1)*10
+        result["failure_page"]=dict(number=page,total=len(result["failures"]),limit=10,
+                                    entries=result.pop("failures")[offset:offset+10])
+    # Count recorded steps before any view projection. A failed assertion is not a
+    # recorded step; use the same rows persisted in manifest.json as the truth.
+    if isinstance(result.get("reports"),list):
+        result["steps_count"]=sum(_recorded_step_counts(row) for row in result["reports"] if isinstance(row,dict))
+    if getattr(o,"details",False) or "verdict" not in result:
+        return result
+    return _project_verify_receipt(result,short=short,issues=issues)
+
+
+def _recorded_step_counts(row):
+    """Keep complete counts before any step preview or report filtering."""
+    steps=row.get("steps")
+    row["steps_count"]=len(steps) if isinstance(steps,list) else 0
+    asserted=row.get("asserted")
+    if isinstance(asserted,list) and len(asserted)>=8:
+        row["asserted_count"]=len(asserted)
+    return row["steps_count"]
+
+
+def _project_verify_receipt(result,*,short,issues):
+    """Select receipt detail after persistence and full pass/fail accounting."""
+    if short or issues:
+        result["reports"]=[r for r in result.get("reports",[]) if r["verdict"]!="passed"]
+        result["report_mode"]="issues"
+    if isinstance(result.get("steps"),list):
+        _recorded_step_counts(result)
+    elif isinstance(result.get("asserted"),list) and len(result["asserted"])>=8:
+        result["asserted_count"]=len(result["asserted"])
+    for row in [result,*result.get("reports",[])]:
+        compact_diagnostics(row)
+        if row is result:continue
+        if result.get("evidence"):
+            for key in ("files_sha256","context_sha256","evidence","coverage_layers"):
+                row.pop(key,None)
+            if row.get("verdict") in ("passed","partial"):
+                _compact_success_report(row)
+        if row.get("verdict")=="passed":
+            # The parent already carries the full count, page index and proof.
+            for key in ("errors","examples","warnings","advice","issue_types","failed_stages",
+                        "failed_reports","failed_pages","errors_count","affected_pages","affected_controls"):
+                if not row.get(key):row.pop(key,None)
+            if result.get("evidence"):
+                for key in ("scope","output","visited_pages","unvisited_pages","steps_sha256"):
+                    row.pop(key,None)
+        if short:
+            for key in ("advice","warnings","scope","visited_pages","examples","output","evidence"):
+                row.pop(key,None)
+            row.pop("steps",None)
+    return result
+
+
+_COMPACT_REPORT_FIELDS=("ok","verdict","scenario","exercise","pages","asserted","asserted_count","unverified",
+                         "unverified_reasons","capture_stable","capture_retries","layers","steps_count",
+                         "steps","steps_detail","registered","source_sha256","warnings","advice","errors","examples")
+
+
+def _compact_success_report(row):
+    """Keep per-report proof/identity/locators; aggregate facts live at the root.
+
+    The sealed manifest and --details remain unabridged. Passed and partial
+    receipts therefore need not repeat the root coverage, counts, evidence,
+    sizes or grouped gaps. Child source/verdict/ok stay for Lab proof checks.
+    Warnings and advice stay as lists of {code,id,region}; only prose fields
+    are omitted from the default view, so quality risk is never dropped to fit.
+    The registered exercise/scenario structure requested by --registered is
+    caller data, not prose diagnostics, and stays complete.
+    """
+    for key in list(row):
+        if key not in _COMPACT_REPORT_FIELDS:row.pop(key,None)
+    for key in ("unverified_reasons","errors","examples"):
+        if key in row and not row[key]:row.pop(key,None)
+    if row.get("exercise") is None:row.pop("exercise",None)
+
+
+def compact_diagnostics(row):
+    """Keep useful indexes in receipts. The manifest carries full measurements."""
+    row.pop("usability",None)
+    row.pop("panel_diagnostics",None)
+    for field in ("warnings","advice"):
+        if isinstance(row.get(field),list) and row[field]:
+            row[field]=[{k:v for k,v in item.items() if k in ("code","id","region")}
+                        if isinstance(item,dict) else item for item in row[field]]
+    if row.get("examples"):
+        row["examples"]=[{k:v for k,v in item.items() if k in ("file","size","stage","error","message")}
+                         if isinstance(item,dict) else item for item in row["examples"]]
+    if len(row.get("steps") or [])>=8:
+        row["steps"]=row["steps"][:3]
+        row["steps_detail"]="First 3; see manifest.json or --details"
+    asserted=row.get("asserted")
+    if isinstance(asserted,list) and len(asserted)>=8:
+        row["asserted"]=asserted[:3]
+
+
+def _stage_review(o,exe,start,request):
     """Stage optional project/steps copies, run verification, and always clean them up."""
     validate_review(o)
     from verification.result import coverage
@@ -318,7 +730,7 @@ def verify_project(o,exe,start,request):
     try:
         if getattr(o,"copy",False):
             try:
-                project_temp,entry=stage_project_copy(o.entry,o.output)
+                project_temp,entry=stage_project_copy(o.entry,o.output,workspace_root=getattr(o,"workspace_root",None))
             except _UnsafeCopyOutput as error:
                 row=dict(failed_report("static",error,[]),source_sha256=None)
                 row["layers"]=coverage(row)
@@ -349,14 +761,31 @@ def verify_project(o,exe,start,request):
                          starter=None,exercise=None,scenario=scenario_label(o,None))
                 if getattr(o,"steps_sha256",None):row["steps_sha256"]=o.steps_sha256
                 row["layers"]=coverage(row)
+                info=_cli_error_info(error)
+                if info is not None:
+                    row["error_info"]=info
+                    # Make the contract visible in failure previews as well as the
+                    # full report without changing failed/failures counting.
+                    for example in row.get("examples",[]):
+                        if isinstance(example,dict):example.update({k:v for k,v in info.items() if k!="correction" or isinstance(v,str)})
                 if o.output:
                     o.output.mkdir(parents=True,exist_ok=True)
                     (o.output/"manifest.json").write_text(json.dumps([row]),"utf8")
-                return summarize([row],digest,o)
+                summary=summarize([row],digest,o)
+                if info is not None:
+                    summary["error_info"]=info
+                    for failure in summary.get("failures",[]):
+                        if isinstance(failure,dict) and failure.get("kind")=="stage":failure.update(info)
+                    for report in summary.get("reports",[]):
+                        if isinstance(report,dict):report["error_info"]=info
+                return summary
         return _verify_project(o,exe,start,request)
     finally:
-        if steps_temp:shutil.rmtree(steps_temp,ignore_errors=True)
-        if project_temp:shutil.rmtree(project_temp,ignore_errors=True)
+        remaining=[]
+        if steps_temp and not _remove_copy_temp(steps_temp):remaining.append(steps_temp)
+        if project_temp and not _remove_copy_temp(project_temp):remaining.append(project_temp)
+        if remaining:
+            raise RuntimeError("Could not remove temporary verification copy: "+", ".join(str(path) for path in remaining))
 
 
 def _verify_project(o,exe,start,request):
@@ -383,6 +812,8 @@ def _verify_project(o,exe,start,request):
     if o.evidence:
         return inspect_evidence(o,entry,digest,context,root,destination)
     configured_scope(o,entry)
+    if getattr(o,"page_request",None)=="list":
+        return _list_pages(o,entry,digest,context,exe,start,request)
     key=store.request_key(o)
     stable=catalog.project_settings(entry.parent).get("verification",{}).get("deterministic") is True
     reusable=(stable or o.reuse) and not any((o.offline_key,o.replay))
@@ -417,6 +848,28 @@ def _verify_project(o,exe,start,request):
     result=summarize(reports,digest,o)
     result.update(evidence=str(destination or folder),executed=executed,reused_reports=reused_count)
     result["reused"]=bool(reused_count)
+    return result
+
+
+def _list_pages(o,entry,digest,context,exe,start,request):
+    """Enumerate declared and dynamically reachable pages without retaining evidence."""
+    from verification.result import coverage
+    try:
+        require_check(entry)
+    except Exception as error:
+        row=dict(failed_report("static",error,[]),source_sha256=digest,context_sha256=context)
+        row["layers"]=coverage(row)
+        return summarize([row],digest,o)
+    os.environ["CORIG_PREVIEW"]="1"
+    for name in ("CORIG_SCENARIO","CORIG_REPLAY","CORIG_EXERCISE",TEMPORARY_STEPS_ENV,TEMPORARY_STEPS_DIGEST_ENV):
+        os.environ.pop(name,None)
+    info=start(exe,entry,True,False)
+    try:
+        configure_viewport(o,info,request)
+        result=review(o,info["app"],request)
+    finally:
+        request(info["app"],op="stop")
+    result.update(source_sha256=digest,context_sha256=context,executed=0,reused_reports=0,reused=False)
     return result
 
 
@@ -529,7 +982,7 @@ def watch_preview(o,info,project,exe,start,request):
 
 def review_cache(o,project):
     # Reuse only successful, unchanged offline reviews. Dynamic scenarios always run.
-    if o.op=="ui" and o.changed and not getattr(o,"responsive",False) and not o.scenario and not o.replay and not o.output:
+    if o.op=="ui" and o.changed and getattr(o,"pages",None) is None and not getattr(o,"responsive",False) and not o.scenario and not o.replay and not o.output:
         import storage,hashlib
         entry=catalog.project_entry(project)
         digest=hashlib.sha256(str((entry,o.size,o.action,o.all_pages,source_hash(entry))).encode())
@@ -554,25 +1007,187 @@ def configure_viewport(o,info,request):
         if not o.size:o.size=o.sizes.split(",")[0].strip() if o.sizes else "1010x623"
 
 
+def _live_control_verbs(row):
+    """Interaction verbs wired to this control kind by the native UI controller."""
+    kind=str(row.get("kind") or "").casefold()
+    direct=[]
+    if kind in ("button","link","toggle_button","hold_button"):
+        direct=["click"]
+    if kind in ("number","text","password","textarea","search","email","url","date","time",
+                "color","checkbox","radio","switch","slider","file","segmented","choice"):
+        direct=["set"]
+    if kind=="select":direct=["set","select"]
+    if kind in ("table","list","tree"):direct=["select"]
+    return [*direct,*[action for action in UI_GESTURE_ACTIONS if action not in direct]]
+
+
+def _live_ui_inventory(app,request):
+    """Read-only control and composite facts shared by lookup diagnostics."""
+    tree=request(app,op="ui",action="tree",include_hidden=True)
+    controls=[row for row in tree.get("controls",[]) if isinstance(row,dict)]
+    composites=[row for row in tree.get("composites",[]) if isinstance(row,dict)]
+    return controls,composites
+
+
+def _live_ui_rows(app,request):
+    """Read-only control inventory used only to explain a rejected live verb."""
+    return _live_ui_inventory(app,request)[0]
+
+
+def _unknown_live_control(app,target,request,rows=None,composites=None,error=None):
+    from wire import CliError
+    if rows is None or composites is None:
+        rows,composites=_live_ui_inventory(app,request)
+    ids=[str(row.get("id")) for row in (*rows,*composites) if row.get("id") is not None]
+    from difflib import get_close_matches
+    suggestions=get_close_matches(str(target),ids,n=5,cutoff=0.35)
+    discovery=f"corig ui tree --app {app}"
+    explain=f"corig ui explain CONTROL_ID --app {app}"
+    message=f"Unknown control {target!r} in instance {app}; it was not operated."
+    if suggestions:message+=" Similar ids: "+", ".join(suggestions)+"."
+    return CliError("unknown_control",message,target=str(target),
+                    allowed=[discovery,explain,"corig list"],missing=["an existing control id in this instance"],
+                    correction=discovery,option="target",
+                    details={"app":app,"available":ids[:32],"suggestions":suggestions,"caused_by":str(error) if error else None})
+
+
+def _reject_ui_verb(o,request):
+    """Unknown verbs and wrong target modes never issue a mutating runtime command."""
+    from wire import CliError, INTERNAL_UI_ACTIONS
+    action=o.action
+    target=o.target
+    if action in INTERNAL_UI_ACTIONS and o.app:
+        # Traversal sends these transport-only operations to the hidden app; they
+        # are never advertised as user verbs and are not sent here without --app.
+        return
+    if action not in (*LIVE_UI_ACTIONS,*OFFLINE_UI_ACTIONS,*DISCOVERY_UI_ACTIONS):
+        if o.app:
+            rows,composites=_live_ui_inventory(o.app,request)
+            if target:
+                found=[row for row in rows if row.get("id")==target]
+                if found:
+                    row=found[0];allowed=_live_control_verbs(row)
+                    raise CliError("unknown_ui_action",f"Unknown ui action {action!r} for control {target!r} ({row.get('kind','unknown')}); available verbs: {', '.join(allowed) or 'none'}",
+                                   target=target,allowed=allowed,missing=[],correction=f"corig ui explain {target} --app {o.app}",option="action",
+                                   details={"app":o.app,"action":action,"kind":row.get("kind")})
+                composite=next((row for row in composites if row.get("id")==target),None)
+                if composite is not None:
+                    allowed=[]
+                    for item in composite.get("actions",[]):
+                        name=item if isinstance(item,str) else item.get("name") if isinstance(item,dict) else None
+                        if isinstance(name,str) and name not in allowed:allowed.append(name)
+                    allowed.extend(name for name in ("explain","reveal") if name not in allowed)
+                    kind=composite.get("kind","composite")
+                    return_error=CliError("unknown_ui_action",f"Unknown ui action {action!r} for composite target {target!r} ({kind}); available verbs: {', '.join(allowed) or 'none'}",
+                                   target=target,allowed=allowed,missing=["a supported verb for this composite target"],correction=f"corig ui explain {target} --app {o.app}",option="action",
+                                   details={"app":o.app,"action":action,"kind":kind,"component":composite.get("component"),"slot":composite.get("slot")})
+                    raise return_error
+                raise _unknown_live_control(o.app,target,request,rows=rows,composites=composites)
+            raise CliError("unknown_ui_action",f"Unknown ui action {action!r} for instance {o.app}; available actions: {', '.join(LIVE_UI_ACTIONS)}",
+                           target=action,allowed=list(LIVE_UI_ACTIONS),missing=[],correction=f"corig ui tree --app {o.app}",option="action",
+                           details={"app":o.app,"action":action})
+        allowed=list(dict.fromkeys([*LIVE_UI_ACTIONS,*OFFLINE_UI_ACTIONS,*DISCOVERY_UI_ACTIONS]))
+        raise CliError("unknown_ui_action",f"Unknown ui action {action!r}; choose a live, offline review or discovery action. Run corig ui --help for syntax.",
+                       target=action,allowed=allowed,missing=[],correction="corig ui --help",option="action",details={"action":action})
+    if o.app:
+        if action in DISCOVERY_UI_ACTIONS:return
+        if action not in LIVE_UI_ACTIONS:
+            if action=="review": correction=f"corig ui review {target or 'PROJECT_PATH'} --quick"
+            elif action=="capture": correction=f"corig ui capture {target or 'PROJECT_PATH'} --output NEW_DIR"
+            else: correction=f"corig ui {action} {target or 'PROJECT_PATH'}"
+            raise CliError("offline_action_with_instance",f"ui {action} is an offline project operation, not a live-instance action; omit --app and pass a project path (received --app {o.app}).",
+                           target=str(target or o.app),allowed=[correction],missing=["project path instead of --app"],correction=correction,option="--app",
+                           details={"app":o.app,"action":action,"target":target,"required_mode":"offline project"})
+        return
+    if action in LIVE_UI_ACTIONS:
+        offline=(f"corig ui {action} {target}" if action in ("check",) and target else f"corig ui review {target} --quick" if target else "corig ui review PROJECT_PATH --quick")
+        message=f"ui {action} is a live-instance action and requires --app ID; no instance was addressed and nothing ran."
+        if target:message+=f" To check project {target!r} offline use {offline}."
+        if o.packaged:
+            message+=" This packaged application can only inspect a running instance; offline project review needs the development CLI."
+            allowed=["corig list",f"corig ui {action} --app INSTANCE_ID"]
+            correction="corig list"
+        else:
+            allowed=[f"corig ui {action} --app INSTANCE_ID",*([offline] if target else ["corig list"])]
+            correction=offline if target else "corig list"
+        raise CliError("requires_running_instance",message,target=str(target or action),allowed=allowed,
+                       missing=["--app ID of a running instance"],correction=correction,option="--app",
+                       details={"action":action,"target":target,"required_mode":"running instance"})
+    if action not in OFFLINE_UI_ACTIONS:
+        # catalog/describe already returned via describe_api.
+        return
+    if o.packaged:
+        raise CliError("offline_cli_unavailable",f"ui {action} is an offline project operation unavailable in this packaged application; nothing ran.",
+                       target=str(target or action),allowed=["corig list"],missing=["running packaged instance for live inspection"],
+                       correction="corig list",option="--app",details={"action":action,"target":target,"required_mode":"development CLI"})
+    if not target:
+        correction=f"corig ui {action} PROJECT_PATH"
+        if action=="capture":correction+=" --output NEW_DIR"
+        raise CliError("missing_project_path",f"ui {action} reviews a project offline and needs its entry or project path as TARGET; received none.",
+                       target=action,allowed=[correction],missing=["project entry file or project directory"],correction=correction,option="target",
+                       details={"action":action})
+
+
 def preview_ui(o,exe,start,request):
+    from wire import CliError
+    _reject_ui_verb(o,request)
     if o.op=="ui" and o.app:
-        if o.action not in ("tree","click","set","select","hover","focus","key","drag","scroll","check","explain","reveal"):
-            raise ValueError("Review a project path instead of an active window")
-        report=request(o.app,op="ui",action=o.action,target=o.target,value=o.value,size=o.size,include_hidden=o.include_hidden)
+        if o.action in DISCOVERY_UI_ACTIONS:return describe_api(o)
+        try:
+            report=request(o.app,op="ui",action=o.action,target=o.target,value=o.value,size=o.size,include_hidden=o.include_hidden)
+        except CliError:raise
+        except ValueError as error:
+            # Native WebView may wrap composite diagnostics as "Error: composite...".
+            # Normalize them first; their nested code/object must never collapse into
+            # the generic ui_action_failed envelope.
+            from wire import composite_cli_error
+            diagnosed=composite_cli_error(error,target=o.target,app=o.app,action=o.action)
+            if diagnosed is not None:raise diagnosed from error
+            # Map a fatal native lookup message back to actual controls/verbs using a
+            # read-only inventory. Never retry the action with another verb or target.
+            if o.target and not str(o.target).startswith("composite:"):
+                rows=_live_ui_rows(o.app,request)
+                found=[row for row in rows if row.get("id")==o.target]
+                if not found:raise _unknown_live_control(o.app,o.target,request,rows=rows,error=error) from error
+                row=found[0];allowed_verbs=_live_control_verbs(row)
+                if o.action not in allowed_verbs and o.action not in ("tree","check"):
+                    raise CliError("ui_action_not_supported",f"ui {o.action} is not available for control {o.target!r} ({row.get('kind','unknown')}): {error}. Available verbs: {', '.join(allowed_verbs)}",
+                                   target=o.target,allowed=allowed_verbs,missing=[],correction=f"corig ui explain {o.target} --app {o.app}",option="action",
+                                   details={"app":o.app,"action":o.action,"kind":row.get("kind"),"native_error":str(error)}) from error
+                raise CliError("ui_action_failed",str(error),target=o.target,allowed=allowed_verbs,
+                               missing=["an operable control accepting the requested input"],correction=f"corig ui explain {o.target} --app {o.app}",
+                               option="target",details={"app":o.app,"action":o.action,"kind":row.get("kind")}) from error
+            raise CliError("ui_action_failed",str(error),target=str(o.target or o.app),allowed=[f"corig ui tree --app {o.app}"],
+                           missing=[],correction=f"corig ui tree --app {o.app}",option="target",
+                           details={"app":o.app,"action":o.action}) from error
         if o.action=="check":
-            return dict(ok=not report["issues"],issues=report["issues"])
+            return dict(ok=not report["issues"],issues=report["issues"],warnings=report.get("warnings",[]),
+                        advice=report.get("advice",[]),unverified=report.get("unverified",[]),
+                        unverified_reasons=report.get("unverified_reasons",[]),not_active=report.get("not_active",[]),
+                        inactive_tabs=report.get("inactive_tabs",[]),panel_states=report.get("panel_states",{}),
+                        **{key:report[key] for key in ("usability","panel_diagnostics") if key in report})
         return report
-    if o.op=="ui" and (o.packaged or o.action not in ("check","review","capture") or not o.target):
-        raise ValueError("Supply --app or a project path for review")
-    if o.replay and o.scenario:
+    if o.op=="ui" and getattr(o,"pages",None) is not None:
+        traversal.validate_options(o,ui=True)
+        if o.action=="review":
+            traversal.configure_review(o,catalog.project_entry(Path(o.target)))
+    preview_replay=getattr(o,"replay",None); preview_scenario=getattr(o,"scenario",None)
+    if preview_replay and preview_scenario:
         raise ValueError("Choose one scenario or replay")
     if o.op=="ui" and o.action=="capture" and not o.output:
-        raise ValueError("Supply --output with a new folder")
+        from wire import CliError
+        raise CliError("missing_output",f"ui capture needs --output pointing to a new folder for project {o.target!r}; received none.",
+                       target=str(o.target),allowed=[f"corig ui capture {o.target} --output NEW_DIR"],missing=["--output new folder"],correction=f"corig ui capture {o.target} --output NEW_DIR",option="--output",details={"action":"capture"})
+
     os.environ["CORIG_PREVIEW"]="1"
-    os.environ["CORIG_SCENARIO"]="replay" if o.replay else o.scenario or ""
-    if o.replay:
-        os.environ["CORIG_REPLAY"]=str(o.replay.resolve(strict=True))
-    project=o.entry if o.op=="preview" else Path(o.target)
+    os.environ["CORIG_SCENARIO"]="replay" if preview_replay else preview_scenario or ""
+    if preview_replay:
+        os.environ["CORIG_REPLAY"]=str(preview_replay.resolve(strict=True))
+    if getattr(o,"op",None) in ("preview","run"):
+        project=getattr(o,"entry",None) or getattr(o,"script",None)
+        if project is None:raise ValueError("Supply a project entry or script")
+    else:
+        project=Path(o.target)
     cache_key=review_cache(o,project)
     if cache_key and cache_key.is_file():
         return dict(json.loads(cache_key.read_bytes()),reused=True)
