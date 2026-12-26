@@ -128,7 +128,13 @@ def exercise(tmp,dist):
         run(exe,"call","choose","kind=rollback","--app",session)
         for _ in range(60):
             time.sleep(.5)
-            sessions=run(exe,"list")
+            try:
+                sessions=run(exe,"list")
+            except FileNotFoundError:
+                # Updating replaces a mapped host by renaming it before the
+                # verified replacement is moved into place; tolerate that
+                # bounded swap interval while polling the rollback outcome.
+                continue
             if len(sessions)==1 and sessions[0]["app"]!=session:
                 assert not sessions[0]["visible"]
                 assert run(exe,"doctor")["version"]==old.name
