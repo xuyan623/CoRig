@@ -822,6 +822,22 @@ body[data-host-dock=settings]>#notice{width:auto;justify-self:stretch;margin-rig
 .layout.form{
   --corig-content-min-width:260px;--corig-content-preferred-width:420px;
   --corig-content-min-height:120px;--corig-content-preferred-height:200px}
+/* A meter is a horizontal readout, not a filter/list column. */
+.data:is(.level,.progress){flex-direction:row;flex-wrap:wrap;padding-block:4px}
+.data:is(.level,.progress)>progress{flex:1 1 48px}
+/* Let lane tracks grow with the chart instead of overlapping the next toolbar. */
+.bench .lanes>.scope>.plot-body{contain:size}
+.bench .layout.lanes{display:flex;flex-direction:column}
+.bench .lanes>.scope:not([style*="height"]){height:auto;flex:1 0 0}
+/* Keep the declared content budget inside scrolling workbench panes.
+   Filter and plot toolbars take their own intrinsic height, not the data budget. */
+.bench .panes .column>.data:is(.events,.log):not([style*="height"]),
+.bench .lanes>.scope:not([style*="height"]),
+.bench .stacked .tabs>.scope:not([style*="height"]){min-height:min-content}
+.bench .panes .column>.data:is(.events,.log):not([style*="height"])>.data-list,
+.bench :is(.lanes,.stacked .tabs)>.scope:not([style*="height"])>.plot-body{
+  min-height:calc(var(--corig-content-min-height) * var(--reading,1))}
+.bench .lanes>.scope>.bar,.bench .stacked .tabs>.scope>.bar{flex:none}
 .layout.workspace{grid-template-rows:auto minmax(var(--workspace-center-min-height,0px),1fr) auto}
 .layout.workspace[data-overflow~="x"]{overflow-x:auto}
 .layout.workspace[data-overflow~="y"]{overflow-y:auto}

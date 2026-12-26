@@ -231,6 +231,8 @@ ui.plot(history, labels={"v":"Voltage"}, colors={"v":"#24b79e"}, time_format="ut
 
 ### 内容可用性与业务显示状态
 
+工作台分轨曲线与上下分区内的页签曲线按绘图区的最小高度分配空间，工具栏另计。多轨高度不足时在轨道容器内滚动，不覆盖相邻工具栏。侧栏列中的事件与日志列表在筛选栏外保留内容高度，电平与进度读数优先横排。
+
 - `ui tree`、`ui check`、`ui review` 与 `verify` 发布顶层 `usability {version:1, summary:{unusable,quality_risk,uncovered,normal,total}, checks:[...]}`；汇总保留各页 `checks` 并标来源。每项固定字段为 `id`、`component`、`region`、`grade`、`code`、`reason_code`、`reason`、`suggestion`、`recoverable`、`blocking`、`size{width,height}`、`effective`、`required{min_width,min_height,preferred_width,preferred_height,source}`，有可用详情时附 `detail`。`required.source` 只取六值：`declared`（节点/组件声明的 CSS 内容约束）、`derived`（输入字体度量，或面板内容约束扣除工具栏/轴区等 chrome 后的派生需求）、`explicit`/`content`/`default`（工作区中央的显式覆盖、实测内容或内置默认来源）、`unknown`（无要求或无证据）；它只表示来源，不是置信度。
 - 四级与代码：`normal`（`<类>_normal`，如 `workspace_center_normal`、`input_area_normal`、`table_area_normal`、`plot_area_normal`、`panel_viewport_normal`、`composite_action_normal`）只记入 `checks`；`quality_risk`（`<类>_quality_risk`）只进 `warnings` 且 `blocking:false`，不阻断通过；`unusable`（`<类>_unusable`）`blocking:true`，以同 `code`/`at`/`usability:true` 同步进入 `issues`；`uncovered`（`<类>_uncovered`）进入 `unverified` 与 `unverified_reasons`（含 `panel`、`reason:"uncovered"`、`detail`、`code`、`component`、`region`），不当作阻断错误。`reason_code` 区分 `measured_ok`、`no_requirement`、`below_min`、`below_preferred`、`explicit_override`、`empty_data`、`center_hidden`、`no_visible_data_row`、`no_data_area`、`no_canvas`、`offscreen`、`clipped`、`covered_by_ancestor`、`no_hit`、`obscured`。字段与枚举元数据由 `sdk/contracts/schema.py` 的 `inspection.usability` 维护；它不在 `describe --brief` 的紧凑白名单中。
 - 短表的表头与全部数据行均完整可见且内容没有纵向溢出时，按实际内容高度验收，免除默认高度预算。宽度、遮挡、裁剪与无完整数据行的检查继续生效。
