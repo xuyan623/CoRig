@@ -7,13 +7,18 @@
 *{box-sizing:border-box}
 /* Inherited by both native controls and custom panels. */
 :root{--body-size:var(--size);--label-size:max(12px,calc(var(--size) - 1px));--numeric-size:1.35em;
- --unit-size:.85em;--heading-size:1.15em;--spacing:8px;--density:1;--elevation:0 2px 8px #0002;
- --hover-color:color-mix(in srgb,var(--accent) 12%,var(--surface));--focus-color:var(--accent)}
-:root{--line:var(--border);--muted:var(--muted);--accent:var(--accent);--panel:var(--surface);background:var(--background);color:var(--text);font:var(--size) var(--family),"Microsoft YaHei UI",sans-serif}
+ --unit-size:.85em;--heading-size:1.15em;--spacing:8px;--density:1;
+ --elevation:0 1px 2px rgb(0 0 0 / .24);
+ --hover-color:color-mix(in srgb,var(--text) 7%,var(--surface));--focus-color:var(--accent);
+ --border-subtle:color-mix(in srgb,var(--border) 62%,var(--surface));
+ --border-strong:color-mix(in srgb,var(--border) 40%,var(--muted))}
+:root{--line:var(--border);--panel:var(--surface);background:var(--background);color:var(--text);font:var(--size) var(--family),"Microsoft YaHei UI",sans-serif}
 body{margin:0 auto;padding:0 clamp(16px,4vw,60px) 16px;max-width:none}
-button,input,select{color:inherit;background:var(--input);font:inherit;border:1px solid var(--border);border-radius:7px;padding:0 12px;height:var(--control_height);min-width:0}
+button,input,select{color:inherit;background:var(--input);font:inherit;border:1px solid var(--border);border-radius:var(--radius);padding:0 12px;height:var(--control_height);min-width:0}
+input:not([type=checkbox]):not([type=range]),select{border-color:var(--border-strong)}
 button,select,input[type=checkbox],input[type=range]{cursor:pointer}
-button:hover,select:hover,input:hover{border-color:var(--accent)}
+button:hover,select:hover,input:hover{border-color:var(--border-strong)}
+button:hover:not(:disabled),select:hover:not(:disabled){background:var(--hover)}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 button{font-weight:600;background:var(--raised)}
 main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:18px;align-items:start}
@@ -30,7 +35,7 @@ input[type=checkbox]:before{content:'';display:block;width:19px;height:19px;back
 input:checked[type=checkbox]{background:var(--accent)}
 input:checked[type=checkbox]:before{transform:translateX(21px);background:var(--on_accent)}
 input[type=range]{appearance:none;padding:0;height:6px;border:0;background:linear-gradient(to right,var(--accent) var(--fill),var(--border) var(--fill));margin:10px 0}
-input[type=range]::-webkit-slider-thumb{appearance:none;background:var(--accent);width:16px;height:16px;border-radius:50%;box-shadow:0 0 0 4px #62dfc31f}
+input[type=range]::-webkit-slider-thumb{appearance:none;background:var(--accent);width:16px;height:16px;border-radius:50%;box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 18%,transparent)}
 .scale,.limits,.error{grid-column:1/-1}
 .limits{display:flex;justify-content:space-between;color:var(--muted);font:13px Consolas}
 .error{color:var(--danger)}
@@ -135,12 +140,12 @@ button:disabled,input:disabled,select:disabled,[inert]{opacity:.57;cursor:defaul
 .instrument .error:empty{display:none}
 .instrument .scale{height:6px;padding:0}
 .instrument .row{min-height:48px}
-@media(max-width:740px){.layout.horizontal,.layout.grid{grid-template-columns:1fr!important;grid-auto-flow:row!important}.row{min-width:0}.group{padding-inline:14px}}
+@media(max-width:740px){.layout.horizontal{grid-template-columns:1fr!important;grid-auto-flow:row!important}.row{min-width:0}.group{padding-inline:14px}}
 .rig-menu{position:fixed;inset:auto;margin:0;max-width:95vw;max-height:75vh;background:var(--surface);color:var(--text);border:1px solid var(--border);padding:6px;border-radius:10px;box-shadow:0 8px 30px #0003}
 .rig-menu .row.button{display:block;padding:4px}
 .rig-menu .row.button button{width:100%}
 /* Desktop defaults. Explicit per-view sizes still win. */
-body{padding:10px 48px 12px 12px}
+body{padding:10px 12px 12px}
 main{gap:10px}
 section{border-radius:var(--radius);padding-inline:14px}
 h2{padding:12px 0 9px;font-size:16px}
@@ -151,11 +156,10 @@ h2{padding:12px 0 9px;font-size:16px}
 .tools .rig-menu .row output{font:13px Consolas}
 .tools .rig-menu .row input{font-size:14px}
 .tools .rig-menu .editor{min-width:0}
-#settings{position:absolute;right:8px;top:9px}
+#settings{position:static;display:inline-flex;align-items:center;flex:none;margin-left:auto;min-width:0}
 #settings>.rig-menu{right:8px;top:46px}
 body:has(main>.desk:only-child){padding:0;max-width:none}
 .layout.desk{display:flex;flex-direction:column;gap:0;height:100%;min-height:0;font-size:13px;--control_height:30px;--radius:5px}
-.desk:has(>.scope:first-child) .scope>.bar{padding-right:48px}
 .desk>:not(.tools,.strip){flex:1;min-height:0;overflow:auto}
 .layout.tools,.layout.strip,.timeline,.tools>.serial,.bar,.channel,.plot-body{display:flex;align-items:center;gap:6px}
 .layout.tools,.layout.strip{flex-wrap:wrap;flex:none;padding:5px 10px;background:var(--surface)}
@@ -285,6 +289,40 @@ body:has(>#notice:not([hidden]))>main>:is(.desk,.bench,.workspace,.shell):only-c
 /* Dense workstation. Keep tools and feedback visible at laptop sizes. */
 .layout.stacked{display:flex;flex-direction:column;gap:6px;overflow:auto}
 .stacked>:first-child{flex:none;max-height:52%;overflow:auto}
+/* A stacked workbench splits its bounded area into two independent panes.
+   The outer .primary/.stacked pair never scrolls itself, so a table or editor
+   inside either pane has exactly one vertical scroll owner. The primary pane
+   keeps the larger flexible share; the bottom band shows its actions and
+   feedback first and scrolls its own table without hiding the whole band. */
+.layout.primary:has(>.layout.stacked){overflow:hidden}
+.layout.primary>.layout.stacked{min-height:0;overflow:hidden;overscroll-behavior:contain}
+.layout.primary>.layout.stacked>:first-child{flex:1 1 0;min-height:120px;max-height:none;overflow:auto}
+.layout.primary>.layout.stacked>:last-child{flex:0 1 auto;min-height:0;max-height:56%;overflow:auto}
+/* Unweighted action rows wrap as whole controls instead of forcing equal fr tracks.
+   Rows with explicit column tracks (for example an editor beside a readback) keep
+   their authored grid and are never reflowed by this action-row budget. The narrow
+   number field keeps room for its caption, value and unit; actions keep label width. */
+.layout.horizontal[data-layout-row=equal]:has(>.row.switch),
+.layout.horizontal[data-layout-row=equal]:has(>.row.number){
+  display:flex!important;flex-wrap:wrap;align-items:center;gap:4px 8px}
+.layout.horizontal[data-layout-row=equal]:has(>.row.switch){column-gap:12px}
+.layout.horizontal[data-layout-row=equal]>.row.switch{
+  flex:1 1 120px;grid-template-columns:minmax(0,1fr) auto;gap:8px;min-height:0;padding-block:4px}
+.layout.horizontal[data-layout-row=equal]:has(>.row.number)>.row.number{
+  flex:1 1 220px;grid-template-columns:minmax(0,auto) minmax(0,1fr);gap:8px;min-height:0;padding-block:4px}
+.layout.horizontal[data-layout-row=equal]>.row.number>.editor{min-width:0}
+.layout.horizontal[data-layout-row=equal]:has(>.row.number)>.row.button{flex:1 1 108px}
+.layout.horizontal[data-layout-row=equal]>.row.switch>.editor{min-width:0}
+.layout.horizontal[data-layout-row=equal]>.row.switch>.editor>input[type=checkbox]{flex:none}
+/* Compact metric cards keep values on one line at laptop widths; long tokens may still wrap. */
+@media(max-width:900px){
+  .layout.metrics{padding:4px;gap:4px}
+  .layout.metrics .row{padding:4px 7px}
+  .layout.metrics label{font-size:12px;line-height:1.15}
+  .layout.metrics .row output{font-size:16px;line-height:1.2}
+  .layout.metrics .row .unit{font-size:12px}
+}
+
 .stacked>:last-child{flex:1;min-height:190px}
 .stacked .tabs{display:flex;flex-direction:column;min-height:0}
 .stacked .tabbar{margin-bottom:3px}
@@ -344,6 +382,16 @@ body:has(main>.workspace){padding:0}
 .workspace .toolbar,.workspace .strip,.workspace .tools{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:3px}
 .workspace :is(.toolbar,.strip,.tools)>.row{display:flex;border:0;padding:0}
 .workspace .toolbar .editor{min-width:0;max-width:100%}
+/* Keep flexible columns inside a scrolling region on one vertical scroll chain.
+   Explicit overflow/height and table or log bodies keep their own viewport. */
+.workspace .region>.layout.column:not([style*="overflow"]):not([style*="height"]){
+  overflow:visible;min-height:min-content
+}
+.workspace .region .layout.column>.layout.row:not([style*="overflow"]){min-width:0;max-width:100%}
+.workspace .toolbar .row:has(select){flex-shrink:0;max-width:100%}
+/* A percentage minimum resolves to zero during intrinsic toolbar measurement.
+   Reserve the editor before choosing which controls move into More. */
+.workspace .toolbar .row>.editor:has(select){min-width:4.5em;flex:1 1 auto}
 .workspace .group{padding:6px 10px;border-radius:5px}
 .workspace h2{font-size:1.08em;padding:6px 0}
 .workspace .row.button button{min-height:var(--control_height);height:auto;padding:5px 10px}
@@ -365,7 +413,6 @@ body:has(main>.workspace){padding:0}
 .region-resizer:hover:after,.region-resizer:focus-visible:after,.region-resizer.dragging:after{background:var(--accent);inset:26% 3px}
 .region-resizer:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .held{touch-action:none;user-select:none}
-main>.canvas:only-child{margin-top:46px}
 .parameter_grid{display:flex;flex-direction:column;min-height:0;height:100%;gap:6px;overflow:auto}
 .parameter_grid .filters{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
 .parameter_grid .filters input{flex:1;min-width:75px}
@@ -427,6 +474,9 @@ main:not(:has(>.workspace)){font-size:calc(1rem * var(--reading,1))}
 .decor.divider{height:1px;min-height:1px;background:var(--line);align-self:stretch;flex:none}
 .decor.divider:not(.vertical){width:100%}
 .row .editor,.row .editor :is(input,select){min-width:0}
+/* A single digit still needs room for native select padding and the disclosure arrow. */
+.row .editor:has(>select){min-width:min(100%,4.5em)}
+.row .editor>select{min-width:min(100%,4.5em)}
 .row .editor input[type=number]{min-width:min(86px,100%)}
 .row.slider .editor{flex-wrap:wrap}
 .row.slider input[type=range]{flex:1 1 100px}
@@ -559,6 +609,10 @@ main>:is(.desk,.bench,.workspace,.shell):only-child{height:100dvh}
 .custom{display:flex;flex-direction:column;min-width:0;min-height:0}
 .custom iframe{flex:1 1 auto;min-height:0}
 .custom[data-mode=fill]{width:100%;height:100%;min-height:0;flex:1 1 auto}
+/* A temporary side region owns horizontal scrolling when even the entire
+   viewport cannot hold a fill panel and its padding. Preserve the frame budget. */
+.workspace>.region:is([data-role=left],[data-role=right])>.custom[data-mode=fill]>iframe{
+  min-width:calc(var(--corig-content-min-width) * var(--reading,1))}
 .custom[data-density=compact]{--spacing:5px;--control_height:29px}
 .custom[data-density=comfortable]{--spacing:12px;--control_height:40px}
 .custom[data-density=touch]{--spacing:14px;--control_height:56px}
@@ -579,6 +633,225 @@ main>.layout:only-child:is(.metrics,.readings)>.row{min-height:0;padding:clamp(8
 main>.layout:only-child:is(.metrics,.readings)>.row>label{font-size:var(--user-font-size,clamp(13px,2.6cqh,20px))}
 main>.layout:only-child:is(.metrics,.readings)>.row output{font-size:var(--user-font-size,clamp(22px,min(13cqh,16cqw),96px))}
 main>.layout:only-child:is(.metrics,.readings)>.row .unit{font-size:var(--user-font-size,clamp(12px,3cqh,26px))}
+/* ===== Beta 10 official default visual language =====
+   Neutral surfaces and hairlines carry hierarchy. Color is reserved for selection,
+   editing, running, connection, warnings and faults; trace colors stay independent.
+   Every rule is a default: app.style, view styles, density and custom themes win. */
+section.layout.group:not(.readings):not(.metrics){background:transparent;border:0;border-radius:0;padding:4px 10px 8px}
+.layout.desk>:is(.layout.readings,.layout.metrics){width:auto;margin-inline:10px;align-self:stretch}
+/* Unspecified column rows keep their content height instead of stretching apart. */
+.layout.column{align-content:start}
+section.layout.group:not(.readings):not(.metrics)>h2:first-child{font-size:var(--label-size);font-weight:600;letter-spacing:.02em;color:var(--muted);padding:2px 0 7px;margin:0;border-bottom:1px solid var(--border-subtle)}
+section.layout.group:not(.readings):not(.metrics)+section.layout.group:not(.readings):not(.metrics){border-top:1px solid var(--border-subtle);padding-top:10px}
+/* Readout bands are one compact aligned strip of hairline cells, not a card per value.
+   The strip stays content-width inside columns; a lone band still fills and scales in the viewport. */
+.layout.metrics,.layout.readings{align-self:start;width:100%;gap:0;padding:0;background:transparent;border:0;border-radius:0;overflow:visible}
+.layout.readings{grid-template-columns:repeat(auto-fit,minmax(min(128px,100%),1fr))}
+.layout.metrics[data-fit],.layout.readings[data-fit]{gap:0;padding:0}
+.layout.metrics .row,.layout.readings .row{display:flex;flex-direction:column;justify-content:center;align-items:stretch;gap:2px;flex:none;min-width:0;min-height:0;margin:0;padding:10px 14px;border:1px solid var(--border);border-left:3px solid var(--border);border-radius:0;background:var(--surface);box-shadow:none;text-align:left;overflow-wrap:anywhere}
+.layout.metrics .row+.row,.layout.readings .row+.row{border-top:1px solid var(--border)}
+.layout.metrics .row[style*="--accent"],.layout.readings .row[style*="--accent"],.layout.metrics .row[data-state],.layout.readings .row[data-state]{border-left-color:var(--accent)}
+.layout.metrics .row output,.layout.readings .row output{color:var(--text)}
+.layout.metrics .row[style*="--accent"] output,.layout.readings .row[style*="--accent"] output,.layout.metrics .row[data-state] output,.layout.readings .row[data-state] output{color:var(--accent)}
+.layout.readings>h2{background:transparent;padding:2px 0 7px;margin:0 0 4px;border:0;border-bottom:1px solid var(--border-subtle);font-size:var(--label-size);font-weight:600;letter-spacing:.02em;color:var(--muted);line-height:1.25}
+main>.layout:only-child:is(.metrics,.readings){align-self:stretch;gap:0;padding:0;overflow:auto}
+.workspace .region:is([data-role=left],[data-role=right]) .readings{gap:0}
+/* Ordinary values are neutral; explicit tone/color and live data states use semantic ink. */
+output,.row .editor output,.row.value output{color:var(--text)}
+.row.value[style*="--accent"] output,.row.value[data-state] output{color:var(--accent)}
+/* Shared small geometry and restrained elevation for common controls and overlays. */
+.instrument{padding:12px 14px;gap:10px;border-radius:var(--radius);box-shadow:none}
+.instrument button,.instrument select,.instrument input{height:var(--control_height);font-size:var(--label-size)}
+.workspace .region{border-radius:var(--radius)}
+.rig-menu,.plot-menu,.layout.dialog,.layout.popover,.drawer.overlay[open]{border-radius:var(--radius);box-shadow:var(--elevation)}
+dialog{border-radius:var(--radius);box-shadow:var(--elevation)}
+.instrument,.section:is(.outlined,.filled,.inset,.raised),.layout.notice,.decor.badge{border-radius:var(--radius)}
+.decor.badge{background:var(--raised);border:1px solid var(--border-subtle)}
+/* ===== Beta 10 host layout and overlay ownership =====
+   Host chrome (settings entry, toast) occupies its own layout space or joins an
+   existing business toolbar. The dock rail is a reserved column outside <main>,
+   so it never covers application content. Elements marked data-overlay are
+   transient user-opened layers or the chart's own floating panel (layout.js),
+   not layout participation. */
+:root{--host-rail:36px}
+.layout.grid{--grid-column-min:180px}
+#settings[hidden]{display:none}
+#settings[data-host-placement=dock]{position:fixed;inset:0 0 0 auto;width:var(--host-rail);margin:0;padding:6px 0;flex-direction:column;align-items:center;background:var(--background);border-left:1px solid var(--border);z-index:5}
+body[data-host-dock=settings]>main{margin-right:var(--host-rail)}
+body[data-host-dock=settings]>#notice{width:auto;justify-self:stretch;margin-right:var(--host-rail)}
+.host-slot,.layout.host{display:inline-flex;align-items:center;flex:none;min-width:0}
+.host-slot[hidden]{display:none!important}
+.host-slot>#settings{margin-left:0}
+.strip>#settings{margin-left:auto}
+/* An overlay drawer is an explicit user-opened layer; its contents stack from the top. */
+.drawer.overlay[open]{display:flex;flex-direction:column;align-items:stretch;gap:var(--spacing)}
+.drawer.overlay[open]>*{flex:none;min-height:0}
+
+/* ===== Beta 10 R7/R8: responsive actions, compact composition and tiny windows ===== */
+/* Action rows keep their natural width; low-priority controls move into the labeled overflow menu. */
+.rig-overflow-host{min-width:0}
+.rig-overflow-ready{flex-wrap:nowrap!important;min-width:0}
+.rig-overflow-ready>*{flex-shrink:0}
+.layout.tools.rig-overflow-ready :is(button,.row.button),.layout.tools.rig-overflow-ready :is(button,.row.button) button{white-space:nowrap}
+.rig-overflow-ready>.layout.toolbar{flex-wrap:nowrap!important;flex:0 0 auto;min-width:0}
+.layout.toolbar.rig-overflow-ready>*{flex-shrink:0}
+.layout.toolbar.rig-overflow-ready :is(button,.row.button),.layout.toolbar.rig-overflow-ready :is(button,.row.button) button{white-space:nowrap}
+.rig-overflow-ready .layout.toolbar>*{flex-shrink:0}
+/* Filter actions keep their intrinsic label width so a tight row overflows into More
+   instead of compressing buttons into wrapped/clipped text. Search stays flexible. */
+.filters.rig-overflow-ready>:not(input[type=search]){flex:0 0 auto}
+.filters.rig-overflow-ready :is(button,.row.button),.filters.rig-overflow-ready :is(button,.row.button) button{white-space:nowrap}
+.rig-overflow-ready>input[type=search]{flex:1 1 72px;width:auto;min-width:44px;max-width:none}
+.rig-overflow-host[data-overflowing=true]{overflow-x:auto;scrollbar-width:thin}
+.rig-overflow-trigger{flex:0 0 auto}
+.rig-menu.rig-overflow-menu{width:min(280px,calc(100vw - 12px));max-height:min(72vh,340px);overflow:auto;padding:6px;z-index:40}
+.rig-menu.rig-overflow-menu .rig-overflow-group{display:flex;flex-direction:column;gap:2px}
+.rig-menu.rig-overflow-menu .rig-overflow-group+.rig-overflow-group{border-top:1px solid var(--border-subtle);margin-top:4px;padding-top:5px}
+.rig-menu.rig-overflow-menu .rig-overflow-title{padding:2px 6px 1px;font-size:12px;color:var(--muted)}
+.rig-menu.rig-overflow-menu button{display:flex;width:100%;justify-content:flex-start;align-items:center;min-height:30px;height:auto;padding:4px 8px;text-align:left;white-space:normal}
+.rig-menu.rig-overflow-menu select{width:100%;height:30px;min-height:30px}
+.rig-menu.rig-overflow-menu .row{padding:2px 4px;border:0}
+.rig-menu.rig-overflow-menu .row.button{display:flex;padding:2px 4px}
+.rig-menu.rig-overflow-menu .row.button .editor{width:100%;flex:1}
+.rig-menu.rig-overflow-menu .row.button button{width:100%;min-height:30px;height:auto;justify-content:flex-start;text-align:left}
+.rig-menu.rig-overflow-menu .row:not(.button){display:grid;grid-template-columns:minmax(84px,1fr) minmax(0,1.3fr);padding:4px}
+.rig-menu.rig-overflow-menu .row .error:empty{display:none}
+/* Adaptive menus inside .tools need full-width action rows and content-sized width. */
+.rig-menu .row.button .editor,.tools .rig-menu .row.button .editor{width:100%}
+.tools .rig-menu .row.button{display:flex;padding:3px 4px}
+.layout.adaptive>.rig-menu{width:min(260px,calc(100vw - 16px))}
+/* Expanded workspace navigation is a neutral toggle, not a primary filled action. */
+.workspace .tools button[aria-expanded=true]{background:var(--hover);color:var(--text);border-color:var(--border-strong);box-shadow:inset 0 -2px var(--accent)}
+.workspace .tools button[aria-expanded=true]:hover{background:var(--raised)}
+/* Parameter tables: single scroll layer, readable validation/reason, compact reflow in narrow sidebars. */
+.parameter_grid{overflow:hidden}
+.parameter_grid>.grid-list{flex:1 1 auto;min-height:0;overflow:auto;scrollbar-width:thin}
+.parameter_grid[data-role=single],.parameter_grid[data-role=single]>.grid-list{overflow:visible}
+.parameter_grid td .issue,.parameter_grid td .reason{display:block;white-space:normal;font-size:12px;line-height:1.25;margin-top:1px}
+.parameter_grid td .reason{color:var(--muted)}
+.parameter_grid[data-fit=compact]:not([data-role=single]) table,
+.parameter_grid[data-fit=compact]:not([data-role=single]) tbody{display:block;width:100%}
+.parameter_grid[data-fit=compact]:not([data-role=single]) thead{display:none}
+.parameter_grid[data-fit=compact]:not([data-role=single]) tbody tr{display:grid;grid-template-columns:minmax(0,1fr) auto auto;grid-template-areas:"name current unit" "draft draft actions";align-items:center;gap:4px 8px;padding:6px 2px;border-bottom:1px solid var(--border-subtle)}
+.parameter_grid[data-fit=compact] tbody tr.changed{background:color-mix(in srgb,var(--warning) 7%,transparent)}
+.parameter_grid[data-fit=compact] tbody td{border:0;padding:0;white-space:normal;min-width:0}
+.parameter_grid[data-fit=compact] tbody td{width:auto!important}
+.parameter_grid[data-fit=compact] tbody td:nth-child(1){grid-area:name;font-weight:600;overflow-wrap:anywhere}
+.parameter_grid[data-fit=compact] tbody td:nth-child(2){grid-area:current;text-align:right;color:var(--muted);font-family:Consolas,"Microsoft YaHei UI",monospace;font-variant-numeric:tabular-nums}
+.parameter_grid[data-fit=compact] tbody td:nth-child(3){grid-area:draft;min-width:0}
+.parameter_grid[data-fit=compact] tbody td:nth-child(3) :is(input:not([type=checkbox]),select){width:100%;min-width:96px;height:32px;font-size:14px;text-align:left}
+.parameter_grid[data-fit=compact] tbody td:nth-child(3) input[type=number]{text-align:right}
+.parameter_grid[data-fit=compact] tbody td:nth-child(4){grid-area:unit;font-size:12px;color:var(--muted);text-align:right}
+.parameter_grid[data-fit=compact] tbody td:nth-child(5){grid-area:actions;display:flex;gap:4px;justify-content:flex-end}
+.parameter_grid[data-fit=compact] tbody td:nth-child(5) button{min-width:30px;height:32px;padding:0 7px}
+/* Log/event/table bodies own their single vertical scroll area; filter bars remain one line. */
+.data{display:flex;flex-direction:column;min-height:0}
+.data>.filters{flex:none;flex-wrap:nowrap}
+.data>.data-list{flex:1 1 auto;height:auto;min-height:0;overflow:auto}
+.data>.issue{flex:none}
+.workspace .region>.data,.bench :is(.primary,.panes)>.data{height:100%;min-height:0}
+.filters.rig-overflow-host{gap:3px}
+.filters.rig-overflow-host>button{height:32px;padding:0 5px;font-size:13px}
+.filters.rig-overflow-host .rig-overflow-trigger.rig-action{padding:0 5px;gap:3px;height:32px}
+.filters.rig-overflow-ready>input[type=search]{flex:1 1 68px;min-width:52px;padding-inline:5px;font-size:13px}
+.filters>input[type=search]{padding-inline:5px;font-size:13px}
+.data>.filters.rig-overflow-host,.parameter_grid>.filters.rig-overflow-host{padding-block:1px}
+/* Tiny windows: compress chrome and metrics so work surfaces keep usable height. */
+@media(max-height:360px),(max-width:520px){
+  .layout.bench{padding:4px;gap:4px}
+  .layout.workspace{padding:3px;row-gap:3px}
+  .workspace .region{padding:4px}
+  .bench>.tools,.bench>.strip{padding:2px 6px;gap:4px;min-height:0}
+  .bench>.strip{font-size:12px}
+  .bench .strip .row output{font-size:12px}
+  .bench .metrics,.bench .readings{grid-template-columns:repeat(4,minmax(0,1fr));gap:0;padding:0}
+  .layout.metrics .row,.layout.readings .row{padding:2px 3px;gap:1px;min-width:0;border-left-width:2px}
+  .layout.metrics .row label,.layout.readings .row label{font-size:12px;line-height:1.2}
+  .layout.metrics .row output,.layout.readings .row output{font-size:18px;line-height:1.15;letter-spacing:0}
+  .layout.metrics .row .unit,.layout.readings .row .unit{font-size:12px;line-height:1.15}
+  .layout.metrics .row .editor,.layout.readings .row .editor{gap:2px}
+  .layout.workspace .tools{gap:4px;padding:2px 4px;min-height:0}
+  .layout.workspace .tools button,.layout.workspace .tools .rig-action{height:30px;min-height:30px}
+  .layout.workspace .tools .row.button button{height:30px;min-height:30px;padding:4px 9px}
+  .layout.section{ gap:4px }
+  section.layout.group:not(.readings):not(.metrics){padding:2px 6px 4px}
+  section.layout.group:not(.readings):not(.metrics)>h2:first-child{padding:1px 0 4px}
+  .workspace .region[data-role=center]>.tabs{gap:2px}
+}
+
+/* Terminal send band: keep every built-in control inline on a 960px surface by
+   compacting field widths before overflow has to fold send/stop into More. */
+@media(max-width:1100px){
+  .workspace>.region[data-role=bottom]>.layout.toolbar{gap:4px;padding:2px 4px}
+  .workspace>.region[data-role=bottom]>.layout.toolbar>.row{gap:4px}
+  .workspace>.region[data-role=bottom]>.layout.toolbar :is(input,select,button,label,.unit){font-size:13px}
+  .workspace>.region[data-role=bottom]>.layout.toolbar :is(input,select,button){height:32px;min-height:32px;padding-inline:6px}
+  .workspace>.region[data-role=bottom]>.layout.toolbar .row>label{white-space:nowrap}
+  .workspace>.region[data-role=bottom]>.layout.toolbar input:not([type=number]){width:170px}
+  .workspace>.region[data-role=bottom]>.layout.toolbar input[type=number]{width:90px}
+  .workspace>.region[data-role=bottom]>.layout.toolbar select{width:auto;max-width:120px}
+  .workspace>.region[data-role=bottom]>.layout.toolbar .row.button button{padding:4px 8px}
+}
+/* Extreme short windows: let the bench own one vertical scroll pass, keep status visible
+   with scroll padding reserved for the sticky strip, and give charts their full height. */
+@media(max-height:300px){
+  .layout.bench{overflow-y:auto;overflow-x:hidden;padding:3px;gap:3px;scroll-padding-block:4px 30px}
+  .layout.bench>.strip{position:sticky;bottom:0;z-index:3;background:var(--surface);padding:1px 6px}
+  .layout.bench>.primary{flex:none;min-height:220px;overflow:visible}
+  .layout.bench .workspace{height:auto;min-height:220px;overflow:visible;padding:2px;row-gap:2px;grid-template-rows:auto minmax(max(150px,var(--workspace-center-min-height,0px)),auto) auto}
+  .layout.bench .workspace .tools{gap:2px;padding:1px 4px}
+  .layout.bench .workspace .tools button,.layout.bench .workspace .tools .rig-action{height:28px;min-height:28px}
+  .layout.bench .workspace .tools .row.button button{height:28px;min-height:28px;padding:3px 8px}
+  .layout.bench .workspace>.region[data-role=center]{overflow:visible;min-height:150px}
+  .layout.bench .workspace .region[data-role=left],.layout.bench .workspace .region[data-role=right]{overflow:auto}
+}
+/* Beta 10 workspace budget and sidebar semantics. Component demands are declared once
+   here as 100%-reading CSS pixels; layout.js resolves them with the live reading scale. */
+.custom[data-mode="fill"],.waveform,.scope,.instrument{
+  --corig-content-min-width:320px;--corig-content-preferred-width:520px;
+  --corig-content-min-height:220px;--corig-content-preferred-height:320px}
+.data.table,.data.log,.data.events,.matrix{
+  --corig-content-min-width:240px;--corig-content-preferred-width:420px;
+  --corig-content-min-height:140px;--corig-content-preferred-height:220px}
+.parameter_grid{
+  --corig-content-min-width:300px;--corig-content-preferred-width:520px;
+  --corig-content-min-height:180px;--corig-content-preferred-height:300px}
+.layout.metrics,.layout.readings{
+  --corig-content-min-width:220px;--corig-content-preferred-width:360px;
+  --corig-content-min-height:64px;--corig-content-preferred-height:96px}
+.layout.form{
+  --corig-content-min-width:260px;--corig-content-preferred-width:420px;
+  --corig-content-min-height:120px;--corig-content-preferred-height:200px}
+.layout.workspace{grid-template-rows:auto minmax(var(--workspace-center-min-height,0px),1fr) auto}
+.layout.workspace[data-overflow~="x"]{overflow-x:auto}
+.layout.workspace[data-overflow~="y"]{overflow-y:auto}
+.layout.workspace[data-overflow]{scrollbar-width:thin}
+/* One compact toolbar row owns actions, region toggles and the host settings entry.
+   An extremely narrow window scrolls this row instead of stacking a second chrome row. */
+.workspace .tools{flex-wrap:nowrap;min-width:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}
+/* Leave the measured toolbar flexible beside the region toggles: it folds secondary
+actions into its own labelled More menu before the outer strip would scroll. */
+.workspace .tools>.layout.toolbar{flex-wrap:nowrap;flex:1 1 auto;min-width:0;max-width:none}
+.workspace .tools>button.rig-action[data-region-toggle]{width:30px;min-width:30px;height:30px;min-height:30px;padding:0;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);color:var(--muted);box-shadow:none}
+.workspace .tools>button.rig-action[data-region-toggle]>.workspace-toggle-name{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.workspace .tools>button.rig-action[data-region-toggle]:hover:not(:disabled){background:var(--hover);color:var(--text);border-color:var(--border-strong)}
+.workspace .tools>button.rig-action[data-region-toggle][data-region-state="expanded"]{color:var(--text);background:var(--hover);border-color:var(--border-strong);box-shadow:inset 0 -2px var(--accent)}
+.workspace .tools>button.rig-action[data-region-toggle][data-region-state="collapsed"]{color:var(--muted);background:var(--input)}
+.workspace .tools>button.rig-action[data-region-toggle][data-region-state="collapsed"]:hover:not(:disabled){color:var(--text);background:var(--hover)}
+.workspace .tools>button.rig-action[data-region-toggle][data-region-state="temporary"]{color:var(--on_accent);background:var(--accent);border-color:var(--accent);box-shadow:none}
+.workspace .tools>button.rig-action[data-region-toggle][data-region-state="temporary"]:hover:not(:disabled){background:color-mix(in srgb,var(--accent) 88%,var(--on_accent));color:var(--on_accent)}
+.workspace .tools>button.rig-action[data-region-toggle]:disabled{opacity:.48;cursor:not-allowed;background:var(--input);color:var(--muted);border-style:dashed;box-shadow:none}
+.workspace>.region[data-region-state="temporary"]{border-color:color-mix(in srgb,var(--accent) 55%,var(--border))}
+/* Sidebar editors keep the label intrinsic and give the remaining width to the value.
+   This avoids losing a whole character inside narrow channel-name fields. */
+.workspace>.region:is([data-role=left],[data-role=right]) .layout.column>.row:not(.button){grid-template-columns:minmax(0,auto) minmax(0,1fr);gap:6px}
+.workspace>.region:is([data-role=left],[data-role=right]) .layout.column>.row:not(.button)>.editor{min-width:0}
+/* A sidebar custom fill panel is utility chrome inside an explicit sidebar width, not a
+   full-page dashboard. Keep a readable floor while allowing the narrow host pane. */
+.workspace>.region:is([data-role=left],[data-role=right])>.custom[data-mode=fill]{
+  --corig-content-min-width:160px;--corig-content-preferred-width:220px}
+.workspace>.region:is([data-role=left],[data-role=right])>.custom[data-mode=fill]>iframe{
+  min-width:calc(var(--corig-content-min-width) * var(--reading,1))}
 </style>
 <aside id="settings"><button></button><div popover class="rig-menu plot-menu">
 <label><span data-tr="text_scale"></span><select id="reading"><option value="1">100%</option><option value="1.1">110%</option><option value="1.25">125%</option><option value="1.5">150%</option></select></label>

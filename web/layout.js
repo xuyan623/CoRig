@@ -49,13 +49,13 @@ function workspaceDockWidths(sides,bounds,docked,desired,budget,active=''){
     const room=Math.max(lowLeft+lowRight,budget)
     if(left+right>room){
       if(active==='left'){
-        right=wantedRight
-        left=Math.min(wantedLeft,Math.max(lowLeft,room-right))
-        if(left+right>room)right=Math.max(lowRight,room-left)
-      }else if(active==='right'){
-        left=wantedLeft
+        left=Math.min(wantedLeft,Math.max(lowLeft,room-lowRight))
         right=Math.min(wantedRight,Math.max(lowRight,room-left))
         if(left+right>room)left=Math.max(lowLeft,room-right)
+      }else if(active==='right'){
+        right=Math.min(wantedRight,Math.max(lowRight,room-lowLeft))
+        left=Math.min(wantedLeft,Math.max(lowLeft,room-right))
+        if(left+right>room)right=Math.max(lowRight,room-left)
       }else{
         const spare=(wantedLeft-lowLeft)+(wantedRight-lowRight)
         if(spare>0){
@@ -75,6 +75,144 @@ function workspaceDockWidths(sides,bounds,docked,desired,budget,active=''){
   }
   return widths
 }
+// Reserve space for the center before allocating sidebars. Drop the lowest
+// priority sidebar when the remaining columns cannot fit their minimum widths.
+function workspaceFitDocks(sides,{wide,medium,enabled,expanded,priority,innerW,centerOuterW,
+    limits,desired,activeResize,explicitW,hasDemand,preferredW,minW,userWidth}){
+  let docked=sides.filter(side=>enabled[side]&&expanded[side]&&(wide||(medium&&side==='right')))
+  const reasons={}
+  const minimum=()=>docked.reduce((sum,side)=>sum+limits[side].minimum,0)
+  const budget=()=>innerW-centerOuterW-8*docked.length
+  const order=docked.slice().sort((a,b)=>priority[a]-priority[b]||(a==='left'?-1:1))
+  while(docked.length&&budget()<minimum()){
+    const drop=order.shift()
+    docked=docked.filter(side=>side!==drop)
+    reasons[drop]='space'
+  }
+  const present={left:docked.includes('left'),right:docked.includes('right')}
+  const active=docked.includes(activeResize)?activeResize:''
+  const automatic=!explicitW&&!active&&docked.every(side=>userWidth[side]==null)
+  const reserve=automatic&&hasDemand?Math.max(0,Math.ceil(preferredW-minW)):0
+  const widths=workspaceDockWidths(docked,limits,present,desired,Math.max(minimum(),budget()-reserve),active)
+  for(const side of sides){
+    if(present[side])reasons[side]='expanded'
+    else if(!enabled[side])reasons[side]='unavailable'
+    else if(!expanded[side])reasons[side]='user'
+    else if(!wide&&reasons[side]!=='space')reasons[side]='breakpoint'
+    else if(!reasons[side])reasons[side]='space'
+  }
+  return {present,reasons,widths}
+}
+function layoutFlag(value,fallback){
+  if(value===undefined||value===null||value==='')return fallback
+  return !/^(false|0|no|off)$/i.test(String(value).trim())
+}
+function layoutPriority(value,fallback=1){
+  const number=Number(value)
+  return Number.isFinite(number)&&number>=0?number:fallback
+}
+function layoutReading(css){
+  const scale=Number.parseFloat(css.getPropertyValue('--reading'))
+  return Number.isFinite(scale)&&scale>0?scale:1
+}
+// Focus handoff is best-effort while regions fold/unfold, but a real focus
+// failure must stay diagnosable rather than disappearing into an empty catch.
+function focusWorkspaceControl(node,reason){
+  if(!node||node.disabled||!node.isConnected)return
+  try{node.focus({preventScroll:true})}
+  catch(error){console.warn('workspace focus failed: '+reason,error)}
+}
+// Component demands live in controls.html as --corig-content-* values. These helpers only
+// resolve the published constraints for the workspace budget; they are not a second engine.
+const WORKSPACE_CONTENT_SELECTOR='.custom[data-mode="fill"],.waveform,.scope,.data.table,.data.log,.data.events,.matrix,.parameter_grid,.layout.metrics,.layout.readings,.layout.form,.instrument'
+function workspaceContentPixels(css,name){
+  const value=Number.parseFloat(css.getPropertyValue(name))
+  return Number.isFinite(value)&&value>0?value:0
+}
+function workspaceBoxChrome(node,css){
+  const borderX=(parseFloat(css.borderLeftWidth)||0)+(parseFloat(css.borderRightWidth)||0)
+  const borderY=(parseFloat(css.borderTopWidth)||0)+(parseFloat(css.borderBottomWidth)||0)
+  const scrollX=Math.max(0,node.offsetWidth-node.clientWidth-borderX)
+  const scrollY=Math.max(0,node.offsetHeight-node.clientHeight-borderY)
+  return {
+    x:(parseFloat(css.paddingLeft)||0)+(parseFloat(css.paddingRight)||0)+borderX+scrollX+(parseFloat(css.marginLeft)||0)+(parseFloat(css.marginRight)||0),
+    y:(parseFloat(css.paddingTop)||0)+(parseFloat(css.paddingBottom)||0)+borderY+scrollY+(parseFloat(css.marginTop)||0)+(parseFloat(css.marginBottom)||0)
+  }
+}
+function workspaceFlow(container,css){
+  return container.classList.contains('horizontal')||((css.display==='flex'||css.display==='inline-flex')&&css.flexDirection.startsWith('row'))
+}
+function workspaceNodeDemand(node,reading){
+  if(node.hidden||node.getAttribute('aria-hidden')==='true'||node.classList.contains('suppressed'))return null
+  const own=node.matches(WORKSPACE_CONTENT_SELECTOR)
+  if(!own&&!node.querySelector(WORKSPACE_CONTENT_SELECTOR))return null
+  const css=getComputedStyle(node)
+  if(css.display==='none'||css.visibility==='hidden')return null
+  const chrome=workspaceBoxChrome(node,css)
+  if(own){
+    const minW=workspaceContentPixels(css,'--corig-content-min-width')*reading
+    const preferredW=workspaceContentPixels(css,'--corig-content-preferred-width')*reading
+    const minH=workspaceContentPixels(css,'--corig-content-min-height')*reading
+    const preferredH=workspaceContentPixels(css,'--corig-content-preferred-height')*reading
+    if(!minW&&!preferredW&&!minH&&!preferredH)return null
+    return {minWidth:Math.max(minW,preferredW?minW||preferredW:minW)+chrome.x,
+      preferredWidth:Math.max(preferredW,minW)+chrome.x,
+      minHeight:Math.max(minH,preferredH?minH||preferredH:minH)+chrome.y,
+      preferredHeight:Math.max(preferredH,minH)+chrome.y}
+  }
+  return workspaceChildDemand(node,reading,css,chrome)
+}
+// Aggregate the same child tracks at both levels. Only nested boxes own
+// chrome here; the workspace accounts for its outer padding separately.
+function workspaceChildDemand(node,reading,css,chrome){
+  const horizontal=workspaceFlow(node,css)
+  let minW=0,preferredW=0,minH=0,preferredH=0,count=0
+  for(const child of node.children){
+    const demand=workspaceNodeDemand(child,reading)
+    if(!demand)continue
+    count++
+    if(horizontal){minW+=demand.minWidth;preferredW+=demand.preferredWidth;minH=Math.max(minH,demand.minHeight);preferredH=Math.max(preferredH,demand.preferredHeight)}
+    else{minW=Math.max(minW,demand.minWidth);preferredW=Math.max(preferredW,demand.preferredWidth);minH+=demand.minHeight;preferredH+=demand.preferredHeight}
+  }
+  if(!count)return null
+  if(count>1){
+    const gap=(horizontal?parseFloat(css.columnGap):parseFloat(css.rowGap))||parseFloat(css.gap)||0
+    if(horizontal)minW+=gap*(count-1)
+    else minH+=gap*(count-1)
+  }
+  const x=chrome?.x||0,y=chrome?.y||0
+  return {minWidth:minW+x,preferredWidth:preferredW+x,minHeight:minH+y,preferredHeight:preferredH+y}
+}
+function workspaceContentDemand(container,reading){
+  if(!container)return null
+  const demand=workspaceChildDemand(container,reading,getComputedStyle(container))
+  if(!demand)return null
+  const {minWidth:minW,minHeight:minH,preferredWidth:preferredW,preferredHeight:preferredH}=demand
+  return {minWidth:Math.ceil(minW),preferredWidth:Math.ceil(Math.max(preferredW,minW)),minHeight:Math.ceil(minH),preferredHeight:Math.ceil(Math.max(preferredH,minH))}
+}
+function workspaceRegionTitle(region){
+  if(!region)return ''
+  const roots=[...region.children].filter(el=>!el.hidden&&!el.matches('.suppressed'))
+  if(!roots.length)return ''
+  // Multiple independent headings do not establish one region-wide business name.
+  if(roots.length!==1)return ''
+  const heading=el=>{
+    if(el.matches('h1,h2,h3,h4,h5,h6,summary,.decor'))return el.textContent.trim()
+    if(el.matches('.layout.group')){const h=el.querySelector(':scope > h2');return h?h.textContent.trim():''}
+    if(el.matches('.layout.section')){const h=el.querySelector(':scope > h1,:scope > h2,:scope > .decor,:scope > .toolbar > .decor');return h?h.textContent.trim():''}
+    return ''
+  }
+  let root=roots[0],title=heading(root),depth=0
+  while(!title&&root.matches('.layout.column,.layout.box,.fragment,.layout.stacked')&&depth++<3){
+    const children=[...root.children].filter(el=>!el.hidden&&!el.matches('.suppressed,.spacer,.divider'))
+    if(children.length!==1)break
+    root=children[0];title=heading(root)
+  }
+  return title.replace(/\s+/g,' ').trim()
+}
+const workspaceRefreshers=[],workspaceInstances=[]
+let workspacePaletteBound=false
+function workspaceLabel(value){return String(rigUI.resolve(value??'')??'').replace(/\s+/g,' ').trim()}
 const compactWatches=[]
 function watchCompact(el){
   const update=()=>{
@@ -318,12 +456,15 @@ function refreshReadoutBand(node){
   if(band?.bandFitUpdate)band.bandFitUpdate()
 }
 function layout(parent,s,params){
+  hostSchedule()
   const nav=s.navigation||s.kind+'.'+nodes.length
   if(s.kind==='dialog'||s.kind==='popover'){
     const open=add(parent,'button','',s.title)
     const modal=s.kind==='dialog'
     const panel=add(parent,modal?'dialog':'div','layout '+s.kind)
     if(!modal)panel.popover='auto'
+    panel.dataset.overlay=modal?'dialog':'popover'
+    if(modal)panel.ariaLabel=rigUI.resolve(s.title)
     open.onclick=()=>modal?panel.showModal():panel.showPopover()
     const close=add(panel,'button','','×')
     close.ariaLabel=rigUI.resolve(s.title)
@@ -336,7 +477,8 @@ function layout(parent,s,params){
   }
   const el=add(parent,s.kind==='drawer'?'details':s.kind==='group'?'section':'div','layout '+s.kind)
   if(s.kind==='fragment')el.style.cssText=s.css
-  if(s.kind==='drawer'&&s.overlay==='True')el.classList.add('overlay')
+  if(s.kind==='drawer'&&s.overlay==='True'){el.classList.add('overlay');el.dataset.overlay='drawer'}
+  if(s.kind==='host'){el.classList.add('host-slot');el.dataset.hostSlot=s.slot||'settings';el.hidden=true}
   if(s.kind==='section')el.classList.add(s.appearance)
   if(s.kind==='decor'){
     el.classList.add(s.element)
@@ -358,10 +500,13 @@ function layout(parent,s,params){
     el.open=remember(key)==='true'
     el.ontoggle=()=>remember(key,el.open)
   }
-  if(s.kind==='shell')el.finish=()=>{
-    const settings=document.getElementById('settings')
-    settings.hidden=s.settings==='false'||s.settings==='False'
-    if(!settings.hidden&&el.firstElementChild.matches('.toolbar'))el.firstElementChild.append(settings)
+  if(s.kind==='shell'){
+    el.hostSettings=!(s.settings==='false'||s.settings==='False')
+    el.finish=()=>{
+      const settings=document.getElementById('settings')
+      settings.hidden=!el.hostSettings
+      if(!settings.hidden&&el.firstElementChild.matches('.toolbar'))el.firstElementChild.append(settings)
+    }
   }
   if(s.kind==='workspace')el.finish=()=>{
     const region=role=>el.querySelector(':scope > [data-role="'+role+'"]')
@@ -370,45 +515,73 @@ function layout(parent,s,params){
     const tools=add(region('top')||el,'div','tools')
     if(!region('top'))Object.assign(tools.style,{gridRow:1,gridColumn:'1/-1'})
     else tools.prepend(region('top').firstElementChild)
-    const optionKeys=['left_width','right_width','left_min_width','left_max_width','right_min_width','right_max_width']
-    let spec=s,optionSignature='',opened='',activeResize='',arrangeFrame=0,appliedTemplate=null
+    // Composite owners are explicit stable identities, or the sole anonymous workspace.
+    const declared=String(s.name||s.navigation||'').trim()
+    const candidate=declared||'workspace'
+    workspaceInstances.push({el,candidate})
+    const matches=workspaceInstances.filter(entry=>entry.el.isConnected&&entry.candidate===candidate)
+    const owner=matches.length===1?candidate:''
+    el.dataset.compositeComponent='workspace'
+    if(owner){el.dataset.compositeOwner=owner;delete el.dataset.compositeDiagnostic}
+    else{delete el.dataset.compositeOwner;el.dataset.compositeDiagnostic=declared?'duplicate-workspace-name:'+declared:'ambiguous-unnamed-workspace'}
+    const markComposite=(node,slot)=>{
+      node.dataset.compositeComponent='workspace'
+      if(owner)node.dataset.compositeOwner=owner
+      else delete node.dataset.compositeOwner
+      node.dataset.compositeSlot=slot
+    }
+    const optionKeys=['left_width','right_width','left_min_width','left_max_width','right_min_width','right_max_width',
+      'left_title','right_title','left_tooltip','right_tooltip','left_icon','right_icon','left_priority','right_priority',
+      'left_open','right_open','left_enabled','right_enabled','center_min_width','center_min_height','narrow','wide']
+    let spec=s,optionSignature=null,opened='',activeResize='',arrangeFrame=0,appliedTemplate=null,widthsLoaded=false
     const columnTracks=new WeakMap()
     const setColumn=(node,value)=>{
       if(!node||columnTracks.get(node)===value)return
       columnTracks.set(node,value);node.style.gridColumn=value
     }
-    const collapsed={left:false,right:false},userWidth={left:null,right:null}
-    const current={left:0,right:0},bounds={},buttons={},resizers={}
+    const expanded={left:true,right:true},userWidth={left:null,right:null}
+    const current={left:0,right:0},bounds={},buttons={},resizers={},lastState={left:'collapsed',right:'collapsed'},lastReason={left:'',right:''}
+    const pendingFocus={left:null,right:null}
+    let centerPendingFocus=null,centerRestoreFocus=null,centerMoveFocus=false
+    const centerScroll={width:0,height:0},sideScroll={left:0,right:0},effectiveMinimum={left:0,right:0}
     const configure=next=>{
-      const signature=optionKeys.map(key=>next?.[key]??'').join('|')
+      if(!next)return false
+      const signature=optionKeys.map(name=>next[name]??'').join(String.fromCharCode(1))
       if(signature===optionSignature)return false
-      optionSignature=signature
-      spec=next||{}
-      for(const side of sides){
-        const stored=Number.parseFloat(remember(key+side))
-        if(Number.isFinite(stored)&&stored>0)userWidth[side]=stored
+      if(optionSignature===null)for(const side of sides)expanded[side]=layoutFlag(next[side+'_open'],true)
+      optionSignature=signature;spec=next
+      if(!widthsLoaded){
+        widthsLoaded=true
+        for(const side of sides){
+          const stored=Number.parseFloat(remember(key+side))
+          if(Number.isFinite(stored)&&stored>0)userWidth[side]=stored
+        }
       }
       return true
     }
+    const stable=String(owner||declared||nav).replace(/[^A-Za-z0-9_-]+/g,'-')
     for(const side of sides){
-      const b=buttons[side]=add(tools,'button','',side==='left'?'@tr:panel_left':'@tr:panel_right')
-      disclosure(b,region(side),nav+'.'+side,'region')
-      b.onclick=()=>{
-        const width=el.clientWidth/(parseFloat(getComputedStyle(el).getPropertyValue('--reading'))||1)
-        const small=width<+spec.narrow,medium=width<+spec.wide
-        if(small||(medium&&side==='left'))opened=opened===side?'':side
-        else collapsed[side]=!collapsed[side]
-        flush()
+      const panel=region(side)
+      panel.id='corig-workspace-'+stable+'-'+side
+      markComposite(panel,'region.'+side)
+      const b=buttons[side]=add(tools,'button','')
+      disclosure(b,panel,nav+'.'+side,'region')
+      b.dataset.name=nav+'.'+side
+      b.dataset.regionToggle=side
+      b.setAttribute('aria-controls',panel.id)
+      markComposite(b,'region.'+side+'.toggle')
+      b.onclick=()=>toggleSide(side)
+      b.onkeydown=e=>{
+        if((e.key==='Enter'||e.key===' ')&&!b.disabled){e.preventDefault();toggleSide(side)}
       }
       const grip=resizers[side]=add(el,'div','region-resizer')
       grip.tabIndex=0
       grip.setAttribute('role','separator')
       grip.setAttribute('aria-orientation','vertical')
-      grip.setAttribute('aria-label',rigUI.t(side==='left'?'panel_left':'panel_right'))
       grip.dataset.name=nav+'.'+side+'_resizer'
       grip.dataset.kind='separator'
+      markComposite(grip,'region.'+side+'.resize')
       nodes.push(grip)
-      const commit=()=>remember(key+side,Math.round(current[side]||bounds[side].preferred))
       let drag=null
       grip.onpointerdown=e=>{
         drag={x:e.clientX,width:current[side]||bounds[side].preferred}
@@ -423,33 +596,25 @@ function layout(parent,s,params){
         userWidth[side]=side==='left'?drag.width+delta:drag.width-delta
         arrange()
       }
-      const release=e=>{
+      const finishResize=e=>{
         if(!drag)return
         drag=null
         grip.classList.remove('dragging')
         if(e&&grip.hasPointerCapture(e.pointerId))grip.releasePointerCapture(e.pointerId)
         flush()
-        userWidth[side]=current[side]||userWidth[side]
+        if(!opened)userWidth[side]=current[side]||userWidth[side]
         activeResize=''
-        commit()
+        remember(key+side,Math.round(current[side]||bounds[side].preferred))
       }
-      grip.onpointerup=release
-      grip.onpointercancel=release
-      grip.onlostpointercapture=()=>{
-        if(!drag)return
-        drag=null
-        grip.classList.remove('dragging')
-        flush()
-        userWidth[side]=current[side]||userWidth[side]
-        activeResize=''
-        commit()
-      }
+      grip.onpointerup=finishResize
+      grip.onpointercancel=finishResize
+      grip.onlostpointercapture=()=>finishResize()
       grip.onkeydown=e=>{
         const step=e.shiftKey?32:16
         let target=current[side]||bounds[side].preferred
         if(e.key==='ArrowLeft')target+=side==='left'?-step:step
         else if(e.key==='ArrowRight')target+=side==='left'?step:-step
-        else if(e.key==='Home')target=bounds[side].minimum
+        else if(e.key==='Home')target=effectiveMinimum[side]||bounds[side].minimum
         else if(e.key==='End')target=bounds[side].maximum
         else return
         e.preventDefault()
@@ -458,96 +623,293 @@ function layout(parent,s,params){
         flush()
         userWidth[side]=current[side]||target
         activeResize=''
-        commit()
+        remember(key+side,Math.round(current[side]||target))
       }
       grip.ondblclick=()=>{activeResize='';userWidth[side]=null;remember(key+side,'');flush()}
     }
+    const setData=(node,name,value)=>{
+      const text=String(value)
+      if(node.dataset[name]!==text)node.dataset[name]=text
+    }
+    const regionLabel=side=>{
+      const explicit=workspaceLabel(spec[side+'_title'])
+      const title=explicit||workspaceRegionTitle(region(side))||rigUI.t(side==='left'?'panel_left':'panel_right')
+      return {title,hint:workspaceLabel(spec[side+'_tooltip'])}
+    }
+    const updateRegionMeta=(side,state,reason,priority)=>{
+      const node=region(side),b=buttons[side],grip=resizers[side]
+      const {title,hint}=regionLabel(side)
+      const active=state==='expanded'||state==='temporary'
+      let tip=rigUI.t(active?'region_collapse':'region_expand')+' '+title
+      if(state==='unavailable')tip=title+' · '+rigUI.t('region_unavailable')
+      else if(state==='collapsed'&&reason==='space')tip+=' · '+rigUI.t('region_space')
+      if(hint)tip+=' · '+hint
+      const explicitIcon=workspaceLabel(spec[side+'_icon'])
+      const icon=explicitIcon||(side==='left'?(active?'chevron-left':'chevron-right'):(active?'chevron-right':'chevron-left'))
+      rigUI.action(b,icon,tip,'')
+      let name=b.querySelector(':scope > .workspace-toggle-name')
+      if(!name){name=document.createElement('span');name.className='workspace-toggle-name';b.append(name)}
+      if(name.textContent!==title)name.textContent=title
+      b.disabled=state==='unavailable'
+      if(b.getAttribute('aria-expanded')!==String(active))b.setAttribute('aria-expanded',String(active))
+      setData(b,'regionState',state);setData(b,'regionReason',reason);setData(b,'regionTitle',title)
+      setData(node,'regionState',state);setData(node,'regionReason',reason);setData(node,'regionTitle',title)
+      setData(node,'regionPriority',priority[side]);setData(node,'regionMinWidth',Math.round(effectiveMinimum[side]||bounds[side].minimum))
+      setData(node,'regionMaxWidth',Math.round(bounds[side].maximum));setData(node,'regionPreferredWidth',Math.round(bounds[side].preferred))
+      const now=Math.round(current[side]||bounds[side].preferred),min=Math.round(effectiveMinimum[side]||bounds[side].minimum),max=Math.round(bounds[side].maximum)
+      for(const [name,value] of [['aria-valuemin',min],['aria-valuemax',max],['aria-valuenow',now]]){
+        if(grip.getAttribute(name)!==String(value))grip.setAttribute(name,String(value))
+      }
+      const valueText=now+' px'
+      if(grip.getAttribute('aria-valuetext')!==valueText)grip.setAttribute('aria-valuetext',valueText)
+      const label=rigUI.t('region_resize')+' '+title
+      if(grip.getAttribute('aria-label')!==label)grip.setAttribute('aria-label',label)
+      setData(grip,'regionTitle',title)
+    }
     const apply=()=>{
       if(!el.isConnected)return
-      const width=el.clientWidth/(parseFloat(getComputedStyle(el).getPropertyValue('--reading'))||1)
-      const small=width<+spec.narrow,medium=width<+spec.wide
-      if(!medium||(!small&&opened==='right'))opened=''
-      const visible={left:false,center:true,right:false}
-      if(small){
-        if(opened){visible[opened]=true;visible.center=false}
-      }else if(medium){
-        if(opened==='left'){visible.left=true;visible.center=false}else visible.center=true
-        if(right&&!collapsed.right)visible.right=true
-      }else{
-        if(left&&!collapsed.left)visible.left=true
-        if(right&&!collapsed.right)visible.right=true
+      if(el.dataset.overflow)delete el.dataset.overflow
+      let finalDemand=null,finalVisible={left:false,center:true,right:false},finalTemp=''
+      const restoreFocus={left:null,right:null},moveFocus={left:false,right:false}
+      for(let pass=0;pass<4;pass++){
+        const css=getComputedStyle(el)
+        const padLeft=parseFloat(css.paddingLeft)||0,padRight=parseFloat(css.paddingRight)||0
+        const padTop=parseFloat(css.paddingTop)||0,padBottom=parseFloat(css.paddingBottom)||0
+        const rowGap=parseFloat(css.rowGap)||parseFloat(css.gap)||0
+        const reading=layoutReading(css)
+        const rawWidth=el.clientWidth||innerWidth||1200,rawHeight=el.clientHeight||innerHeight||800
+        const innerW=Math.max(0,rawWidth-padLeft-padRight),innerH=Math.max(0,rawHeight-padTop-padBottom)
+        const logical=rawWidth/reading,narrow=+spec.narrow,wideBreakpoint=+spec.wide
+        const small=logical<narrow,wide=logical>=wideBreakpoint,medium=!small&&!wide
+        const enabled={left:layoutFlag(spec.left_enabled,true),right:layoutFlag(spec.right_enabled,true)}
+        const priority={left:layoutPriority(spec.left_priority,1),right:layoutPriority(spec.right_priority,1)}
+        const limits={}
+        for(const side of sides){
+          const node=region(side)
+          bounds[side]=workspaceBounds(side,spec,rawWidth||innerWidth||1200)
+          const explicitSide=Math.abs(bounds[side].preferred-(side==='left'?234:286))>0.5||userWidth[side]!=null
+          if(explicitSide)node.dataset.sideWidthExplicit='true'
+          else delete node.dataset.sideWidthExplicit
+          const nodeCss=getComputedStyle(node)
+          const nodeBorderX=(parseFloat(nodeCss.borderLeftWidth)||0)+(parseFloat(nodeCss.borderRightWidth)||0)
+          if(!node.hidden&&node.offsetWidth)sideScroll[side]=Math.max(0,node.offsetWidth-node.clientWidth-nodeBorderX)
+          const sideDemand=workspaceContentDemand(node,reading)
+          let minimum=bounds[side].minimum
+          if(sideDemand){
+            const chrome=(parseFloat(nodeCss.paddingLeft)||0)+(parseFloat(nodeCss.paddingRight)||0)+nodeBorderX+sideScroll[side]
+            minimum=Math.min(bounds[side].maximum,Math.max(minimum,Math.ceil(sideDemand.minWidth+chrome)))
+          }
+          effectiveMinimum[side]=minimum
+          limits[side]={minimum,maximum:bounds[side].maximum,preferred:bounds[side].preferred}
+        }
+        if(opened&&(!enabled[opened]||!region(opened)))opened=''
+        const demand=workspaceContentDemand(center,reading)
+        const fallback={minWidth:Math.ceil(160*reading),preferredWidth:Math.ceil(320*reading),minHeight:Math.ceil(120*reading),preferredHeight:Math.ceil(240*reading)}
+        const requestedW=Number.parseFloat(spec.center_min_width),requestedH=Number.parseFloat(spec.center_min_height)
+        const explicitW=Number.isFinite(requestedW)&&requestedW>0?requestedW:0
+        const explicitH=Number.isFinite(requestedH)&&requestedH>0?requestedH:0
+        const minW=explicitW||(demand?demand.minWidth:fallback.minWidth)
+        const minH=explicitH||(demand?demand.minHeight:fallback.minHeight)
+        const preferredW=Math.max(minW,demand?demand.preferredWidth:fallback.preferredWidth)
+        const preferredH=Math.max(minH,demand?demand.preferredHeight:fallback.preferredHeight)
+        const centerCss=getComputedStyle(center)
+        const cBorderX=(parseFloat(centerCss.borderLeftWidth)||0)+(parseFloat(centerCss.borderRightWidth)||0)
+        const cBorderY=(parseFloat(centerCss.borderTopWidth)||0)+(parseFloat(centerCss.borderBottomWidth)||0)
+        const cPaddingX=(parseFloat(centerCss.paddingLeft)||0)+(parseFloat(centerCss.paddingRight)||0)
+        const cPaddingY=(parseFloat(centerCss.paddingTop)||0)+(parseFloat(centerCss.paddingBottom)||0)
+        if(!center.hidden&&center.offsetWidth){
+          centerScroll.width=Math.max(0,center.offsetWidth-center.clientWidth-cBorderX)
+          centerScroll.height=Math.max(0,center.offsetHeight-center.clientHeight-cBorderY)
+        }
+        const centerOuterW=Math.ceil(minW+cBorderX+cPaddingX+centerScroll.width)
+        const centerOuterH=Math.ceil(minH+cBorderY+cPaddingY+centerScroll.height)
+        finalDemand={minWidth:minW,minHeight:minH,preferredWidth:preferredW,preferredHeight:preferredH,
+          widthSource:explicitW?'explicit':demand?'content':'default',heightSource:explicitH?'explicit':demand?'content':'default'}
+        const desired={left:0,right:0}
+        for(const side of sides)desired[side]=userWidth[side]??bounds[side].preferred
+        const {present:normalDock,reasons:normalReason,widths:allocated}=workspaceFitDocks(sides,{
+          wide,medium,enabled,expanded,priority,innerW,centerOuterW,limits,desired,activeResize,
+          explicitW,hasDemand:!!demand,preferredW,minW,userWidth})
+        let temp=''
+        if(opened){
+          if(small||(medium&&opened==='left'))temp=opened
+          else if(medium&&opened==='right'){if(normalDock.right)opened='';else temp='right'}
+          else if(wide){if(normalDock[opened])opened='';else temp=opened}
+        }
+        const visible={left:false,center:false,right:false}
+        for(const side of sides)current[side]=0
+        if(temp){
+          visible[temp]=true
+          const other=temp==='left'?'right':'left'
+          let flexible=innerW
+          if(!small&&normalDock[other]){
+            const available=Math.max(0,innerW-8)
+            const otherBudget=available-limits[temp].minimum
+            if(otherBudget>=limits[other].minimum){
+              visible[other]=true
+              const widths=workspaceDockWidths([other],limits,{[other]:true,[temp]:false},desired,otherBudget,'')
+              allocated[other]=widths[other]
+              current[other]=widths[other]
+              flexible=Math.max(0,available-widths[other])
+            }
+          }
+          current[temp]=flexible
+        }else{
+          visible.center=true
+          for(const side of sides){visible[side]=normalDock[side];if(visible[side])current[side]=allocated[side]}
+        }
+        const state={},reason={}
+        for(const side of sides){
+          if(!enabled[side]){state[side]='unavailable';reason[side]='unavailable'}
+          else if(visible[side]){state[side]=side===temp?'temporary':'expanded';reason[side]=state[side]}
+          else if(!expanded[side]){state[side]='collapsed';reason[side]='user'}
+          else if(temp){state[side]='collapsed';reason[side]=normalDock[side]?'space':normalReason[side]||'space'}
+          else{state[side]='collapsed';reason[side]=normalReason[side]||'space'}
+        }
+        for(const side of sides){
+          const node=region(side),hide=!visible[side]
+          if(hide&&!node.hidden){
+            if(node.contains(document.activeElement)){pendingFocus[side]=document.activeElement;moveFocus[side]=true}
+            node.hidden=true
+          }else if(!hide&&node.hidden){
+            node.hidden=false
+            if(pendingFocus[side]){restoreFocus[side]=pendingFocus[side];pendingFocus[side]=null}
+          }
+        }
+        if(center.hidden!==!visible.center){
+          if(!visible.center){
+            if(center.contains(document.activeElement)){centerPendingFocus=document.activeElement;centerMoveFocus=true}
+          }else if(centerPendingFocus){centerRestoreFocus=centerPendingFocus;centerPendingFocus=null}
+          center.hidden=!visible.center
+        }
+        center.disclosure=temp?buttons[temp]:null
+        for(const side of sides){
+          lastState[side]=state[side];lastReason[side]=reason[side]
+          updateRegionMeta(side,state[side],reason[side],priority)
+        }
+        const columns=[],track=(size,node)=>{
+          if(node)setColumn(node,(columns.length+1)+' / span 1')
+          columns.push(size)
+        }
+        const flexLeft=temp==='left',flexRight=temp==='right'
+        if(visible.left)track(flexLeft?'minmax(0,1fr)':px(current.left),left)
+        if(visible.left&&(visible.center||visible.right)){
+          if(visible.center&&resizers.left)setColumn(resizers.left,(columns.length+1)+' / span 1')
+          columns.push('8px')
+        }
+        let centerMinOverflow=false
+        if(visible.center){
+          const sideCost=(visible.left?current.left+8:0)+(visible.right?current.right+8:0)
+          const availableCenter=Math.max(0,innerW-sideCost)
+          centerMinOverflow=availableCenter+0.01<centerOuterW
+          track(centerMinOverflow?'minmax('+centerOuterW+'px,1fr)':'minmax(0,1fr)',center)
+        }
+        if(visible.center&&visible.right){
+          if(resizers.right)setColumn(resizers.right,(columns.length+1)+' / span 1')
+          columns.push('8px')
+        }
+        if(visible.right)track(flexRight?'minmax(0,1fr)':px(current.right),right)
+        if(resizers.left){
+          const hidden=!(visible.left&&visible.center)
+          if(resizers.left.hidden!==hidden)resizers.left.hidden=hidden
+        }
+        if(resizers.right){
+          const hidden=!(visible.center&&visible.right&&!small)
+          if(resizers.right.hidden!==hidden)resizers.right.hidden=hidden
+        }
+        const template=columns.join(' ')
+        if(appliedTemplate!==template){appliedTemplate=template;el.style.gridTemplateColumns=template}
+        const minHeightValue=centerOuterH+'px'
+        if(el.style.getPropertyValue('--workspace-center-min-height')!==minHeightValue)el.style.setProperty('--workspace-center-min-height',minHeightValue)
+        const top=region('top')||tools,bottom=region('bottom')
+        const topHeight=top?top.getBoundingClientRect().height:0,bottomHeight=bottom?bottom.getBoundingClientRect().height:0
+        const needY=topHeight+bottomHeight+2*rowGap+centerOuterH>innerH+0.5,needX=centerMinOverflow
+        const flags=(needX?'x ':'')+(needY?'y':'');const overflow=flags.trim()
+        if(overflow){if(el.dataset.overflow!==overflow)el.dataset.overflow=overflow}
+        else if(el.dataset.overflow)delete el.dataset.overflow
+        finalVisible=visible;finalTemp=temp
+        let measuredAgain=false
+        if(el.clientWidth!==rawWidth||el.clientHeight!==rawHeight)measuredAgain=true
+        if(visible.center&&!center.hidden){
+          const actualScrollW=Math.max(0,center.offsetWidth-center.clientWidth-cBorderX)
+          const actualScrollH=Math.max(0,center.offsetHeight-center.clientHeight-cBorderY)
+          if(actualScrollW!==centerScroll.width||actualScrollH!==centerScroll.height){centerScroll.width=actualScrollW;centerScroll.height=actualScrollH;measuredAgain=true}
+        }
+        for(const side of sides){
+          if(!visible[side])continue
+          const node=region(side),nodeCss=getComputedStyle(node)
+          const borders=(parseFloat(nodeCss.borderLeftWidth)||0)+(parseFloat(nodeCss.borderRightWidth)||0)
+          const actualScrollW=Math.max(0,node.offsetWidth-node.clientWidth-borders)
+          if(actualScrollW!==sideScroll[side]){sideScroll[side]=actualScrollW;measuredAgain=true}
+        }
+        if(!measuredAgain||pass===3)break
       }
-      const area=el.clientWidth
-      const docked={
-        left:visible.left&&!small&&!(medium&&opened==='left'),
-        right:visible.right&&!small
-      }
-      const tracks=docked.left&&docked.right?16:(docked.left||docked.right?8:0)
-      const budget=Math.max(0,area-12-tracks-140)
-      const desired={left:0,right:0}
       for(const side of sides){
-        bounds[side]=workspaceBounds(side,spec,area||innerWidth||1200)
-        desired[side]=userWidth[side]??bounds[side].preferred
+        if(moveFocus[side]){
+          moveFocus[side]=false
+          focusWorkspaceControl(buttons[side],'region-'+side+'-toggle')
+        }
+        const target=restoreFocus[side]
+        if(target){
+          restoreFocus[side]=null
+          if(finalVisible[side])focusWorkspaceControl(target,'region-'+side+'-restore')
+        }
       }
-      Object.assign(current,workspaceDockWidths(sides,bounds,docked,desired,budget,activeResize))
+      // A temporary sidebar replaces the center. Keep keyboard focus inside the
+      // visible workspace by handing it to that sidebar's toggle, then return it
+      // to the original center control when the center is revealed again.
+      if(centerMoveFocus){
+        centerMoveFocus=false
+        focusWorkspaceControl(buttons[finalTemp],'center-toggle')
+      }
+      if(centerRestoreFocus){
+        const target=centerRestoreFocus;centerRestoreFocus=null
+        if(finalVisible.center&&!center.hidden)focusWorkspaceControl(target,'center-restore')
+      }
+      let centerWidth=0,centerHeight=0
+      if(finalVisible.center&&!center.hidden){
+        const centerCss=getComputedStyle(center)
+        centerWidth=Math.max(0,Math.round(center.clientWidth-(parseFloat(centerCss.paddingLeft)||0)-(parseFloat(centerCss.paddingRight)||0)))
+        centerHeight=Math.max(0,Math.round(center.clientHeight-(parseFloat(centerCss.paddingTop)||0)-(parseFloat(centerCss.paddingBottom)||0)))
+      }
+      setData(el,'centerMinWidth',Math.round(finalDemand.minWidth));setData(el,'centerMinHeight',Math.round(finalDemand.minHeight))
+      setData(el,'centerPreferredWidth',Math.round(finalDemand.preferredWidth));setData(el,'centerPreferredHeight',Math.round(finalDemand.preferredHeight))
+      setData(el,'centerWidth',centerWidth);setData(el,'centerHeight',centerHeight)
+      setData(el,'centerWidthSource',finalDemand.widthSource);setData(el,'centerHeightSource',finalDemand.heightSource)
       for(const side of sides){
-        const panel=region(side),grip=resizers[side],b=bounds[side]
-        const hidden=!visible[side]
-        if(panel.hidden!==hidden)panel.hidden=hidden
-        if(panel.style.width)panel.style.width=''
-        if(panel.style.maxWidth)panel.style.maxWidth=''
-        if(panel.style.resize!=='none')panel.style.resize='none'
-        if(buttons[side].hidden)buttons[side].hidden=false
-        const expanded=String(!!visible[side])
-        if(buttons[side].getAttribute('aria-expanded')!==expanded)buttons[side].setAttribute('aria-expanded',expanded)
-        const low=String(Math.round(b.minimum)),high=String(Math.round(b.maximum)),now=String(Math.round(current[side]||b.preferred))
-        if(grip.getAttribute('aria-valuemin')!==low)grip.setAttribute('aria-valuemin',low)
-        if(grip.getAttribute('aria-valuemax')!==high)grip.setAttribute('aria-valuemax',high)
-        if(grip.getAttribute('aria-valuenow')!==now)grip.setAttribute('aria-valuenow',now)
-      }
-      const centerHidden=!visible.center
-      if(center.hidden!==centerHidden)center.hidden=centerHidden
-      center.disclosure=opened?buttons[opened]:null
-      const columns=[],track=(size,node)=>{
-        if(node)setColumn(node,(columns.length+1)+' / span 1')
-        columns.push(size)
-      }
-      if(visible.left)track(small||medium?'minmax(0,1fr)':px(current.left),left)
-      if(visible.left&&(visible.center||visible.right)){
-        if(visible.center&&resizers.left)setColumn(resizers.left,(columns.length+1)+' / span 1')
-        columns.push('8px')
-      }
-      if(visible.center)track('minmax(0,1fr)',center)
-      if(visible.center&&visible.right){
-        if(resizers.right&&!small)setColumn(resizers.right,(columns.length+1)+' / span 1')
-        columns.push('8px')
-      }
-      if(visible.right)track(small?'minmax(0,1fr)':px(current.right),right)
-      if(resizers.left){
-        const hidden=!(visible.left&&visible.center)
-        if(resizers.left.hidden!==hidden)resizers.left.hidden=hidden
-      }
-      if(resizers.right){
-        const hidden=!(visible.center&&visible.right&&!small)
-        if(resizers.right.hidden!==hidden)resizers.right.hidden=hidden
-      }
-      const template=columns.join(' ')
-      if(appliedTemplate!==template){
-        appliedTemplate=template
-        el.style.gridTemplateColumns=template
+        const node=region(side),width=finalVisible[side]?Math.max(0,Math.round(node.getBoundingClientRect().width)):0
+        setData(node,'regionWidth',width)
       }
     }
-    // Observer callbacks and drags only queue; delayed work stays outside RO delivery.
     const arrange=()=>{
       if(arrangeFrame)return
-      arrangeFrame=requestAnimationFrame(()=>{
-        arrangeFrame=0
-        apply()
-      })
+      arrangeFrame=requestAnimationFrame(()=>{arrangeFrame=0;apply()})
     }
     const flush=()=>{
       if(arrangeFrame){cancelAnimationFrame(arrangeFrame);arrangeFrame=0}
       apply()
+    }
+    const toggleSide=side=>{
+      if(!buttons[side]||buttons[side].disabled)return
+      const status=lastState[side]
+      if(status==='temporary'){opened='';flush();return}
+      if(status==='expanded'){
+        expanded[side]=false;if(opened===side)opened='';flush();return
+      }
+      const width=el.clientWidth/layoutReading(getComputedStyle(el))
+      if(width<+spec.narrow||(width<+spec.wide&&side==='left')){
+        opened=opened===side?'':side;flush();return
+      }
+      if(expanded[side]&&lastReason[side]==='space'){
+        opened=opened===side?'':side;flush();return
+      }
+      if(!expanded[side]){
+        expanded[side]=true
+        flush()
+        if(lastState[side]==='collapsed'&&lastReason[side]==='space'){opened=side;flush()}
+        return
+      }
+      opened=opened===side?'':side;flush()
     }
     configure(s)
     el.reflow=next=>{
@@ -555,7 +917,13 @@ function layout(parent,s,params){
         if(configure(next))flush()
       }else flush()
     }
+    if(!workspacePaletteBound){
+      workspacePaletteBound=true
+      window.addEventListener('palettechange',()=>{for(const refresh of workspaceRefreshers)refresh()})
+    }
+    workspaceRefreshers.push(()=>{if(el.isConnected)flush()})
     new ResizeObserver(()=>arrange()).observe(el)
+    new MutationObserver(()=>arrange()).observe(center,{subtree:true,childList:true,attributes:true,attributeFilter:['hidden','class','aria-hidden','data-mode']})
     flush()
   }
   if(s.sidebar_width){
@@ -578,25 +946,78 @@ function layout(parent,s,params){
   }
   let content=el
   if(s.kind==='adaptive'){
-    const trigger=rigUI.action(add(el,'button'),'ellipsis','@tr:more')
+    // Secondary actions only fold when the row really runs out of room. The button
+    // keeps a visible localized caption so it never becomes an unexplained ellipsis.
+    const trigger=rigUI.action(add(el,'button'),'ellipsis','@tr:more','@tr:more')
+    trigger.hidden=true
     const body=add(el,'div','toolbar')
     content=body
     disclosure(trigger,body,nav,'overflow')
-    const compact=()=>{
-      if(!el.isConnected)return
-      const narrow=layoutContentWidth(el.parentElement)<1100
-      if(narrow===el.adaptiveNarrow)return
-      el.adaptiveNarrow=narrow
+    body.onclick=e=>{if(body.classList.contains('rig-menu')&&e.target.closest('button'))body.hidePopover()}
+    let observedHost=null,observedWidth=0,hostObserver=null
+    const render=narrow=>{
       if(body.matches(':popover-open'))body.hidePopover()
       trigger.hidden=!narrow
-      body.className=narrow?'rig-menu':'toolbar'
-      if(narrow)body.popover='auto'
-      else body.removeAttribute('popover')
+      body.className=narrow?'rig-menu':'layout toolbar'
+      if(narrow){body.dataset.overlay='menu';body.popover='auto'}
+      else{delete body.dataset.overlay;body.removeAttribute('popover')}
       trigger.popoverTargetElement=narrow?body:null
+      el.adaptiveNarrow=narrow
     }
-    new ResizeObserver(compact).observe(el.parentElement||el)
-    new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting))compact()}).observe(el)
-    body.finish=compact
+    const compact=()=>{
+      if(!el.isConnected)return
+      const host=el.closest('.tools')||el.parentElement
+      if(!host||!host.clientWidth)return
+      if(host!==observedHost){
+        observedHost=host
+        if(hostObserver)hostObserver.disconnect()
+        hostObserver=new ResizeObserver(()=>{
+          if(!el.isConnected||host!==el.closest('.tools')&&host!==el.parentElement)return
+          if(host.clientWidth===observedWidth&&el.adaptiveNarrow!==undefined)return
+          reflow()
+        })
+        hostObserver.observe(host)
+      }
+      observedWidth=host.clientWidth
+      // Measure in wide form with the chain unshrunk so flex wrapping cannot hide
+      // the real intrinsic width. Nothing paints between these synchronous reads.
+      const unbent=[]
+      for(let node=el;node&&node!==host;node=node.parentElement){
+        unbent.push([node,node.style.flexShrink])
+        node.style.flexShrink='0'
+      }
+      if(body.matches(':popover-open'))body.hidePopover()
+      trigger.hidden=true
+      body.className='layout toolbar'
+      body.removeAttribute('popover')
+      delete body.dataset.overlay
+      const hostStyle=getComputedStyle(host),gap=parseFloat(hostStyle.columnGap)||parseFloat(hostStyle.gap)||0
+      let required=0,count=0
+      for(const child of host.children){
+        if(child.hidden||!child.getClientRects().length)continue
+        required+=child.getBoundingClientRect().width
+        count++
+      }
+      required+=Math.max(0,count-1)*gap
+      for(const [node,saved] of unbent){
+        if(saved)node.style.flexShrink=saved
+        else node.style.removeProperty('flex-shrink')
+      }
+      const available=layoutContentWidth(host)
+      // Secondary actions keep their narrow-host compact contract (below the 780px
+      // workspace breakpoint) even when a short row fits; wide hosts only fold on overflow.
+      render(available<780||required>available+0.5)
+    }
+    const reflow=()=>{
+      if(!el.isConnected)return
+      compact()
+    }
+    el.reflowAdaptive=reflow
+    new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting))reflow()}).observe(el)
+    body.finish=()=>{
+      reflow()
+      requestAnimationFrame(reflow)
+    }
     body.ontoggle=()=>{
       if(body.matches(':popover-open')){
         const r=trigger.getBoundingClientRect()
@@ -609,6 +1030,7 @@ function layout(parent,s,params){
     const trigger=rigUI.action(add(el,'button'),s.icon,s.tooltip)
     content=add(el,'div','rig-menu')
     content.popover='auto'
+    content.dataset.overlay='menu'
     disclosure(trigger,content,nav,'menu')
     trigger.popoverTargetElement=content
     content.ontoggle=()=>{
@@ -628,11 +1050,37 @@ function layout(parent,s,params){
   if(s.kind==='row'){
     el.classList.remove('row')
     el.classList.add('horizontal')
-    if(params.has('widths'))el.style.gridTemplateColumns=params.getAll('widths').map(px).join(' ')
-    else Object.assign(el.style,{gridAutoFlow:'column',gridAutoColumns:'minmax(0,1fr)'})
+    // CSS can reflow an unweighted action row when its controls do not fit. Explicit
+    // width tracks keep their authored ratio and are marked separately.
+    if(params.has('widths')){
+      el.style.gridTemplateColumns=params.getAll('widths').map(px).join(' ')
+      el.dataset.layoutRow='tracks'
+    }else{
+      Object.assign(el.style,{gridAutoFlow:'column',gridAutoColumns:'minmax(0,1fr)'})
+      el.dataset.layoutRow='equal'
+    }
   }
-  if(s.kind==='column')el.style.gridTemplateRows=params.getAll('heights').map(px).join(' ')
-  if(s.kind==='grid')el.style.gridTemplateColumns='repeat('+s.columns+',minmax(0,1fr))'
+  if(s.kind==='column'){
+    const tracks=params.getAll('heights')
+    el.style.gridTemplateRows=tracks.map(px).join(' ')
+    if(tracks.length)el.dataset.explicitHeights=tracks.join(' ')
+  }
+  if(s.kind==='grid'){
+    // Columns follow the grid's own width, not the window's, so narrow panes stay usable.
+    const maximum=Math.max(1,Number(s.columns)||1)
+    const arrangeGrid=()=>{
+      if(!el.isConnected)return
+      const css=getComputedStyle(el),gap=parseFloat(css.columnGap)||0
+      const minimum=layoutNumber(s.grid_column_min??css.getPropertyValue('--grid-column-min'),180)
+      const fit=Math.max(1,Math.min(maximum,Math.floor((el.clientWidth+gap)/(minimum+gap))||1))
+      const template='repeat('+fit+',minmax(0,1fr))'
+      if(el.style.gridTemplateColumns===template&&el.dataset.gridColumns===String(fit))return
+      el.style.gridTemplateColumns=template
+      el.dataset.gridColumns=String(fit)
+    }
+    new ResizeObserver(arrangeGrid).observe(el)
+    arrangeGrid()
+  }
   if(s.kind==='place'){
     const a=s.anchor
     const dx=a.includes('right')?-100:a.includes('left')?0:-50
@@ -694,5 +1142,95 @@ function layout(parent,s,params){
   }
   style(el,s)
   return content
+}
+// Host-owned chrome: the settings entry belongs to the host, but it must never
+// float over application content. After sync.js mounts the tree and applies its
+// legacy placement, choose one owner: an explicit ui.settings() slot, an existing
+// toolbar or status strip, or a reserved right-hand host rail outside <main>.
+let hostScheduled=false,hostMenuBound=false
+function reflowAdaptives(){
+  for(const node of document.querySelectorAll('main .layout.adaptive'))node.reflowAdaptive?.()
+}
+window.addEventListener('palettechange',reflowAdaptives)
+function hostSchedule(){
+  if(hostScheduled)return
+  hostScheduled=true
+  queueMicrotask(()=>{
+    const settings=document.getElementById('settings')
+    if(settings&&!hostMenuBound){
+      hostMenuBound=true
+      const menu=settings.querySelector(':scope > .rig-menu')
+      if(menu)menu.addEventListener('toggle',()=>{
+        if(!menu.matches(':popover-open'))return
+        const trigger=settings.querySelector(':scope > button')
+        if(!trigger)return
+        const r=trigger.getBoundingClientRect()
+        const aligned=r.right-menu.offsetWidth<6?r.left:r.right-menu.offsetWidth
+        const left=Math.max(6,Math.min(aligned,innerWidth-menu.offsetWidth-6))
+        const below=r.bottom+6
+        const top=below+menu.offsetHeight<=innerHeight-6?below:Math.max(6,r.top-menu.offsetHeight-6)
+        Object.assign(menu.style,{left:left+'px',right:'auto',top:top+'px'})
+      })
+    }
+    hostPlace(settings)
+  })
+}
+function hostPlace(settings){
+  if(!settings)return
+  const main=document.querySelector('main')
+  if(!main)return
+  settings.dataset.host='settings'
+  const notice=document.getElementById('notice')
+  if(notice)notice.dataset.hostNotice=''
+  const slots=[...main.querySelectorAll('[data-host-slot="settings"]')]
+  const slot=slots[0]||null
+  const shell=main.querySelector('.shell')
+  // theme_switch=False hides the default entry in sync.js; an explicit slot asks for it back.
+  // shell(settings=False) always wins, while an enabled shell keeps the entry available.
+  const visible=shell?shell.hostSettings!==false:(!settings.hidden||!!slot)
+  for(const bench of main.querySelectorAll(':scope > .bench')){
+    // sync.js used inline right padding to reserve space for the old floating gear.
+    if(bench.style.paddingRight==='48px')bench.style.paddingRight=''
+  }
+  for(const other of slots)other.hidden=other!==slot||!visible
+  delete document.body.dataset.hostDock
+  delete settings.dataset.hostPlacement
+  if(!visible){
+    settings.hidden=true
+    if(settings.parentElement!==document.body||settings.nextElementSibling!==main)document.body.insertBefore(settings,main)
+    return
+  }
+  let container=null,placement='dock'
+  if(slot){
+    container=slot;placement='slot'
+  }else{
+    const pick=(selector,kind)=>{
+      if(container)return
+      const found=main.querySelector(selector)
+      if(found){container=found;placement=kind}
+    }
+    pick(':scope > .shell > .toolbar','toolbar')
+    pick(':scope > .shell > .strip','statusbar')
+    pick(':scope > .desk > .tools','toolbar')
+    pick(':scope > .bench > .tools','toolbar')
+    pick(':scope > .desk > .strip','statusbar')
+    pick(':scope > .bench > .strip','statusbar')
+    if(!container){
+      const tools=main.querySelector(':scope > .workspace > .tools, :scope > .workspace > [data-role=top] > .tools')
+      // A workspace tools row only exists as chrome when it already holds navigation or a toolbar.
+      if(tools&&[...tools.children].some(child=>child!==settings&&!child.hidden)){container=tools;placement='toolbar'}
+    }
+  }
+  settings.hidden=false
+  if(slot)slot.hidden=false
+  if(container){
+    container.append(settings)
+  }else{
+    placement='dock'
+    document.body.insertBefore(settings,main)
+    document.body.dataset.hostDock='settings'
+  }
+  settings.dataset.hostPlacement=placement
+  reflowAdaptives()
 }
 // Views of the same resource always send to its single action binding.

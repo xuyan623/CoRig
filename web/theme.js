@@ -12,12 +12,12 @@ window.rigUI=(()=>{
   const resolve=value=>typeof value==='string'&&value.startsWith('@tr:')?t(value.slice(4)):value
   const sheet=document.createElement('style')
   sheet.textContent=`
-  button.rig-action,.instrument button.rig-action{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-width:34px;flex:none;padding:0 8px;height:34px;border-radius:8px;cursor:pointer}
+  button.rig-action,.instrument button.rig-action{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-width:var(--control_height,32px);flex:none;padding:0 9px;height:var(--control_height,32px);border-radius:var(--radius,5px);cursor:pointer}
   button.rig-action[aria-pressed=true]{color:var(--accent);background:var(--hover);border-color:var(--accent)}
   button.rig-action:disabled{cursor:default;opacity:.5}
   button.rig-action:focus-visible,[data-rig-tip]:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
   .rig-glyph,button .rig-glyph{color:inherit;width:18px;height:18px;display:inline-block;vertical-align:middle;margin:0;background:none;flex:none}
-  .rig-tip{pointer-events:none;position:fixed;z-index:9999;max-width:280px;background:var(--text);color:var(--background);font:13px/1.5 "Segoe UI","Microsoft YaHei UI",sans-serif;padding:5px 10px;border-radius:6px;box-shadow:0 3px 12px #0002}
+  .rig-tip{pointer-events:none;position:fixed;z-index:9999;max-width:280px;background:var(--raised);color:var(--text);border:1px solid var(--border);font:13px/1.5 var(--family),"Microsoft YaHei UI",sans-serif;padding:5px 9px;border-radius:var(--radius,5px);box-shadow:var(--elevation,0 1px 2px #0002)}
   .layout.toolbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
   .layout.toolbar>.row{display:flex;padding:0;min-height:auto;border:0}
   .layout.toolbar .editor{display:flex}
@@ -25,7 +25,7 @@ window.rigUI=(()=>{
   `
   document.head.append(sheet)
   const hint=document.createElement('div')
-  hint.className='rig-tip';hint.hidden=true;hint.role='tooltip'
+  hint.className='rig-tip';hint.hidden=true;hint.role='tooltip';hint.dataset.overlay='tooltip'
   document.body.append(hint)
   const hide=()=>{hint.hidden=true}
   function show(e){
@@ -125,6 +125,9 @@ window.chrome.webview.addEventListener('message',event=>{
   root.style.setProperty('--root-accent',t.accent)
   root.style.setProperty('--panel',t.surface)
   root.style.setProperty('--line',t.border)
+  root.style.setProperty('--elevation',t.mode==='light'
+    ?'0 1px 2px rgb(32 39 51 / .08),0 4px 14px rgb(32 39 51 / .12)'
+    :'0 1px 2px rgb(0 0 0 / .30),0 4px 14px rgb(0 0 0 / .26)')
   const selector=document.querySelector('[data-appearance]')
   if(selector){
     selector.replaceChildren()

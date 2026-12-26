@@ -93,6 +93,7 @@ class Placement:
         self.user.SetThreadDpiAwarenessContext(ct.c_void_p(-4))
         self.rect = RECT()
         self.previous = read().get("bounds","")
+        self.restored = False
         try:
             x,y,w,h = map(int,self.previous.split(","))
         except (ValueError,AttributeError):
@@ -100,7 +101,7 @@ class Placement:
         # Only restore a rectangle with an accessible title area on a connected display.
         top = RECT(x+12,y+4,x+130,y+30)
         if 320<=w<=32768 and 200<=h<=32768 and self.user.MonitorFromRect(ct.byref(top),0):
-            self.user.SetWindowPos(self.window,None,x,y,w,h,0x14)
+            self.restored = bool(self.user.SetWindowPos(self.window,None,x,y,w,h,0x14))
 
     def remember(self):
         import ctypes as ct

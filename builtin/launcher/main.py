@@ -2,7 +2,7 @@
 from pathlib import Path
 from base64 import b64encode
 from functools import lru_cache
-from threading import Thread
+from threading import Lock, Thread
 import json
 import subprocess
 import os
@@ -22,6 +22,23 @@ import storage
 
 ROOT = Path(__file__).resolve().parents[2]
 app = App("CoRig")
+_launch_lock = Lock()
+
+
+def start_application(exe, script):
+    """Launch an independent application and carry this launcher's identity."""
+    with _launch_lock:
+        saved = {key: os.environ.get(key) for key in ("CORIG_LAUNCHER_APP", "CORIG_LAUNCHER_PID")}
+        os.environ["CORIG_LAUNCHER_APP"] = runtime.launcher_id
+        os.environ["CORIG_LAUNCHER_PID"] = str(os.getpid())
+        try:
+            return cli.start(exe, script, False, False)
+        finally:
+            for key, value in saved.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
 
 
 @lru_cache(maxsize=64)
@@ -179,7 +196,7 @@ class Launcher:
                 self.notice=tr("skill_ok")
                 return
             if kind in ("appearance","library"):
-                cli.start(exe,ROOT/"builtin"/kind/"main.py",False,False)
+                start_application(exe, ROOT/"builtin"/kind/"main.py")
                 return
             if kind in ("open_file","open_dir"):
                 choice=desktop.choose(languages.MESSAGES["pick" if kind=="open_file" else "open_dir"],kind=="open_dir")
@@ -199,7 +216,7 @@ class Launcher:
                     name=catalog.project_settings(entry.parent).get("app",{}).get("name",entry.parent.name)
                     self.notice=release.publish(Path(folder)/name,entry,True)["zip"]
             elif kind in ("run","open_file","open_dir"):
-                cli.start(exe,target,False,False)
+                start_application(exe, target)
                 desktop.remember(target)
                 self.notice=tr("appReady")
             else:

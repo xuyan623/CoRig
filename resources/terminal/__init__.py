@@ -17,5 +17,6 @@ class Terminal:
             s = snapshot[name]
             fields.extend([name, s["port"], str(s["baudrate"]), ",".join(s["ports"]),
                            "1" if s["connected"] else "0", str(s["rx_bytes"]), str(s["tx_bytes"]),
-                           s["rx_hex"], s["tx_hex"], s["action_error"] or s["error"]])
+                           s["rx_hex"], s["tx_hex"], s["action_error"] or s["error"],
+                           "1" if s.get("simulated") else "0"])
         return fields

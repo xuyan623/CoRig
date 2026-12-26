@@ -15,6 +15,7 @@
 #include <sstream>
 
 #include "image.hpp"
+#include "window_fit.hpp"
 using namespace Microsoft::WRL;
 using namespace std;
 namespace fs = std::filesystem;
@@ -175,6 +176,9 @@ struct Surface
                 if (!library) return E_FAIL;
                 theme += "\n;\n" + string((istreambuf_iterator<char>(library)), {});
             }
+            // Initial window fitting measures the real DOM, without editing the UI modules.
+            theme += "\n;\n";
+            theme += windowFitScript;
         }
         auto at = html.find("<script");
         if (at != string::npos)
@@ -341,6 +345,100 @@ struct Surface
                 send("viewport\n");
         }
         // Initial placement precedes saved bounds. Never mutate a hidden review surface.
+        else if (line.starts_with("natural ") && !hidden && !IsWindowVisible(window))
+        {
+            // Auto-sized windows: only set native limits; content decides the first size.
+            int width{}, height{};
+            istringstream args(line.substr(8));
+            if (!(args >> width >> height) || width < 1 || height < 1 || width > 16384 || height > 16384)
+                send("error natural\n");
+            else
+            {
+                minWidth = width;
+                minHeight = height;
+                showMode = SW_SHOWNORMAL;
+                send("natural\n");
+            }
+        }
+        // Hidden probes let content settle at a candidate CSS client size before showing.
+        else if (line.starts_with("probe ") && !hidden && !IsWindowVisible(window) && controller)
+        {
+            int width{}, height{};
+            istringstream args(line.substr(6));
+            if (!(args >> width >> height) || width < 1 || height < 1 || width > 4096 || height > 2400 ||
+                !viewport(width, height))
+                send("error probe\n");
+            else
+                send("probed\n");
+        }
+        else if (line == "measure" && !hidden && web)
+        {
+            auto done = Callback<ICoreWebView2ExecuteScriptCompletedHandler>(
+                [this](HRESULT result, LPCWSTR json) -> HRESULT {
+                    string value;
+                    if (SUCCEEDED(result) && json) {
+                        // The worker reads its control pipe as ASCII lines; keep JSON
+                        // valid by spelling non-ASCII UTF-16 units as \uXXXX escapes.
+                        for (const wchar_t *p = json; *p; ++p) {
+                            if (*p < 128) {
+                                value.push_back(static_cast<char>(*p));
+                            } else {
+                                char escaped[7]{};
+                                snprintf(escaped, sizeof(escaped), "\\u%04x", static_cast<unsigned>(*p) & 0xffff);
+                                value += escaped;
+                            }
+                        }
+                    }
+                    if (value.empty() || value == "null")
+                        send("error measure\n");
+                    else
+                        send("measured " + value + "\n");
+                    return S_OK;
+                });
+            if (FAILED(web->ExecuteScript(L"window.rigWindowFit?window.rigWindowFit():null", done.Get())))
+                send("error measure\n");
+        }
+        else if (line.starts_with("fit ") && !hidden && !IsWindowVisible(window))
+        {
+            // Apply a chosen CSS client area, clamped to this monitor's work area at its DPI.
+            int cssWidth{}, cssHeight{};
+            istringstream args(line.substr(4));
+            if (!(args >> cssWidth >> cssHeight) || cssWidth < 1 || cssHeight < 1 || cssWidth > 16384 || cssHeight > 16384)
+                send("error fit\n");
+            else
+            {
+                MONITORINFO info{sizeof(MONITORINFO)};
+                GetMonitorInfo(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &info);
+                const RECT work = info.rcWork;
+                const int dpi = GetDpiForWindow(window);
+                RECT area{0, 0, MulDiv(cssWidth, dpi, 96), MulDiv(cssHeight, dpi, 96)};
+                RECT outer = area;
+                if (!AdjustWindowRectExForDpi(&outer, GetWindowLongW(window, GWL_STYLE), FALSE,
+                                              GetWindowLongW(window, GWL_EXSTYLE), dpi))
+                    send("error fit\n");
+                else
+                {
+                    const int workWidth = work.right - work.left, workHeight = work.bottom - work.top;
+                    const int outerWidth = min<int>(workWidth, outer.right - outer.left);
+                    const int outerHeight = min<int>(workHeight, outer.bottom - outer.top);
+                    const int x = work.left + (workWidth - outerWidth) / 2;
+                    const int y = work.top + (workHeight - outerHeight) / 2;
+                    if (!SetWindowPos(window, nullptr, x, y, outerWidth, outerHeight,
+                                      SWP_NOACTIVATE | SWP_NOZORDER | SWP_FRAMECHANGED))
+                        send("error fit\n");
+                    else
+                    {
+                        resize();
+                        RECT client{};
+                        GetClientRect(window, &client);
+                        const int actualWidth = MulDiv(client.right - client.left, 96, dpi);
+                        const int actualHeight = MulDiv(client.bottom - client.top, 96, dpi);
+                        send("fitted " + to_string(actualWidth) + " " + to_string(actualHeight) + " " +
+                             to_string(dpi) + " " + to_string(workWidth) + " " + to_string(workHeight) + "\n");
+                    }
+                }
+            }
+        }
         else if (line.starts_with("bounds ") && !hidden && !IsWindowVisible(window))
         {
             int width{}, height{}, maximize{}, fullscreen{};

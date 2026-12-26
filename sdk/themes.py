@@ -12,6 +12,7 @@ BUILTIN = Path(__file__).resolve().parents[1]/"themes"
 USER = ROOT/"themes"
 PREFERENCE = ROOT/"appearance.toml"
 HEX = re.compile(r"#[0-9a-fA-F]{6}")
+ROLES = ("text", "muted", "accent", "success", "warning", "danger")
 
 
 def system_mode() -> str:
@@ -39,6 +40,42 @@ def selected() -> str:
 @lru_cache(maxsize=64)
 def _load(path: Path, modified: int) -> dict:
     return tomllib.loads(path.read_text("utf8"))
+
+
+def contrast(first: str, second: str) -> float:
+    """Return the WCAG relative-luminance contrast ratio of two #RRGGBB colors."""
+    def luminance(value):
+        channels = [int(value[index:index+2], 16)/255 for index in (1,3,5)]
+        linear = [v/12.92 if v <= .04045 else ((v+.055)/1.055)**2.4 for v in channels]
+        return sum(v*w for v,w in zip(linear,(.2126,.7152,.0722)))
+    light, dark = sorted((luminance(first), luminance(second)), reverse=True)
+    return (light+.05)/(dark+.05)
+
+
+def readable_on(background: str) -> str:
+    """Choose the dark or light foreground with the stronger measured contrast."""
+    return "#000000" if contrast("#000000", background) >= contrast("#ffffff", background) else "#ffffff"
+
+
+def audit(name: str = "dark", accent: str = "") -> dict:
+    """Measure the official readability floor for semantic text and curve colors."""
+    data = palette(name, accent)
+    ratios, failures = {}, []
+    for role in ROLES:
+        for ground in ("background", "surface", "input", "raised"):
+            key = role+"/"+ground
+            ratios[key] = round(contrast(data[role], data[ground]), 2)
+    ratios["on_accent/accent"] = round(contrast(data["on_accent"], data["accent"]), 2)
+    for ground in ("background", "surface"):
+        ratios["accent/"+ground] = round(contrast(data["accent"], data[ground]), 2)
+    for channel in range(1,7):
+        key = "trace"+str(channel)
+        ratios[key+"/surface"] = round(contrast(data[key], data["surface"]), 2)
+    for key, value in ratios.items():
+        minimum = 3.0 if key.startswith("trace") or key in ("accent/background", "accent/surface") else 4.5
+        if value < minimum:
+            failures.append({"pair": key, "ratio": value, "minimum": minimum})
+    return {"theme": data["theme"], "mode": data["mode"], "ratios": ratios, "failures": failures}
 
 
 def palette(name: str, accent: str = "", *, source: Path | None = None) -> dict:
@@ -77,14 +114,11 @@ def palette(name: str, accent: str = "", *, source: Path | None = None) -> dict:
             raise ValueError("Invalid metric: "+key)
     if not result["size"] or not result["control_height"] or not isinstance(result["family"], str):
         raise ValueError("Expected positive sizes and a font family")
-    if accent or "accent" in custom.get("colors", {}):
-        if "on_accent" not in custom.get("colors", {}):
-            # Select legible text for custom filled buttons in linear RGB.
-            rgb = bytes.fromhex(result["accent"][1:])
-            channels = [v/255 for v in rgb]
-            linear = [x/12.92 if x <= .04045 else ((x+.055)/1.055)**2.4 for x in channels]
-            y = sum(x*w for x,w in zip(linear,(.2126,.7152,.0722)))
-            result["on_accent"] = "#000000" if y > .179 else "#FFFFFF"
+    if accent:
+        # An explicit application accent always gets a legible paired foreground.
+        result["on_accent"] = readable_on(result["accent"])
+    elif "accent" in custom.get("colors", {}) and "on_accent" not in custom.get("colors", {}):
+        result["on_accent"] = readable_on(result["accent"])
     return result
 
 

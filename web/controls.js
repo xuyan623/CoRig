@@ -33,6 +33,7 @@ function style(el,s){
   if(s.font_family)el.style.fontFamily=s.font_family
   if(s.opacity)el.style.opacity=s.opacity
   if(s.margin)el.style.margin=px(s.margin)
+  if(s.grid_column_min)el.style.setProperty('--grid-column-min',px(s.grid_column_min))
   if(s.line_height)el.style.lineHeight=s.line_height
   if(s.priority)el.dataset.priority=s.priority
   if(s.grow)el.style.flexGrow=Number(s.grow)
@@ -74,7 +75,7 @@ function style(el,s){
   }
 }
 // Presentation rules update in place without replacing editors or their drafts.
-const stylePropertyNames="width height min_width max_width min_height max_height size tone tooltip color background font_size font_weight radius padding align variant gap priority grow shrink wrap sticky density role overflow margin border border_width border_style border_side opacity font_family line_height hover focus pressed disabled label_style unit_style value_style header_style cell_style title_style input_style icon_style track_style toolbar_style".split(' ')
+const stylePropertyNames="width height min_width max_width min_height max_height size tone tooltip color background font_size font_weight radius padding align variant gap priority grow shrink wrap sticky density role overflow margin grid_column_min border border_width border_style border_side opacity font_family line_height hover focus pressed disabled label_style unit_style value_style header_style cell_style title_style input_style icon_style track_style toolbar_style".split(' ')
 function styleSignature(s){
   return document.documentElement.lang+'|'+JSON.stringify(stylePropertyNames.map(k=>s[k]??null))
 }
@@ -94,6 +95,7 @@ function clearStyle(el,s,prev){
   for(const [k,prop] of Object.entries({font_family:'font-family',opacity:'opacity',margin:'margin',line_height:'line-height'})){
     if(removed(k))el.style.removeProperty(prop)
   }
+  if(removed('grid_column_min'))el.style.removeProperty('--grid-column-min')
   if(removed('priority'))delete el.dataset.priority
   if(removed('grow'))el.style.removeProperty('flex-grow')
   if(removed('shrink'))el.style.removeProperty('flex-shrink')
@@ -159,6 +161,12 @@ function disclosure(button,body,id,kind){
 function hiddenBy(node){
   for(let p=node;p;p=p.parentElement){
     if(p.classList.contains('suppressed'))return {reason:'condition'}
+    // Workspace regions retain data-region-state while hidden; carry the region's
+    // own reason so inspection can tell a user's fold from responsive auto-collapse.
+    if(p.dataset?.regionState==='collapsed'||p.matches('[data-region-state="collapsed"]')){
+      const regionReason=p.dataset.regionReason||''
+      return {reason:'collapsed',region_reason:regionReason,reveal:p.disclosure?.dataset.navigation}
+    }
     if(p.matches('details')&&p.disclosure?.contains(node))continue
     if(p.matches('details:not([open]),dialog:not([open]),[popover]:not(:popover-open),[hidden]')){
       const button=p.disclosure
@@ -183,13 +191,23 @@ function serial(parent,s){
     bar.style.marginTop='10px'
     port=add(bar,'select')
     rigUI.bind(port,'@tr:serial_port','ariaLabel')
-    if(s.show_refresh==='True')rigUI.action(add(bar,'button'),'refresh-cw','@tr:scan').onclick=()=>send(s.name+'.scan')
+    // Stable slots let composite inspection address the same physical action after menus reflow.
+    port.dataset.compositeSlot='port'
+    if(s.show_refresh==='True'){
+      const refresh=add(bar,'button')
+      refresh.dataset.compositeSlot='scan'
+      refresh.dataset.compositeEffect='device'
+      rigUI.action(refresh,'refresh-cw','@tr:scan').onclick=()=>send(s.name+'.scan')
+    }
     if(s.show_baudrate==='True'){
       baud=add(bar,'input')
       baud.type='number'
+      baud.dataset.compositeSlot='baudrate'
       rigUI.bind(baud,'@tr:baudrate','ariaLabel')
     }
     connect=add(bar,'button')
+    connect.dataset.compositeSlot='connect'
+    connect.dataset.compositeEffect='device'
     connect.onclick=()=>connect.classList.contains('online')?send(s.name+'.close'):
       send(s.name+'.open',{port:port.value,...(baud?{baudrate:baud.value}:{})})
     port.onchange=()=>{
@@ -201,6 +219,11 @@ function serial(parent,s){
     if(s.view==='full')log=add(el,'pre')
   }
   const error=add(el,'div','error')
+  state.dataset.compositeSlot='status'
+  error.dataset.compositeSlot='error'
+  if(rx)rx.dataset.compositeSlot='rx_bytes'
+  if(tx)tx.dataset.compositeSlot='tx_bytes'
+  if(log)log.dataset.compositeSlot='log'
   return [el,(value,message)=>{
     const p=new URLSearchParams(value), online=p.get('connected')==='True'
     state.textContent=online?p.get('port')+' '+rigUI.t('connected'):rigUI.t('disconnected')
@@ -433,6 +456,15 @@ function inputView(section,s,params,id,edit=postEdit){
   function fill(){range.style.setProperty('--fill',100*(range.value-min)/(max-min)+'%')}
   return [row,(value,message)=>{
     error.textContent=rigUI.resolve(message)
+    const rejected=!!message&&kind!=='button'
+    if(rejected){
+      // Server refusal is authoritative: drop local editing state and repaint the
+      // accepted backend value; keep the rejection visible via text + ARIA.
+      delete input.dataset.editing
+      input.setAttribute('aria-invalid','true');input.dataset.invalid='true';input.title=rigUI.resolve(message);input.style.borderColor='var(--danger)'
+    }else if(kind!=='button'){
+      input.removeAttribute('aria-invalid');delete input.dataset.invalid;input.removeAttribute('title');input.style.borderColor=''
+    }
     if(kind==='button'){
       input.disabled=value==='disabled'
       if(s.hold==='True')input.setAttribute('aria-pressed',String(value==='True'))
@@ -447,11 +479,12 @@ function inputView(section,s,params,id,edit=postEdit){
       if(!input.dataset.editing)input.checked=value.toLowerCase()==='true'
     }
     else if(kind!=='button'){
-      if(!input.dataset.editing&&!range?.matches(':active')){
+      if(rejected||(!input.dataset.editing&&!range?.matches(':active'))){
         const display=min===''?(kind==='value'?(s.precision!=null&&value.trim()!==''&&Number.isFinite(+value)?Number(value).toFixed(+s.precision):rigUI.resolve(value)):value):Number(value).toFixed(Number(precision))
         if(input.value!==String(display))input.value=display
+        if(kind==='switch')input.checked=value.toLowerCase()==='true'
       }
-      if(range&&!range.matches(':active')){range.value=value;fill()}
+      if(range&&(rejected||!range.matches(':active'))){range.value=value;fill()}
     }
   }]
 }
@@ -462,6 +495,15 @@ function postEdit(name,args={}){
   else send(name,args)
 }
 function policy(node,s){
+  // Business policy and rendered appearance are separate facts. Keep the resolved
+  // control state on the owning node so inspection can report both without guessing
+  // tone from a computed colour or treating readonly as a device permission.
+  for(const [key,attr] of [['visible','corigVisible'],['enabled','corigEnabled'],['readonly','corigReadonly'],['reason','corigReason']]){
+    if(Object.prototype.hasOwnProperty.call(s,key)&&s[key]!=null)node.dataset[attr]=String(s[key])
+    else delete node.dataset[attr]
+  }
+  if(s.tone)node.dataset.corigTone=String(s.tone)
+  else delete node.dataset.corigTone
   if(node.trigger){
     node.trigger.hidden=s.visible==='False'
     node.trigger.disabled=s.enabled==='False'
@@ -504,7 +546,10 @@ function policy(node,s){
     if(n.time!==noticeTime){
       noticeTime=n.time
       const toast=document.querySelector('#notice')
-      toast.textContent=rigUI.resolve(n.message)
+      // Keep the raw marker so rigUI.change can re-resolve a visible toast on language switches.
+      delete toast.dataset.tr
+      delete toast.dataset.trAttr
+      rigUI.bind(toast,n.message)
       toast.className=n.level
       toast.hidden=!n.message
       toast.onclick=()=>toast.hidden=true
@@ -513,3 +558,208 @@ function policy(node,s){
   }
 }
 // Sticky headings and fixed-height rows keep selection stable while values change.
+
+// Responsive action overflow for composed toolbars and component filter bars.
+// Actions keep their original DOM nodes, ids and bindings; only their parent moves
+// between the inline row and a labeled popover when the measured row runs out of room.
+const rigOverflow=(()=>{
+  const contexts=new WeakMap(),managed=new Set()
+  const observerOptions={childList:true,subtree:true,characterData:true,attributes:true,
+    attributeFilter:['hidden','class','data-priority','aria-pressed']}
+  let scanFrame=0
+  function eligible(container){
+    if(!container.isConnected)return false
+    if(container.matches('[data-overflow=auto]'))return false
+    if(container.closest('.rig-menu,[popover],.layout.adaptive,.rig-overflow-menu'))return false
+    // Workbench composes a toolbar inside its own .layout.tools host and folds that
+    // host. The workspace top band wraps its toolbar in a plain .tools strip, so the
+    // toolbar itself owns the fit measurement and labelled overflow disclosure.
+    if(container.matches('.layout.toolbar')&&container.closest('.tools'))
+      return !!container.parentElement?.matches('.tools:not(.layout)')
+    if(container.matches('.layout.tools'))return !container.parentElement?.closest('.tools')
+    return container.matches('.filters')||container.matches('.layout.toolbar')
+  }
+  function collect(container,ctx){
+    const list=[]
+    const visit=el=>{
+      for(const child of [...el.children]){
+        if(child===ctx.trigger||child===ctx.menu)continue
+        if(child.hidden||child.classList.contains('suppressed'))continue
+        if(child.matches('.layout.toolbar')&&!child.matches('.layout.adaptive')){visit(child);continue}
+        if(child.matches('#settings,.host-slot,.layout.adaptive,.decor,h1,h2,h3,h4,label,output,.unit,input[type=search]'))continue
+        let candidate=false
+        if(child.matches('button,select'))candidate=true
+        else if(child.matches('.row')){
+          if(child.classList.contains('value'))continue
+          candidate=!!child.querySelector(':scope > .editor :is(button,select,input)')
+        }
+        if(!candidate)continue
+        const priority=child.dataset.priority||''
+        list.push({el:child,tier:priority==='secondary'?-1:priority==='primary'?3:1,
+          group:child.dataset.overflowGroup||'',order:list.length})
+      }
+    }
+    visit(container)
+    return list
+  }
+  function position(ctx){
+    if(!ctx.menu.matches(':popover-open'))return
+    const r=ctx.trigger.getBoundingClientRect()
+    const view=ctx.menu.getBoundingClientRect()
+    const width=ctx.menu.offsetWidth,height=ctx.menu.offsetHeight
+    const left=Math.max(6,Math.min(r.left,innerWidth-width-6))
+    const below=r.bottom+5
+    const top=below+height<=innerHeight-6?below:Math.max(6,Math.min(r.top-height-5,innerHeight-height-6))
+    Object.assign(ctx.menu.style,{left:left+'px',top:top+'px',maxHeight:Math.max(120,Math.min(innerHeight-16,340))+'px'})
+  }
+  function layout(ctx){
+    const container=ctx.container
+    if(!container.isConnected)return
+    // Disconnect our own observer while reordering nodes so those mutations never
+    // loop back; reconnect in finally without leaving a swallow flag behind.
+    const observer=ctx.observer
+    if(observer)observer.disconnect()
+    try{
+      const wasOpen=ctx.menu.matches(':popover-open')
+      if(wasOpen)ctx.menu.hidePopover()
+      for(const item of ctx.nodes){
+        if(item.placeholder&&item.placeholder.parentNode)item.placeholder.replaceWith(item.el)
+      }
+      ctx.nodes=[]
+      ctx.menu.replaceChildren()
+      ctx.trigger.hidden=true
+      delete container.dataset.overflowing
+      if(!container.clientWidth){container.classList.remove('rig-overflow-ready');return}
+      container.classList.add('rig-overflow-ready')
+      const fits=()=>container.scrollWidth<=container.clientWidth+1
+      if(fits())return
+      ctx.trigger.hidden=false
+      const remaining=collect(container,ctx)
+      const moved=[]
+      while(!fits()&&remaining.length){
+        remaining.sort((a,b)=>a.tier-b.tier||b.order-a.order)
+        const next=remaining.shift()
+        if(next.tier===3)continue
+        const placeholder=document.createComment('rig-overflow')
+        next.el.replaceWith(placeholder)
+        moved.push({...next,placeholder})
+      }
+      if(!moved.length){ctx.trigger.hidden=true;return}
+      if(!fits())container.dataset.overflowing='true'
+      ctx.nodes=moved
+      const groups=new Map()
+      for(const item of [...moved].sort((a,b)=>a.order-b.order)){
+        if(!groups.has(item.group))groups.set(item.group,[])
+        groups.get(item.group).push(item)
+      }
+      for(const [key,items] of groups){
+        const section=document.createElement('div')
+        section.className='rig-overflow-group'
+        if(key){
+          const title=document.createElement('div')
+          title.className='rig-overflow-title'
+          rigUI.bind(title,'@tr:'+key)
+          section.append(title)
+        }
+        for(const item of items)section.append(item.el)
+        ctx.menu.append(section)
+      }
+    }finally{
+      if(observer)observer.observe(container,observerOptions)
+    }
+  }
+  function schedule(ctx){
+    if(!ctx.container.isConnected)return
+    if(ctx.frame)return
+    ctx.frame=requestAnimationFrame(()=>{ctx.frame=0;layout(ctx)})
+  }
+  function init(container){
+    if(managed.has(container))return
+    managed.add(container)
+    const ctx={container,trigger:document.createElement('button'),menu:document.createElement('div'),
+      nodes:[],frame:0,observer:null}
+    contexts.set(container,ctx)
+    ctx.trigger.type='button'
+    ctx.trigger.className='rig-overflow-trigger'
+    rigUI.action(ctx.trigger,'ellipsis','@tr:more','@tr:more')
+    ctx.trigger.setAttribute('aria-haspopup','true')
+    ctx.trigger.setAttribute('aria-expanded','false')
+    ctx.trigger.hidden=true
+    ctx.menu.className='rig-menu rig-overflow-menu'
+    ctx.menu.popover='auto'
+    ctx.menu.dataset.overlay='menu'
+    // Overflow is attached to the action container itself. A page-level [data-name] (the
+    // workspace) is shared by several toolbars, so it cannot identify a popover owner.
+    // Prefer an explicit stable name, then the container's semantic kind and scope.
+    const scope=container.closest('[data-name]')?.dataset.name||''
+    const kind=container.matches('.filters')?'filters':'toolbar'
+    // The generated toolbar and filters containers both carry the page-level name; keep
+    // the container kind in the owner so their popovers never collapse into one id.
+    const owner=container.dataset.compositeOwner||container.id||(scope&&scope!==kind?scope+'.'+kind:kind)
+    const used=new Set([...document.querySelectorAll('[data-navigation]')].map(el=>el.dataset.navigation))
+    let base=owner+'.more',id=base,index=2
+    while(used.has(id))id=base+'-'+(index++)
+    ctx.trigger.dataset.compositeOwner=owner
+    disclosure(ctx.trigger,ctx.menu,id,'overflow')
+    ctx.trigger.popoverTargetElement=ctx.menu
+    ctx.menu.addEventListener('toggle',()=>{
+      const open=ctx.menu.matches(':popover-open')
+      ctx.trigger.setAttribute('aria-expanded',String(open))
+      if(open)position(ctx)
+    })
+    ctx.menu.addEventListener('click',e=>{
+      if(e.target.closest&&e.target.closest('button'))ctx.menu.hidePopover()
+    })
+    container.classList.add('rig-overflow-host')
+    container.dataset.rigToolbar=''
+    container.append(ctx.trigger,ctx.menu)
+    layout(ctx)
+    requestAnimationFrame(()=>schedule(ctx))
+    const resize=new ResizeObserver(()=>schedule(ctx))
+    resize.observe(container)
+    const mutations=new MutationObserver(records=>{
+      const relevant=records.some(record=>{
+        const node=record.target.nodeType===1?record.target:record.target.parentElement
+        return node&&!node.closest('.row.value,output,.decor,script,style')
+      })
+      if(relevant)schedule(ctx)
+    })
+    ctx.observer=mutations
+    mutations.observe(container,observerOptions)
+  }
+  function scan(){
+    scanFrame=0
+    const main=document.querySelector('main')
+    if(!main)return
+    for(const el of main.querySelectorAll('.filters,.layout.toolbar,.layout.tools'))if(!managed.has(el)&&eligible(el))init(el)
+  }
+  let scanning=false
+  function scheduleScan(){
+    // Run before the host paints: a first frame must not expose pre-overflow rows.
+    if(scanning)return
+    scanning=true
+    try{scan()}finally{scanning=false}
+  }
+  const main=document.querySelector('main')
+  if(main){
+    new MutationObserver(scheduleScan).observe(main,{childList:true,subtree:true})
+    scheduleScan()
+  }
+  addEventListener('resize',()=>{
+    for(const container of managed)if(contexts.has(container))schedule(contexts.get(container))
+    for(const container of managed){
+      const ctx=contexts.get(container)
+      if(ctx&&ctx.menu.matches(':popover-open'))position(ctx)
+    }
+  })
+  addEventListener('scroll',event=>{
+    for(const container of managed){
+      const ctx=contexts.get(container)
+      if(ctx&&ctx.menu.matches(':popover-open')&&!ctx.menu.contains(event.target))position(ctx)
+    }
+  },true)
+  addEventListener('palettechange',()=>{
+    for(const container of managed)if(contexts.has(container))schedule(contexts.get(container))
+  })
+  return {scan,layout}
+})()
