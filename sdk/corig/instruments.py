@@ -40,6 +40,7 @@ class Package(Instrument):
     """Load a trusted SDK package or editable plugin.json directory from project assets."""
 
     project_modules = {}
+    project_assets = {}
 
     def __init__(self, source, kind=None, *, shared=(), **config):
         self.package = Path(source).resolve(strict=True)
@@ -70,6 +71,10 @@ class Package(Instrument):
             names.update(node.get("resource_files", []))
         manifest = copy.deepcopy(self.manifest)
         extras = dict(self.project_modules)
+        for name, path in self.project_assets.items():
+            if name in extras and Path(extras[name]) != Path(path):
+                raise ValueError("Conflicting shared package file: " + name)
+            extras[name] = path
         for name,path in self.shared:
             if name in extras and extras[name]!=path:
                 raise ValueError("Conflicting shared module: "+name)

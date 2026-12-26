@@ -444,7 +444,7 @@ class Serial:
         with self._lock:
             return dict(port=self.port, baudrate=self.baudrate, ports=list(self.ports),
                         data_bits=self.data_bits, parity=self.parity, stop_bits=self.stop_bits, flow=self.flow,
-                        connected=_is_open(self._device),
+                        simulated=self.simulation is not None, connected=_is_open(self._device),
                         dtr=self._dtr, rts=self._rts,
                         dtr_supported=self._dtr_supported, rts_supported=self._rts_supported,
                         rx_bytes=self._received, tx_bytes=self._sent,

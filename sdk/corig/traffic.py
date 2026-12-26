@@ -575,6 +575,18 @@ class Terminal:
         with Path(path).open("x",encoding="utf8",newline="") as file:
             file.write(self.buffer.state()[self.rx.mode])
 
+    def _target_state(self):
+        """Expose the attached port's real or simulated connection beside buffer state."""
+        port=getattr(self.port,"port","")
+        connected=simulated=False
+        inspect_port=getattr(self.port,"state",None)
+        if callable(inspect_port):
+            status=inspect_port()
+            port=status.get("port",port)
+            connected=bool(status.get("connected",False))
+            simulated=bool(status.get("simulated",False))
+        return dict(port=port,connected=connected,simulated=simulated)
+
     def state(self):
         snapshot=self.buffer.state()
         rx,tx=snapshot["rx"],snapshot["tx"]
@@ -586,7 +598,7 @@ class Terminal:
                     tx_lines=tx[self.tx.mode].splitlines(),mode=self.rx.mode,codec=self.rx.codec,
                     tx_mode=self.tx.mode,tx_codec=self.tx.codec,tx_ending=self.tx.ending,
                     capacity=snapshot["capacity"],rx_time=snapshot["rx_time"],tx_time=snapshot["tx_time"],
-                    rx=rx,tx=tx)
+                    rx=rx,tx=tx,**self._target_state())
 
     def state_summary(self):
         """Bounded terminal state without materializing full hex or byte bodies."""
@@ -612,7 +624,7 @@ class Terminal:
                     tx_lines=lines(self.tx.mode,tx_text,tx),mode=self.rx.mode,codec=self.rx.codec,
                     tx_mode=self.tx.mode,tx_codec=self.tx.codec,tx_ending=self.tx.ending,
                     capacity=snapshot["capacity"],rx_time=snapshot["rx_time"],tx_time=snapshot["tx_time"],
-                    rx=rx,tx=tx)
+                    rx=rx,tx=tx,**self._target_state())
 
     def events(self):
         """Return timestamped retained chunks from both directions."""

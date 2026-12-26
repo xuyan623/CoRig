@@ -157,7 +157,7 @@ class App:
         end=self.elapsed_ms+ms
         # Advance services to each deadline before dispatching simultaneous ticks in order.
         for _ in range(100001):
-            due=min((j.due_ms for j in self._jobs if j.due_ms is not None),default=end)
+            due=min((j.due_ms for j in self._jobs if j.due_ms is not None and not j.cancel.is_set()),default=end)
             now=min(end,int(due))
             delta=now-self.elapsed_ms
             if delta and (self.mode=="demo" or self._has_explicit_simulation()):
@@ -165,7 +165,7 @@ class App:
             self.elapsed_ms=now
             self._epoch+=1
             for job in tuple(self._jobs):
-                if job.due_ms==now:
+                if job.due_ms==now and not job.cancel.is_set():
                     job.due_ms+=round(job.delay*1000)
                     job.count+=1
                     try:
@@ -173,7 +173,14 @@ class App:
                         self._drain()
                     except Exception as error:
                         # A tick can already have changed other services. Do not replay it.
+                        job._record_simulated_failure(error)
                         self._clock_error=f"Simulation aborted at {now} ms: {error}"
+                        raise
+                    except BaseException as error:
+                        # Preserve the abnormal exit while marking this simulated job terminal.
+                        job._record_simulated_failure(error)
+                        detail=str(error) or type(error).__name__
+                        self._clock_error=f"Simulation aborted at {now} ms: {detail}"
                         raise
             if now==end:return
         raise ValueError("Too many ticks in one advance")
@@ -261,10 +268,10 @@ class App:
         return SecondaryWindow(self, name)
 
     def path(self, area="data", *, key=None):
-        """Create an app-owned directory under the configured CoRig storage root."""
+        """Use data, cache, recordings, temp, config or logs. Append custom subfolders to the returned Path."""
         import storage, hashlib, sys
         if area not in ("data", "cache", "recordings", "temp", "config", "logs"):
-            raise ValueError("Unknown storage area")
+            raise ValueError("Unknown storage area: use data, cache, recordings, temp, config or logs; append a subfolder to the returned Path")
         identity = key or str(Path(sys.argv[0]).resolve()).casefold()
         scope = hashlib.sha256(identity.encode()).hexdigest()[:24]
         folder = storage.DIR[area] / "apps" / scope
@@ -364,7 +371,14 @@ class App:
             job.key=key
             self._keyed[key]=job
         self._jobs.append(job)
-        job.start()
+        try:
+            job.start()
+        except BaseException:
+            # A thread that failed to launch must not leave a busy key or a dead job entry.
+            if job in self._jobs:self._jobs.remove(job)
+            if key is not None and self._keyed.get(key) is job:del self._keyed[key]
+            job.closed=True
+            raise
         return job
 
     def process(self,args,*,timeout=None,on_done=None,on_error=None,cwd=None):
@@ -396,7 +410,7 @@ class App:
                 fn(*args)
             except Exception as exc:
                 self.error(str(exc))
-        self._jobs[:]=[j for j in self._jobs if j.repeat or j.pending or j.state()["running"]]
+        self._jobs[:]=[j for j in self._jobs if (j.repeat and not j.closed) or j.pending or j.state()["running"]]
         # Retire finished keys only after queued completions have been consumed.
         if self._posted.empty():
             self._keyed={k:j for k,j in self._keyed.items() if j in self._jobs}
@@ -406,6 +420,7 @@ class App:
             job.cancel.set()
         for job in self._jobs:
             job.close()
+        self._keyed.clear()
 
     def exercise(self,name,*steps):
         """Declare a trusted offline sequence of (action, target[, value]) steps."""

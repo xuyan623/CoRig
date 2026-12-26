@@ -1,7 +1,20 @@
 """Optional local panels and keyed groups. Only declared operations cross the renderer boundary."""
 import json
+import inspect
 from pathlib import Path
 from corig import action
+
+
+def _accepts_scope(callback):
+    """Whether an action callback can receive the originating composite scope keyword."""
+    try:
+        params=inspect.signature(callback).parameters
+    except (TypeError,ValueError):
+        return False
+    if any(p.kind is p.VAR_KEYWORD for p in params.values()):
+        return True
+    param=params.get("scope")
+    return param is not None and param.kind in (param.POSITIONAL_OR_KEYWORD,param.KEYWORD_ONLY)
 
 
 class Panel:
@@ -33,11 +46,25 @@ class Panel:
         return dict(data=data,invalid=issues)
 
     @action
-    def invoke(self,method,payload="{}"):
+    def invoke(self,method,payload="{}",scope=""):
+        """Run one declared action. A composite-originated call carries its public local scope."""
         args=json.loads(payload)
         if method not in self.actions or not isinstance(args,dict):
             raise ValueError("Undeclared panel operation")
-        self.actions[method](**args)
+        routed=args.pop("$scope","")
+        if not isinstance(routed,str) or not isinstance(scope,str):
+            raise ValueError("Expected panel scope string")
+        if routed and scope and routed!=scope:
+            raise ValueError("Conflicting panel scopes: "+routed+" and "+scope)
+        effective=routed or scope
+        if effective and "scope" in args:
+            value=args["scope"]
+            if not isinstance(value,str) or value!=effective:
+                raise ValueError("Panel action scope conflicts with explicit scope argument")
+        callback=self.actions[method]
+        if effective and "scope" not in args and _accepts_scope(callback):
+            args["scope"]=effective
+        callback(**args)
 
     def close(self):
         self.actions.clear()

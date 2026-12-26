@@ -63,11 +63,19 @@ class Service:
     def close(self):
         if self.closed:return
         self.closed=True
+        stop=getattr(self,"stop",None)
         try:
-            if self.stop:self.stop()
+            # Stop the polling worker first so no tick can reach an object being closed.
+            worker=getattr(self,"worker",None)
+            if worker is not None:
+                stop_worker=getattr(worker,"close",None) or getattr(worker,"stop",None)
+                if stop_worker is not None:stop_worker()
         finally:
-            fn=getattr(self.obj,"close",None)
-            if fn and fn!=self.stop:fn()
+            try:
+                if stop:stop()
+            finally:
+                fn=getattr(self.obj,"close",None)
+                if fn and fn!=stop:fn()
 
 
 def claim(name):
