@@ -1,8 +1,8 @@
-"""Beta 10 B3/B4 verification: content usability evidence and panel request lifecycle.
+"""Beta 10 B3/B4 verification: objective content measurements and panel request lifecycle.
 
 Runs two independent kinds of real checks:
 - B3/B4 on isolated hidden WebView2 applications from a candidate kit copy: content
-  usability grades/evidence (plot area, table/log data area, editable input area,
+  objective measurements (plot area, table/log data area, editable input area,
   workspace center, composite panel actions), business_state passthrough, and a
   genuinely stalled custom panel timing out with structured phase diagnostics.
 - B4 lifecycle harness in headless Chrome: loads the candidate web/panels.js and
@@ -486,46 +486,69 @@ def assert_ok(name, condition, detail=""):
         raise AssertionError(name + (": " + detail if detail else ""))
 
 
-def check_usability_shape(report, label):
-    usability = report.get("usability")
-    assert_ok(label + " usability", isinstance(usability, dict), "missing usability")
-    assert_ok(label + " version", usability.get("version") == 1, str(usability.get("version")))
-    checks = usability.get("checks")
-    assert_ok(label + " checks", isinstance(checks, list), type(checks).__name__)
-    summary = usability.get("summary")
-    expected = {grade: sum(1 for item in checks if item.get("grade") == grade)
-                for grade in ("unusable", "quality_risk", "uncovered", "normal")}
-    expected["total"] = len(checks)
-    assert_ok(label + " summary", summary == expected, json.dumps([summary, expected]))
-    required = {"id", "component", "region", "grade", "code", "reason_code", "reason", "suggestion",
-                "recoverable", "blocking", "size", "effective", "required"}
-    for item in checks:
+def check_measurements_shape(report, label):
+    assert_ok(label + " no usability/advice", "usability" not in report and "advice" not in report, str([k for k in report if k in ("usability", "advice")]))
+    measurements = report.get("measurements")
+    assert_ok(label + " measurements", isinstance(measurements, dict), "missing measurements")
+    assert_ok(label + " version", measurements.get("version") == 1, str(measurements.get("version")))
+    assert_ok(label + " no summary", "summary" not in measurements, str(sorted(measurements)))
+    items = measurements.get("items")
+    assert_ok(label + " items", isinstance(items, list), type(items).__name__)
+    required = {"id", "component", "region", "code", "reason_code", "reason", "recoverable", "size", "effective", "required"}
+    forbidden = {"grade", "blocking", "suggestion", "summary"}
+    for item in items:
         missing = required - set(item)
-        assert_ok(label + " check keys", not missing, item.get("id", "?") + " missing " + str(sorted(missing)))
-        assert_ok(label + " grade enum", item["grade"] in ("unusable", "quality_risk", "uncovered", "normal"), str(item))
-        assert_ok(label + " blocking", item["blocking"] == (item["grade"] == "unusable"), item["id"])
+        assert_ok(label + " item keys", not missing, item.get("id", "?") + " missing " + str(sorted(missing)))
+        assert_ok(label + " item forbidden", not (forbidden & set(item)), item.get("id", "?") + " carries " + str(sorted(forbidden & set(item))))
+        assert_ok(label + " item id", isinstance(item["id"], str) and item["id"] != "", str(item.get("id")))
+        assert_ok(label + " recoverable", item["recoverable"] is None or isinstance(item["recoverable"], bool), item["id"])
         assert_ok(label + " size", set(("width", "height")) <= set(item["size"]), item["id"])
         assert_ok(label + " required", set(("min_width", "min_height", "preferred_width", "preferred_height", "source")) <= set(item["required"]), item["id"])
         assert_ok(label + " required.source enum", item["required"]["source"] in ("declared", "derived", "explicit", "content", "default", "unknown"), item["id"] + " " + str(item["required"]["source"]))
-        assert_ok(label + " code", isinstance(item["code"], str) and item["code"].endswith("_" + item["grade"]), item["code"])
-    return usability
+        assert_ok(label + " code objective", isinstance(item["code"], str) and not item["code"].endswith(("_normal", "_quality_risk", "_unusable", "_uncovered")), item["code"])
+        assert_ok(label + " reason_code objective", item["reason_code"] != "explicit_override", item["id"])
+    return measurements
 
 
-def assert_mirrors(report, label):
-    """Unusable checks are mirrored into issues, quality risks into warnings, uncovered into unverified."""
-    usability = report["usability"]
-    issues = [item for item in report.get("issues", []) if item.get("usability")]
-    warnings = [item for item in report.get("warnings", []) if item.get("usability")]
-    expect_issues = [c for c in usability["checks"] if c["grade"] == "unusable"]
-    expect_warnings = [c for c in usability["checks"] if c["grade"] == "quality_risk"]
+def measurement_disposition(item):
+    code = item.get("code", "")
+    # Preferred shortfalls stay measurements only. Data areas with at least one
+    # complete visible row/line warn on a height-only below-minimum shortfall;
+    # width collapse, no visible row/line, collapsed or obscured are hard errors.
+    if code == "table_area_below_min":
+        effective = item.get("effective") or {}
+        required = item.get("required") or {}
+        min_width = required.get("min_width")
+        if min_width is not None and effective.get("width", 0) < min_width - 0.5:
+            return "issue"
+        return "warning"
+    if code.endswith(("_below_min", "_no_visible_row", "_collapsed", "_obscured")):
+        return "issue"
+    if code.endswith(("_not_rendered", "_not_ready", "_clipped", "_covered_by_ancestor", "_offscreen_or_scrolled", "_unverified")):
+        return "unverified"
+    return "measure"
+
+
+def assert_measurement_mirrors(report, label):
+    """Below-minimum items mirror into issues (height-only visible-row data areas warn; preferred shortfalls stay measurements only), evidence gaps into unverified."""
+    measurements = report["measurements"]
+    items = measurements["items"]
+    issues = [item for item in report.get("issues", []) if item.get("measurement")]
+    warnings = [item for item in report.get("warnings", []) if item.get("measurement")]
+    expect_issues = [c for c in items if measurement_disposition(c) == "issue"]
+    expect_warnings = [c for c in items if measurement_disposition(c) == "warning"]
+    expect_unverified = [c for c in items if measurement_disposition(c) == "unverified"]
     assert_ok(label + " issues mirror", sorted(i["id"] for i in issues) == sorted(c["id"] for c in expect_issues),
               str([i["id"] for i in issues]) + " vs " + str([c["id"] for c in expect_issues]))
     assert_ok(label + " warnings mirror", sorted(w["id"] for w in warnings) == sorted(c["id"] for c in expect_warnings),
               str([w["id"] for w in warnings]) + " vs " + str([c["id"] for c in expect_warnings]))
+    unverified_codes = {(r.get("panel"), r.get("code")) for r in report.get("unverified_reasons", []) if r.get("code")}
+    for item in expect_unverified:
+        assert_ok(label + " unverified mirror", (item["id"], item["code"]) in unverified_codes, item["id"] + " " + item["code"])
     for issue in issues:
-        assert_ok(label + " issue shape", isinstance(issue.get("at"), list) and len(issue["at"]) == 4 and issue.get("code", "").endswith("_unusable"), str(issue)[:300])
+        assert_ok(label + " issue shape", isinstance(issue.get("at"), list) and len(issue["at"]) == 4 and measurement_disposition(issue) == "issue", str(issue)[:300])
     for warning in warnings:
-        assert_ok(label + " warning shape", isinstance(warning.get("at"), list) and len(warning["at"]) == 4, str(warning)[:300])
+        assert_ok(label + " warning shape", isinstance(warning.get("at"), list) and len(warning["at"]) == 4 and measurement_disposition(warning) == "warning", str(warning)[:300])
 
 
 CLEAN_APP = r'''from corig import App, ui
@@ -636,24 +659,24 @@ def run_b3(out, work, exe, env):
         assert_ok("clean tree rc", tree["rc"] == 0 and isinstance(tree["data"], dict), tree["stdout"][-500:] + tree["stderr"][-500:])
         report = tree["data"]
         save(out, "b3-clean-tree.json", report)
-        usability = check_usability_shape(report, "clean")
-        assert_mirrors(report, "clean")
-        checks = usability["checks"]
-        assert_ok("clean has no unusable", usability["summary"]["unusable"] == 0, json.dumps([c for c in checks if c["grade"] == "unusable"])[:800])
+        measurements = check_measurements_shape(report, "clean")
+        assert_measurement_mirrors(report, "clean")
+        checks = measurements["items"]
+        assert_ok("clean has no below-minimum items", not [c for c in checks if measurement_disposition(c) == "issue"], json.dumps([c for c in checks if measurement_disposition(c) == "issue"])[:800])
         assert_ok("clean issues empty", not report.get("issues"), str(report.get("issues"))[:500])
         ws = next(c for c in checks if c["component"] == "workspace" and c["region"] == "center")
-        assert_ok("clean workspace center normal", ws["grade"] == "normal" and ws["effective"]["width"] >= ws["required"]["min_width"] - 0.5, json.dumps(ws)[:400])
+        assert_ok("clean workspace center measured", ws["code"] == "workspace_center_measured" and ws["reason_code"] in ("measured_ok", "no_requirement") and ws["effective"]["width"] >= ws["required"]["min_width"] - 0.5, json.dumps(ws)[:400])
         assert_ok("workspace consumed layout fields", isinstance(ws["required"]["min_width"], (int, float)) and ws["required"]["source"] in ("explicit", "content", "default"), str(ws["required"]))
         plot = next(c for c in checks if c["component"] == "plot" and c["id"] == "chart")
-        assert_ok("clean plot normal", plot["grade"] == "normal" and plot["effective"]["width"] > 0 and plot["effective"]["height"] > 0, json.dumps(plot)[:400])
+        assert_ok("clean plot measured", plot["code"] == "plot_area_measured" and plot["effective"]["width"] > 0 and plot["effective"]["height"] > 0, json.dumps(plot)[:400])
         assert_ok("plot area excludes toolbar", plot["effective"]["width"] <= plot["effective"]["svg_width"] and plot["effective"]["height"] < plot["effective"]["svg_height"], str(plot["effective"]))
         for name in ("gain", "kp", "note", "mode"):
             row = next(c for c in checks if c["id"] == name)
-            assert_ok("clean input normal " + name, row["grade"] == "normal" and row["effective"]["width"] >= row["required"]["min_width"] - 0.5, json.dumps(row)[:400])
+            assert_ok("clean input measured " + name, row["code"] == "input_area_measured" and row["effective"]["width"] >= row["required"]["min_width"] - 0.5, json.dumps(row)[:400])
         table = next(c for c in checks if c["id"] == "records")
-        assert_ok("clean table usable", table["grade"] in ("normal", "quality_risk") and table["effective"]["visible_rows"] > 0, json.dumps(table)[:400])
+        assert_ok("clean table measured", table["code"] in ("table_area_measured", "table_area_below_preferred", "table_area_below_min") and table["effective"]["visible_rows"] > 0, json.dumps(table)[:400])
         composite = [c for c in checks if c["region"] == "panel_action"]
-        assert_ok("clean composite actions covered", len(composite) >= 1 and all(c["grade"] == "normal" and c["code"] == "composite_action_normal" for c in composite), json.dumps(composite)[:400])
+        assert_ok("clean composite actions measured", len(composite) >= 1 and all(c["code"] == "composite_action_measured" and c["reason_code"] == "measured_ok" for c in composite), json.dumps(composite)[:400])
         policy_seen = 0
         panel_names = set(report.get("panel_diagnostics", {}))
         for control in report["controls"]:
@@ -677,7 +700,7 @@ def run_b3(out, work, exe, env):
         report_diag = report.get("panel_diagnostics", {})
         assert_ok("panel_diagnostics chart", "chart" in report_diag and report_diag["chart"].get("state") == "visible", str(list(report_diag)))
         assert_ok("panel_diagnostics painted counter", isinstance(report_diag["chart"].get("painted_count"), int), str(report_diag["chart"].get("painted_count")))
-        details["clean"] = usability["summary"]
+        details["clean"] = {"items": len(checks), "issue_items": [c["id"] for c in checks if measurement_disposition(c) == "issue"], "warning_items": [c["id"] for c in checks if measurement_disposition(c) == "warning"]}
 
         negative = write_case(work, "b3-negative", NEGATIVE_APP, '[app]\nname = "B3 negative"\n\n[appearance]\nlanguage = "zh-CN"\ntheme = "dark"\ntheme_switch = false\n')
         app = session.start(negative)
@@ -685,16 +708,16 @@ def run_b3(out, work, exe, env):
         assert_ok("negative tree rc", tree["rc"] == 0 and isinstance(tree["data"], dict), tree["stdout"][-500:] + tree["stderr"][-500:])
         report = tree["data"]
         save(out, "b3-negative-tree.json", report)
-        usability = check_usability_shape(report, "negative")
-        assert_mirrors(report, "negative")
-        checks = usability["checks"]
+        measurements = check_measurements_shape(report, "negative")
+        assert_measurement_mirrors(report, "negative")
+        checks = measurements["items"]
         tiny = next(c for c in checks if c["id"] == "tiny_note")
         short = next(c for c in checks if c["id"] == "short_table")
-        assert_ok("tiny input unusable", tiny["grade"] == "unusable" and tiny["blocking"] is True and tiny["component"] == "input" and tiny["effective"]["width"] < tiny["required"]["min_width"], json.dumps(tiny)[:500])
-        assert_ok("short table unusable", short["grade"] == "unusable" and short["reason_code"] == "no_visible_data_row" and short["effective"]["visible_rows"] == 0 and short["effective"]["rows"] == 20, json.dumps(short)[:500])
+        assert_ok("tiny input below minimum", tiny["code"] == "input_area_below_min" and tiny["reason_code"] == "below_min" and tiny["component"] == "input" and tiny["effective"]["width"] < tiny["required"]["min_width"], json.dumps(tiny)[:500])
+        assert_ok("short table no visible row", short["code"] == "table_area_no_visible_row" and short["reason_code"] == "no_visible_data_row" and short["effective"]["visible_rows"] == 0 and short["effective"]["rows"] == 20, json.dumps(short)[:500])
         issue_codes = {(item["code"], item["id"]) for item in report.get("issues", [])}
-        assert_ok("negative issues mirror", {("input_area_unusable", "tiny_note"), ("table_area_unusable", "short_table")} <= issue_codes, str(sorted(issue_codes)))
-        details["negative"] = {"summary": usability["summary"], "checks": {c["id"]: [c["grade"], c["reason_code"], c["code"]] for c in checks}}
+        assert_ok("negative issues mirror", {("input_area_below_min", "tiny_note"), ("table_area_no_visible_row", "short_table")} <= issue_codes, str(sorted(issue_codes)))
+        details["negative"] = {"checks": {c["id"]: [c["code"], c["reason_code"]] for c in checks}}
 
         mini = write_case(work, "b3-mini", MINI_APP, '[app]\nname = "B3 mini"\n\n[appearance]\nlanguage = "zh-CN"\ntheme = "dark"\ntheme_switch = false\n')
         app = session.start(mini)
@@ -702,13 +725,13 @@ def run_b3(out, work, exe, env):
         assert_ok("mini tree rc", tree["rc"] == 0 and isinstance(tree["data"], dict), tree["stdout"][-500:] + tree["stderr"][-500:])
         report = tree["data"]
         save(out, "b3-mini-tree.json", report)
-        usability = check_usability_shape(report, "mini")
-        assert_mirrors(report, "mini")
-        assert_ok("mini no unusable/risk", usability["summary"]["unusable"] == 0 and usability["summary"]["quality_risk"] == 0, json.dumps(usability["summary"]))
-        plot = next(c for c in usability["checks"] if c["component"] == "plot" and c["id"] == "mini")
-        assert_ok("explicit mini plot allowed", plot["grade"] == "normal" and plot["effective"]["width"] > 0 and plot["reason_code"] in ("no_requirement", "explicit_override"), json.dumps(plot)[:500])
+        measurements = check_measurements_shape(report, "mini")
+        assert_measurement_mirrors(report, "mini")
+        assert_ok("mini no issue/warning items", not [c for c in measurements["items"] if measurement_disposition(c) in ("issue", "warning")], json.dumps([c for c in measurements["items"] if measurement_disposition(c) in ("issue", "warning")], ensure_ascii=False)[:500])
+        plot = next(c for c in measurements["items"] if c["component"] == "plot" and c["id"] == "mini")
+        assert_ok("explicit mini plot measured", plot["code"] in ("plot_area_measured", "plot_area_empty_data", "plot_area_below_preferred") and plot["effective"]["width"] > 0 and plot["reason_code"] in ("measured_ok", "no_requirement", "empty_data", "below_preferred"), json.dumps(plot)[:500])
         assert_ok("mini issues empty", not report.get("issues"), str(report.get("issues"))[:400])
-        details["mini"] = {"summary": usability["summary"], "plot": [plot["grade"], plot["reason_code"], plot["effective"]["width"], plot["effective"]["height"]]}
+        details["mini"] = {"items": len(measurements["items"]), "plot": [plot["code"], plot["reason_code"], plot["effective"]["width"], plot["effective"]["height"]]}
         return details
     finally:
         session.stop_all()
@@ -722,7 +745,7 @@ def run_timeout(out, work, exe, env):
         normal = cli(exe, env, ["ui", "tree", "--app", app, "--full"], work, timeout=60)
         assert_ok("stalled panel normal tree works", normal["rc"] == 0 and isinstance(normal["data"], dict), normal["stdout"][-400:] + normal["stderr"][-400:])
         save(out, "b4-timeout-normal-tree.json", normal["data"])
-        check_usability_shape(normal["data"], "timeout-normal")
+        check_measurements_shape(normal["data"], "timeout-normal")
         diag = normal["data"].get("panel_diagnostics", {}).get("held", {})
         assert_ok("stalled panel diagnostics present", diag.get("state") == "visible" and isinstance(diag.get("painted_count"), int), json.dumps(diag)[:300])
         started = time.monotonic()
@@ -788,51 +811,52 @@ const scenarios=[];
 const assert=(ok,msg)=>{if(!ok)throw Error(msg)};
 const main=document.getElementById('main');
 const fresh=html=>{main.innerHTML=html;void main.offsetWidth};
-const audit=(nodes,options)=>{const issues=[],warnings=[],unverified=[];const report=auditUsability(issues,warnings,(name,reasons)=>{unverified.push({name,reasons})},nodes||[],options);return {report,issues,warnings,unverified}};
+const audit=(nodes,options)=>{const issues=[],warnings=[],unverified=[];const report=auditMeasurements(issues,warnings,(name,reasons)=>{unverified.push({name,reasons})},nodes||[],options);return {report,issues,warnings,unverified}};
 const panelHtml=(id,left,width,height)=>'<div class="custom" id="'+id+'" data-name="'+id+'" data-mode="fill" style="display:block;position:absolute;left:'+left+'px;top:0;width:'+width+'px;height:'+height+'px"><iframe style="display:block;border:0;width:100%;height:100%"></iframe></div>';
 const fakePanel=(id,regions)=>{const panel=document.getElementById(id);panel.panelCall=()=>Promise.resolve({});panel.panelControls=[];panel.panelRegions=regions;return panel};
-scenarios.push(['workspace_center_unusable',async()=>{
+scenarios.push(['workspace_center_below_min_issue',async()=>{
   fresh('<div class="workspace" data-name="tight" data-center-width="120" data-center-height="80" data-center-min-width="320" data-center-min-height="220" data-center-preferred-width="520" data-center-preferred-height="320" data-center-width-source="content" data-center-height-source="content" style="display:block;width:800px;height:500px"><div class="region" data-role="center" style="display:block;width:420px;height:300px">center</div><div class="region" data-role="left" data-region-state="collapsed" style="width:30px;height:30px"></div><button data-region-toggle="left" aria-expanded="false" style="display:block;width:64px;height:28px">Channels</button></div>');
   const {report,issues,warnings}=audit([]);
-  const ws=report.checks.find(c=>c.component==='workspace');
-  assert(ws,'missing workspace check');
-  assert(ws.grade==='unusable'&&ws.code==='workspace_center_unusable'&&ws.reason_code==='below_min'&&ws.blocking===true,'unexpected '+JSON.stringify(ws).slice(0,400));
+  const ws=report.items.find(c=>c.component==='workspace');
+  assert(ws,'missing workspace item');
+  assert(ws.code==='workspace_center_below_min'&&ws.reason_code==='below_min'&&!('grade' in ws)&&!('blocking' in ws)&&!('suggestion' in ws),'unexpected '+JSON.stringify(ws).slice(0,400));
   assert(ws.required.source==='content'&&ws.required.min_width===320&&ws.required.min_height===220,'required '+JSON.stringify(ws.required));
   assert(ws.effective.width===120&&ws.effective.height===80,'effective '+JSON.stringify(ws.effective));
   assert(ws.recoverable===true,'recovery entry should be detected: '+ws.recoverable);
-  assert(issues.some(i=>i.code==='workspace_center_unusable'&&i.id==='tight.center'&&i.usability===true),'issue mirror missing '+JSON.stringify(issues).slice(0,300));
-  return {check:[ws.grade,ws.code,ws.reason_code],effective:ws.effective,required:ws.required,recoverable:ws.recoverable,issues:issues.map(i=>i.code)};
+  assert(issues.some(i=>i.code==='workspace_center_below_min'&&i.id==='tight.center'&&i.measurement===true&&Array.isArray(i.at)&&i.at.length===4),'issue mirror missing '+JSON.stringify(issues).slice(0,300));
+  assert(warnings.length===0,'below-min must be issue only '+JSON.stringify(warnings).slice(0,300));
+  return {check:[ws.code,ws.reason_code],effective:ws.effective,required:ws.required,recoverable:ws.recoverable,issues:issues.map(i=>i.code)};
 }]);
-scenarios.push(['workspace_explicit_override_not_blocking',async()=>{
+scenarios.push(['workspace_explicit_same_fact_issue',async()=>{
   fresh('<div class="workspace" data-name="forced" data-center-width="200" data-center-height="150" data-center-min-width="320" data-center-min-height="220" data-center-preferred-width="520" data-center-preferred-height="320" data-center-width-source="explicit" data-center-height-source="explicit" style="display:block;width:800px;height:500px"><div class="region" data-role="center" style="display:block;width:420px;height:300px">center</div></div>');
   const {report,issues,warnings}=audit([]);
-  const ws=report.checks.find(c=>c.component==='workspace');
-  assert(ws.grade==='quality_risk'&&ws.reason_code==='explicit_override'&&ws.code==='workspace_center_quality_risk'&&ws.blocking===false,'unexpected '+JSON.stringify(ws).slice(0,400));
+  const ws=report.items.find(c=>c.component==='workspace');
+  assert(ws.code==='workspace_center_below_min'&&ws.reason_code==='below_min','unexpected '+JSON.stringify(ws).slice(0,400));
   assert(ws.required.source==='explicit','required source '+ws.required.source);
-  assert(issues.length===0&&warnings.some(w=>w.code==='workspace_center_quality_risk'),'explicit override should be warning only');
-  return {check:[ws.grade,ws.code,ws.reason_code],required:ws.required};
+  assert(issues.some(i=>i.code==='workspace_center_below_min'&&i.measurement===true)&&warnings.length===0,'explicit narrow size is the same fact as implicit: issue only');
+  return {check:[ws.code,ws.reason_code],required:ws.required};
 }]);
-scenarios.push(['plot_area_unusable_small_svg',async()=>{
+scenarios.push(['plot_area_collapsed_small_svg',async()=>{
   fresh(panelHtml('tinyplot',0,120,70));
   const panel=fakePanel('tinyplot',[{kind:'plot',id:'plot',size:{width:120,height:70},svg:{width:100,height:40},toolbar_height:0,output_height:0,axis:false,groups:[],drawn:false,effective:{x:0,y:0,width:0,height:0}}]);
   const {report,issues,warnings}=audit([panel]);
-  const plot=report.checks.find(c=>c.component==='plot');
-  assert(plot&&plot.grade==='unusable'&&plot.code==='plot_area_unusable'&&plot.reason_code==='below_min','unexpected '+JSON.stringify(plot).slice(0,400));
+  const plot=report.items.find(c=>c.component==='plot');
+  assert(plot&&plot.code==='plot_area_collapsed'&&plot.reason_code==='below_min','unexpected '+JSON.stringify(plot).slice(0,400));
   assert(plot.effective.svg_width===100&&plot.effective.svg_height===40,'effective '+JSON.stringify(plot.effective));
   assert(plot.required.source==='derived'&&plot.required.min_height>0,'required '+JSON.stringify(plot.required));
-  assert(issues.some(i=>i.code==='plot_area_unusable'&&i.id==='tinyplot'&&i.usability===true),'issue mirror missing '+JSON.stringify(issues).slice(0,300));
-  return {check:[plot.grade,plot.code,plot.reason_code],effective:plot.effective,required:plot.required,reason:plot.reason};
+  assert(issues.some(i=>i.code==='plot_area_collapsed'&&i.id==='tinyplot'&&i.measurement===true),'issue mirror missing '+JSON.stringify(issues).slice(0,300));
+  return {check:[plot.code,plot.reason_code],effective:plot.effective,required:plot.required,reason:plot.reason};
 }]);
-scenarios.push(['plot_area_empty_data_allowed',async()=>{
+scenarios.push(['plot_area_empty_data_measured',async()=>{
   fresh(panelHtml('emptyplot',0,400,300));
   const panel=fakePanel('emptyplot',[{kind:'plot',id:'plot',size:{width:400,height:300},svg:{width:277,height:150},toolbar_height:0,output_height:0,axis:false,groups:[],drawn:false,effective:{x:0,y:0,width:0,height:0}}]);
   const {report,issues,warnings}=audit([panel]);
-  const plot=report.checks.find(c=>c.component==='plot');
-  assert(plot.grade==='normal'&&plot.code==='plot_area_normal'&&plot.reason_code==='empty_data'&&plot.blocking===false,'unexpected '+JSON.stringify(plot).slice(0,400));
-  assert(issues.length===0&&warnings.length===0,'empty-data plot must not block or warn');
-  return {check:[plot.grade,plot.code,plot.reason_code],reason:plot.reason};
+  const plot=report.items.find(c=>c.component==='plot');
+  assert(plot.code==='plot_area_empty_data'&&plot.reason_code==='empty_data'&&!('grade' in plot)&&!('blocking' in plot),'unexpected '+JSON.stringify(plot).slice(0,400));
+  assert(issues.length===0&&warnings.length===0,'empty-data plot with valid surface is measurement only');
+  return {check:[plot.code,plot.reason_code],reason:plot.reason};
 }]);
-// Deterministic first-frame race: a zero-width plot report must be retried, then graded from
+// Deterministic first-frame race: a zero-width plot report must be retried, then measured from
 // the fresh report. A forever-stuck report stays unresolved after exactly the bounded attempts.
 const plotRegions=(w,h,drawable)=>[{kind:'plot',id:'plot',size:{width:600,height:360},svg:{width:w,height:h},toolbar_height:28,output_height:32,axis:h>0,groups:h>0?[{unit:'V',x:0,y:0,width:w,height:h}]:[],drawn:drawable,effective:drawable?{x:0,y:0,width:w,height:h}:{x:0,y:0,width:0,height:0}}];
 scenarios.push(['plot_first_report_zero_recovers',async()=>{
@@ -841,14 +865,14 @@ scenarios.push(['plot_first_report_zero_recovers',async()=>{
   panel.panelViewport=[600,360];
   let paints=0;
   panel.panelCall=async cmd=>{if(cmd.action==='paint'){paints++;if(paints===2)panel.panelRegions=plotRegions(560,300,true)}return {}};
-  const pending=await settleUsabilityMeasurements(undefined,[panel]);
+  const pending=await settleMeasurementPaints(undefined,[panel]);
   const {report,issues,warnings}=audit([panel],{pendingPanels:pending});
-  const plot=report.checks.find(c=>c.component==='plot'&&c.id==='raceplot');
+  const plot=report.items.find(c=>c.component==='plot'&&c.id==='raceplot');
   assert(pending.size===0&&paints===2,'expected recovery by second paint, got pending='+pending.size+' paints='+paints+' '+JSON.stringify(plot).slice(0,320));
-  assert(plot&&plot.grade==='normal'&&plot.code==='plot_area_normal'&&plot.reason_code==='measured_ok','recovered plot '+JSON.stringify(plot).slice(0,420));
+  assert(plot&&plot.code==='plot_area_measured'&&plot.reason_code==='measured_ok','recovered plot '+JSON.stringify(plot).slice(0,420));
   assert(plot.effective.svg_width===560&&plot.effective.svg_height===300&&plot.effective.groups===1,'fresh metrics '+JSON.stringify(plot.effective));
   assert(issues.length===0&&warnings.length===0,'fresh normal report must not block/warn '+JSON.stringify({issues,warnings}).slice(0,300));
-  return {check:[plot.grade,plot.code,plot.reason_code],first_svg:'0×312',final_svg:[plot.effective.svg_width,plot.effective.svg_height],paints,summary:report.summary};
+  return {check:[plot.code,plot.reason_code],first_svg:'0×312',final_svg:[plot.effective.svg_width,plot.effective.svg_height],paints,items:report.items.length};
 }])
 scenarios.push(['plot_never_ready_bounded_not_ready',async()=>{
   fresh(panelHtml('stuckplot',0,600,360));
@@ -857,17 +881,17 @@ scenarios.push(['plot_never_ready_bounded_not_ready',async()=>{
   let paints=0;
   panel.panelCall=async cmd=>{if(cmd.action==='paint')paints++;return {}};
   const started=performance.now();
-  const pending=await settleUsabilityMeasurements(undefined,[panel]);
+  const pending=await settleMeasurementPaints(undefined,[panel]);
   const elapsed=Math.round(performance.now()-started);
   assert(pending.has(panel)&&paints===4,'bounded paint attempts: pending='+pending.has(panel)+' paints='+paints);
   assert(elapsed<5000,'wait must be bounded, elapsed='+elapsed+'ms');
   const {report,issues,warnings,unverified}=audit([panel],{pendingPanels:pending});
-  const plot=report.checks.find(c=>c.component==='plot'&&c.id==='stuckplot');
-  assert(plot&&plot.grade==='uncovered'&&plot.code==='plot_area_uncovered'&&plot.reason_code==='not_ready','stuck plot '+JSON.stringify(plot).slice(0,500));
-  assert(report.summary.uncovered===1&&report.summary.unusable===0,'summary '+JSON.stringify(report.summary));
-  assert(issues.length===0&&warnings.length===0&&unverified.length===1&&unverified[0].reasons[0].code==='plot_area_uncovered','mirrors '+JSON.stringify({issues,warnings,unverified}).slice(0,420));
+  const plot=report.items.find(c=>c.component==='plot'&&c.id==='stuckplot');
+  assert(plot&&plot.code==='plot_area_not_ready'&&plot.reason_code==='not_ready'&&!('grade' in plot),'stuck plot '+JSON.stringify(plot).slice(0,500));
+  assert(!('summary' in report)&&report.version===1&&report.items.length===1,'measurements envelope '+JSON.stringify(report).slice(0,300));
+  assert(issues.length===0&&warnings.length===0&&unverified.length===1&&unverified[0].reasons[0].code==='plot_area_not_ready'&&unverified[0].reasons[0].reason==='uncovered','mirrors '+JSON.stringify({issues,warnings,unverified}).slice(0,420));
   assert(plot.detail.repaint_budget_ms===1500&&plot.detail.reported_viewport.join('x')==='600x360','diagnostics '+JSON.stringify(plot.detail));
-  return {check:[plot.grade,plot.code,plot.reason_code],paints,elapsed_ms:elapsed,summary:report.summary,detail:plot.detail};
+  return {check:[plot.code,plot.reason_code],paints,elapsed_ms:elapsed,detail:plot.detail};
 }])
 scenarios.push(['plot_stale_viewport_report_recovers',async()=>{
   fresh(panelHtml('staleplot',0,600,360));
@@ -875,14 +899,125 @@ scenarios.push(['plot_stale_viewport_report_recovers',async()=>{
   panel.panelViewport=[320,200];
   let paints=0;
   panel.panelCall=async cmd=>{if(cmd.action==='paint'){paints++;if(paints===2){panel.panelViewport=[600,360];panel.panelRegions=plotRegions(560,300,true)}}return {}};
-  const pending=await settleUsabilityMeasurements(undefined,[panel]);
+  const pending=await settleMeasurementPaints(undefined,[panel]);
   const {report,issues,warnings}=audit([panel],{pendingPanels:pending});
-  const plot=report.checks.find(c=>c.component==='plot'&&c.id==='staleplot');
+  const plot=report.items.find(c=>c.component==='plot'&&c.id==='staleplot');
   assert(pending.size===0&&paints===2,'stale viewport must be repainted, pending='+pending.size+' paints='+paints);
-  assert(plot&&plot.grade==='normal'&&plot.reason_code==='measured_ok'&&plot.effective.svg_width===560,'recovered stale viewport '+JSON.stringify(plot).slice(0,420));
+  assert(plot&&plot.code==='plot_area_measured'&&plot.reason_code==='measured_ok'&&plot.effective.svg_width===560,'recovered stale viewport '+JSON.stringify(plot).slice(0,420));
   assert(issues.length===0&&warnings.length===0,'stale report should clear without findings');
-  return {check:[plot.grade,plot.code,plot.reason_code],first_viewport:'320×200',final_svg:[plot.effective.svg_width,plot.effective.svg_height],paints};
+  return {check:[plot.code,plot.reason_code],first_viewport:'320×200',final_svg:[plot.effective.svg_width,plot.effective.svg_height],paints};
 }])
+scenarios.push(['workspace_center_hidden_unverified',async()=>{
+  fresh('<div class="workspace" data-name="folded" data-center-width="0" data-center-height="0" data-center-min-width="320" data-center-min-height="220" data-center-preferred-width="520" data-center-preferred-height="320" data-center-width-source="content" data-center-height-source="content" style="display:block;width:800px;height:500px"><div class="region" data-role="center" style="display:none;width:420px;height:300px">center</div><button data-region-toggle="left" aria-expanded="false" style="display:block;width:64px;height:28px">Channels</button></div>');
+  const {report,issues,warnings,unverified}=audit([]);
+  const ws=report.items.find(c=>c.component==='workspace');
+  assert(ws,'missing workspace item');
+  assert(ws.code==='workspace_center_not_rendered'&&ws.reason_code==='center_hidden'&&ws.recoverable===true,'unexpected '+JSON.stringify(ws).slice(0,400));
+  assert(!('grade' in ws)&&!('blocking' in ws)&&!('suggestion' in ws),'graded fields must be absent');
+  assert(issues.length===0&&warnings.length===0&&unverified.length===1&&unverified[0].reasons[0].code==='workspace_center_not_rendered','unverified mirror '+JSON.stringify({issues,warnings,unverified}).slice(0,400));
+  return {check:[ws.code,ws.reason_code],recoverable:ws.recoverable};
+}]);
+scenarios.push(['workspace_below_preferred_measured_only',async()=>{
+  fresh('<div class="workspace" data-name="roomy" data-center-width="400" data-center-height="300" data-center-min-width="320" data-center-min-height="220" data-center-preferred-width="520" data-center-preferred-height="320" data-center-width-source="content" data-center-height-source="content" style="display:block;width:800px;height:500px"><div class="region" data-role="center" style="display:block;width:420px;height:300px">center</div></div>');
+  const {report,issues,warnings}=audit([]);
+  const ws=report.items.find(c=>c.component==='workspace');
+  assert(ws&&ws.code==='workspace_center_below_preferred'&&ws.reason_code==='below_preferred','unexpected '+JSON.stringify(ws).slice(0,400));
+  assert(issues.length===0&&warnings.length===0,'below-preferred must stay in measurements only (no mirrors): '+JSON.stringify({issues,warnings}).slice(0,300));
+  return {check:[ws.code,ws.reason_code]};
+}]);
+scenarios.push(['tiny_input_below_min_issue',async()=>{
+  fresh('<div class="row" data-name="tiny" style="display:block;width:300px;height:40px"><div class="editor"><input style="display:block;width:10px;height:20px;padding:0;border:0" value="x"></div></div>');
+  const {report,issues,warnings}=audit([document.querySelector('[data-name=tiny]')]);
+  const item=report.items.find(c=>c.id==='tiny');
+  assert(item,'missing input item '+JSON.stringify(report.items).slice(0,300));
+  assert(item.code==='input_area_below_min'&&item.reason_code==='below_min','unexpected '+JSON.stringify(item).slice(0,400));
+  assert(item.effective.width<item.required.min_width,'effective '+JSON.stringify(item.effective)+' required '+JSON.stringify(item.required));
+  assert(issues.some(i=>i.code==='input_area_below_min'&&i.id==='tiny'&&i.measurement===true),'issue mirror '+JSON.stringify(issues).slice(0,300));
+  return {check:[item.code,item.reason_code],effective:item.effective,required:item.required};
+}]);
+scenarios.push(['table_no_visible_row_issue',async()=>{
+  fresh('<div class="data" data-kind="table" data-name="shorty" style="display:block;width:300px;height:60px"><div class="data-list" style="display:block;height:30px;overflow:hidden"><table><tr><th>H</th></tr><tr><td>r1</td></tr><tr><td>r2</td></tr></table></div></div>');
+  const {report,issues,warnings}=audit([document.querySelector('[data-name=shorty]')]);
+  const item=report.items.find(c=>c.id==='shorty');
+  assert(item,'missing table item '+JSON.stringify(report.items).slice(0,400));
+  assert(item.code==='table_area_no_visible_row'&&item.reason_code==='no_visible_data_row'&&item.effective.visible_rows===0,'unexpected '+JSON.stringify(item).slice(0,500));
+  assert(issues.some(i=>i.code==='table_area_no_visible_row'&&i.id==='shorty'&&i.measurement===true),'issue mirror '+JSON.stringify(issues).slice(0,300));
+  return {check:[item.code,item.reason_code],effective:item.effective};
+}]);
+scenarios.push(['table_below_min_visible_row_warning',async()=>{
+  fresh('<div class="data" data-kind="table" data-name="roomytable" style="--corig-content-min-width:100px;--corig-content-min-height:140px;display:block;width:300px;height:120px"><div class="data-list" style="display:block;height:90px;overflow:hidden"><table><tr><th>H</th></tr><tr><td>r1</td></tr><tr><td>r2</td></tr><tr><td>r3</td></tr><tr><td>r4</td></tr><tr><td>r5</td></tr><tr><td>r6</td></tr></table></div></div>');
+  const {report,issues,warnings}=audit([document.querySelector('[data-name=roomytable]')]);
+  const item=report.items.find(c=>c.id==='roomytable');
+  assert(item,'missing table item '+JSON.stringify(report.items).slice(0,400));
+  assert(item.code==='table_area_below_min'&&item.reason_code==='below_min'&&item.effective.visible_rows>=1&&item.effective.height<item.required.min_height,'unexpected '+JSON.stringify(item).slice(0,500));
+  assert(issues.length===0&&warnings.some(w=>w.code==='table_area_below_min'&&w.id==='roomytable'&&w.measurement===true&&Array.isArray(w.at)&&w.at.length===4),'visible rows below declared min must warn only '+JSON.stringify({issues,warnings}).slice(0,400));
+  return {check:[item.code,item.reason_code],effective:item.effective,required:item.required};
+}]);
+scenarios.push(['log_below_min_visible_lines_warning',async()=>{
+  fresh('<div class="data" data-kind="log" data-name="roomylog" style="--corig-content-min-width:100px;--corig-content-min-height:140px;display:block;width:300px;height:90px"><div class="data-list" style="display:block;height:64px;overflow:hidden"><div>line one</div><div>line two</div><div>line three</div><div>line four</div><div>line five</div><div>line six</div></div></div>');
+  const {report,issues,warnings}=audit([document.querySelector('[data-name=roomylog]')]);
+  const item=report.items.find(c=>c.id==='roomylog');
+  assert(item,'missing log item '+JSON.stringify(report.items).slice(0,400));
+  assert(item.code==='table_area_below_min'&&item.reason_code==='below_min'&&item.effective.visible_lines>=1&&item.effective.height<item.required.min_height,'unexpected '+JSON.stringify(item).slice(0,500));
+  assert(issues.length===0&&warnings.some(w=>w.code==='table_area_below_min'&&w.id==='roomylog'&&w.measurement===true),'visible lines below declared min must warn only '+JSON.stringify({issues,warnings}).slice(0,400));
+  return {check:[item.code,item.reason_code],effective:item.effective,required:item.required};
+}]);
+scenarios.push(['editor_cramp_below_preferred_measured_only',async()=>{
+  fresh('<div class="row" data-name="crampednote" style="display:block;width:300px;height:40px"><div class="editor"><input style="display:block;width:18px;height:20px;padding:0;border:0" value="xy"></div></div>');
+  const {report,issues,warnings}=audit([document.querySelector('[data-name=crampednote]')]);
+  const item=report.items.find(c=>c.id==='crampednote');
+  assert(item,'missing input item '+JSON.stringify(report.items).slice(0,300));
+  assert(item.code==='input_area_below_preferred'&&item.reason_code==='below_preferred'&&item.effective.width>=item.required.min_width&&item.effective.width<item.required.preferred_width,'unexpected '+JSON.stringify(item).slice(0,500));
+  assert(issues.length===0&&warnings.length===0,'preferred shortfall must not mirror: '+JSON.stringify({issues,warnings}).slice(0,300));
+  return {check:[item.code,item.reason_code],effective:item.effective,required:item.required};
+}]);
+scenarios.push(['host_plot_below_preferred_measured_only',async()=>{
+  fresh('<div class="scope" data-name="hostplot" style="--corig-content-min-width:200px;--corig-content-min-height:150px;--corig-content-preferred-width:500px;--corig-content-preferred-height:300px;display:block;width:340px;height:240px"><div class="plot-body"><canvas style="display:block;width:320px;height:220px"></canvas></div></div>');
+  const {report,issues,warnings}=audit([]);
+  const item=report.items.find(c=>c.id==='hostplot');
+  assert(item,'missing host plot item '+JSON.stringify(report.items).slice(0,400));
+  assert(item.code==='plot_area_below_preferred'&&item.reason_code==='below_preferred'&&item.effective.width<item.required.preferred_width,'unexpected '+JSON.stringify(item).slice(0,500));
+  assert(issues.length===0&&warnings.length===0,'host plot preferred shortfall must not mirror');
+  return {check:[item.code,item.reason_code],effective:item.effective,required:item.required};
+}]);
+scenarios.push(['panel_viewport_below_preferred_measured_only',async()=>{
+  fresh(panelHtml('vpbody',0,480,280));
+  const panel=fakePanel('vpbody',[]);
+  const {report,issues,warnings}=audit([panel]);
+  const item=report.items.find(c=>c.region==='panel_viewport');
+  assert(item,'missing panel viewport item '+JSON.stringify(report.items).slice(0,500));
+  assert(item.code==='panel_viewport_below_preferred'&&item.reason_code==='below_preferred','unexpected '+JSON.stringify(item).slice(0,500));
+  assert(issues.length===0&&warnings.length===0,'panel viewport preferred shortfall must not mirror');
+  return {check:[item.code,item.reason_code],effective:item.effective,required:item.required};
+}]);
+scenarios.push(['panel_plot_below_preferred_measured_only',async()=>{
+  fresh(panelHtml('panelpref',0,480,280));
+  const panel=fakePanel('panelpref',[{kind:'plot',id:'plot',size:{width:430,height:220},svg:{width:430,height:220},toolbar_height:28,output_height:32,axis:true,groups:[{unit:'V'}],drawn:true,effective:{x:0,y:28,width:430,height:220}}]);
+  const {report,issues,warnings}=audit([panel]);
+  const item=report.items.find(c=>c.component==='plot'&&c.id==='panelpref');
+  assert(item,'missing panel plot item '+JSON.stringify(report.items).slice(0,500));
+  assert(item.code==='plot_area_below_preferred'&&item.reason_code==='below_preferred'&&item.effective.width<item.required.preferred_width,'unexpected '+JSON.stringify(item).slice(0,500));
+  assert(issues.length===0&&warnings.length===0,'panel plot preferred shortfall must not mirror');
+  return {check:[item.code,item.reason_code],effective:item.effective,required:item.required};
+}]);
+scenarios.push(['table_width_collapse_issue',async()=>{
+  fresh('<div class="data" data-kind="table" data-name="narrowtable" style="--corig-content-min-width:500px;--corig-content-min-height:140px;display:block;width:300px;height:120px"><div class="data-list" style="display:block;height:90px;overflow:hidden"><table><tr><th>H</th></tr><tr><td>r1</td></tr><tr><td>r2</td></tr><tr><td>r3</td></tr><tr><td>r4</td></tr><tr><td>r5</td></tr><tr><td>r6</td></tr></table></div></div>');
+  const {report,issues,warnings}=audit([document.querySelector('[data-name=narrowtable]')]);
+  const item=report.items.find(c=>c.id==='narrowtable');
+  assert(item,'missing table item '+JSON.stringify(report.items).slice(0,400));
+  assert(item.code==='table_area_below_min'&&item.reason_code==='below_min'&&item.effective.visible_rows>=1&&item.effective.width<item.required.min_width,'unexpected '+JSON.stringify(item).slice(0,500));
+  assert(issues.some(i=>i.code==='table_area_below_min'&&i.id==='narrowtable'&&i.measurement===true)&&warnings.length===0,'width collapse must stay an issue even with visible rows');
+  return {check:[item.code,item.reason_code],effective:item.effective,required:item.required};
+}]);
+scenarios.push(['table_obscured_issue',async()=>{
+  fresh('<div style="position:relative;display:block;width:300px;height:120px"><div class="data" data-kind="table" data-name="coveredtable" style="display:block;width:300px;height:120px"><div class="data-list" style="display:block;height:90px;overflow:hidden"><table><tr><th>H</th></tr><tr><td>r1</td></tr><tr><td>r2</td></tr><tr><td>r3</td></tr><tr><td>r4</td></tr><tr><td>r5</td></tr><tr><td>r6</td></tr></table></div></div><div style="position:absolute;left:0;top:0;width:300px;height:120px;background:#333"></div></div>');
+  const {report,issues,warnings}=audit([document.querySelector('[data-name=coveredtable]')]);
+  const item=report.items.find(c=>c.id==='coveredtable');
+  assert(item,'missing table item '+JSON.stringify(report.items).slice(0,400));
+  assert(item.code==='table_area_obscured'&&item.reason_code==='obscured'&&item.effective.visible_rows>=1,'unexpected '+JSON.stringify(item).slice(0,500));
+  assert(issues.some(i=>i.code==='table_area_obscured'&&i.id==='coveredtable'&&i.measurement===true)&&warnings.length===0,'real occlusion must stay an issue even with visible rows');
+  return {check:[item.code,item.reason_code],effective:item.effective,reason:item.reason};
+}]);
 for(const [name,fn] of scenarios){
   try{results[name]={pass:true,evidence:await fn()}}
   catch(error){results[name]={pass:false,error:String(error&&error.stack||error)}}
@@ -894,12 +1029,14 @@ window.__done=true;
 """
 
 
-def run_usability_dom(kit_web, out, work):
-    """Controlled synthetic DOM: auditUsability must flag real squeeze with data-center-* fields.
+def run_measurements_dom(kit_web, out, work):
+    """Controlled synthetic DOM: auditMeasurements must flag real squeeze with data-center-* fields.
 
     Uses the candidate web/inspection.js unchanged in headless Chrome on a synthetic page
-    (no project names or answers): workspace center with content provenance below min, an
-    explicit override that must stay a non-blocking warning, a plot whose SVG is below the
+    (no project names or answers): workspace center below minimum (content and explicit
+    provenance are the same fact), below preferred as a warning, hidden center as
+    unverified, tiny input and short table (no visible row) as issues, a below-minimum
+    table/log with visible rows as warnings only, a plot whose SVG is below the
     renderer minimum, and an empty-data plot whose reserved surface is large enough.
     """
     chrome, node = which_chrome(), which_node()
@@ -918,7 +1055,7 @@ main{display:block;position:relative;width:900px;height:600px;overflow:hidden}
 <script>
 """
     html = head + code + DOM_TEST_TAIL
-    page = Path(work) / "usability-dom.html"
+    page = Path(work) / "measurements-dom.html"
     page.write_text(html, encoding="utf8")
     client = Path(work) / "cdp_client_dom.mjs"
     client.write_text(CDP_CLIENT, encoding="utf8")
@@ -951,7 +1088,7 @@ main{display:block;position:relative;width:900px;height:600px;overflow:hidden}
         except Exception:
             result = {"ok": False, "error": "CDP client failed", "rc": finished.returncode, "stdout": stdout[-2000:], "stderr": stderr[-2000:]}
         result["seconds"] = round(time.monotonic() - started, 2)
-        (out / "usability-dom.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf8")
+        (out / "measurements-dom.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf8")
         return result
     finally:
         try:
@@ -1323,7 +1460,7 @@ const cases={
  transient_menu_skipped:['<style>html,body{margin:0}button{position:absolute;left:10px;top:10px;width:160px;height:30px}.plot-more-menu{position:fixed;left:0;top:0;width:220px;height:120px;z-index:99;background:#ddd}</style><button data-corig-id="menu-covered">Menu</button><div class="plot-more-menu"></div>','menu-covered'],
  transient_tooltip_skipped:['<style>html,body{margin:0}button{position:absolute;left:10px;top:10px;width:160px;height:30px}.rig-tip{position:fixed;left:0;top:0;width:220px;height:120px;z-index:99;background:#ddd}</style><button data-corig-id="tip-covered">Tip</button><div class="rig-tip"></div>','tip-covered'],
  ancestor_no_scroll_uncovered:['<style>html,body{margin:0}.wrap{position:relative;background:#eee;width:240px;height:80px;margin-top:10px}.wrap button{position:absolute;left:10px;top:10px;width:160px;height:30px;pointer-events:none}</style><div class="wrap"><button data-corig-id="ancestor-hit">Ancestor</button></div>','ancestor-hit'],
- real_overlay_unusable:['<style>html,body{margin:0}button{position:absolute;left:10px;top:10px;width:160px;height:30px}.cover{position:fixed;left:0;top:0;width:220px;height:120px;z-index:99;background:#333}</style><button data-corig-id="occluded">Occluded</button><div class="cover"></div>','occluded']
+ real_overlay_obscured:['<style>html,body{margin:0}button{position:absolute;left:10px;top:10px;width:160px;height:30px}.cover{position:fixed;left:0;top:0;width:220px;height:120px;z-index:99;background:#333}</style><button data-corig-id="occluded">Occluded</button><div class="cover"></div>','occluded']
 };
 for(const [name,[html,buttonId]] of Object.entries(cases)){
   try{
@@ -1338,9 +1475,9 @@ for(const [name,[html,buttonId]] of Object.entries(cases)){
     hostPanel.panelRegions=[];
     nodes=[hostPanel];
     const issues=[],warnings=[],unv=[];
-    const report=auditUsability(issues,warnings,(n,rs)=>unv.push({n,rs}),nodes);
-    const check=report.checks.find(c=>c.id==='hostpanel.'+buttonId);
-    results[name]={field:field&&{hit:field.hit,scroll_clipped:field.scroll_clipped||false,clip_clipped:field.clip_clipped||false,clip_by:field.clip_by||'',transient_covered:field.transient_covered||false,covered_by_ancestor:field.covered_by_ancestor||'',obscured_by:field.obscured_by||''},check:check?{grade:check.grade,code:check.code,reason_code:check.reason_code}:null,issues:issues.filter(i=>i.component==='custom_panel').map(i=>i.code+':'+i.id)};
+    const report=auditMeasurements(issues,warnings,(n,rs)=>unv.push({n,rs}),nodes);
+    const check=report.items.find(c=>c.id==='hostpanel.'+buttonId);
+    results[name]={field:field&&{hit:field.hit,scroll_clipped:field.scroll_clipped||false,clip_clipped:field.clip_clipped||false,clip_by:field.clip_by||'',transient_covered:field.transient_covered||false,covered_by_ancestor:field.covered_by_ancestor||'',obscured_by:field.obscured_by||''},check:check?{code:check.code,reason_code:check.reason_code}:null,issues:issues.filter(i=>i.component==='custom_panel').map(i=>i.code+':'+i.id)};
   }catch(error){results[name]={error:String(error&&error.stack||error)}}
 }
 window.__result=results;window.__done=true;
@@ -1441,8 +1578,8 @@ def main():
         if wanted("b3"):
             def b3_section():
                 details = run_b3(out, work, exe, env)
-                dom = run_usability_dom(kit / "web", out, work)
-                assert_ok("usability DOM positive cases", dom.get("ok") is True, json.dumps({k: v.get("pass") for k, v in dom.get("scenarios", {}).items()}) + " " + str(dom.get("error", "")) + " " + str(dom.get("stderr", ""))[:300])
+                dom = run_measurements_dom(kit / "web", out, work)
+                assert_ok("measurements DOM positive cases", dom.get("ok") is True, json.dumps({k: v.get("pass") for k, v in dom.get("scenarios", {}).items()}) + " " + str(dom.get("error", "")) + " " + str(dom.get("stderr", ""))[:300])
                 details["dom_positive"] = {k: {"pass": v.get("pass"), "evidence": v.get("evidence")} for k, v in dom["scenarios"].items()}
                 return details
             section("b3", b3_section)
@@ -1457,16 +1594,16 @@ def main():
                 c = result["doc_scroll_skipped"]
                 assert_ok("document scroll below fold is ordinary scroll", c["field"]["scroll_clipped"] is True and c["field"]["clip_clipped"] is False and c["check"] is None, json.dumps(c))
                 c = result["hidden_in_scrollable_document"]
-                assert_ok("internal hidden clip wins over scrollable document", c["field"]["clip_clipped"] is True and c["field"]["scroll_clipped"] is False and "overflow:hidden" in c["field"]["clip_by"] and c["check"] and c["check"]["grade"] == "uncovered" and c["check"]["reason_code"] == "clipped", json.dumps(c))
+                assert_ok("internal hidden clip wins over scrollable document", c["field"]["clip_clipped"] is True and c["field"]["scroll_clipped"] is False and "overflow:hidden" in c["field"]["clip_by"] and c["check"] and c["check"]["code"] == "composite_action_clipped" and c["check"]["reason_code"] == "clipped", json.dumps(c))
                 c = result["internal_auto_scroll_skipped"]
                 assert_ok("internal auto scroll is ordinary scroll", c["field"]["scroll_clipped"] is True and c["field"]["clip_clipped"] is False and c["check"] is None, json.dumps(c))
                 for name in ("transient_menu_skipped", "transient_tooltip_skipped"):
                     c = result[name]
                     assert_ok(name + " transient overlay skipped", c["field"]["transient_covered"] is True and c["field"]["obscured_by"] == "" and c["check"] is None, json.dumps(c))
                 c = result["ancestor_no_scroll_uncovered"]
-                assert_ok("ancestor hit without scroll is uncovered not obscured", bool(c["field"]["covered_by_ancestor"]) and c["field"]["obscured_by"] == "" and c["check"] and c["check"]["grade"] == "uncovered" and c["check"]["reason_code"] == "covered_by_ancestor", json.dumps(c))
-                c = result["real_overlay_unusable"]
-                assert_ok("unrelated real overlay stays unusable", c["field"]["obscured_by"] == "div" and c["check"] and c["check"]["grade"] == "unusable" and c["check"]["reason_code"] == "obscured", json.dumps(c))
+                assert_ok("ancestor hit without scroll is uncovered not obscured", bool(c["field"]["covered_by_ancestor"]) and c["field"]["obscured_by"] == "" and c["check"] and c["check"]["code"] == "composite_action_covered_by_ancestor" and c["check"]["reason_code"] == "covered_by_ancestor", json.dumps(c))
+                c = result["real_overlay_obscured"]
+                assert_ok("unrelated real overlay stays obscured issue", c["field"]["obscured_by"] == "div" and c["check"] and c["check"]["code"] == "composite_action_obscured" and c["check"]["reason_code"] == "obscured" and "composite_action_obscured:hostpanel.occluded" in c["issues"], json.dumps(c))
                 return result
             section("hitdom", hit_section)
         if wanted("keyboard"):

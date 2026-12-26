@@ -575,11 +575,11 @@ def _web_command(app,exchange,frame,snapshot,perform,cmd,exercise):
         report["resolved"] = resolved
     if cmd["action"]=="check":
         return dict(ok=not report["issues"],issues=report["issues"],warnings=report.get("warnings",[]),
-                    advice=report.get("advice",[]),unverified=report.get("unverified",[]),
+                    unverified=report.get("unverified",[]),
                     unverified_reasons=report.get("unverified_reasons",[]),
                     not_active=report.get("not_active",[]),inactive_tabs=report.get("inactive_tabs",[]),
                     panel_states=report.get("panel_states",{}),
-                    usability=report.get("usability",{}),
+                    measurements=report.get("measurements",{}),
                     panel_diagnostics=report.get("panel_diagnostics",{}),
                     composites=report.get("composites",[]))
     return report

@@ -56,7 +56,8 @@ try:
     print("Source and runtime checks passed",flush=True)
     full=cli("verify",".","--full","--responsive","--output",out/"matrix")["reports"][0]
     assert full["pages"]==26
-    print("Matrix",full["pages"],full.get("advice"),flush=True)
+    assert "advice" not in full and "usability" not in full
+    print("Matrix",full["pages"],full.get("measurements"),flush=True)
     shutil.copyfile(out/"matrix/0/000.png",out/"workspace.png")
     names="history running debug parameters maintenance en light connected fault multi mode_motion mode_velocity mode_interpolated mode_current mode_position"
     for name in names.split():

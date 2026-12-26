@@ -1,10 +1,3 @@
-function compositionHints(node,h,suggest){
-    if(node.classList.contains('serial')&&h>innerHeight*.18)suggest('large_connection','ui.connection in toolbar')
-    if(node.querySelectorAll('.channel input:checked').length>8)suggest('many_traces','ui.plot(selection=table.selection)')
-    if([...node.querySelectorAll('.channel button')].some(b=>/\.(fb|ref|cmd)$/.test(b.innerText)))suggest('raw_label','signal label')
-    const tab=node.closest('.tabs')?.querySelector('[aria-selected=true]')?.innerText
-    if(tab&&node.querySelector('h2')?.innerText===tab)suggest('duplicate_title','remove repeated heading')
-}
 function boundsAudit(el,at,id,board,rect,issues,root,names){
     const [x,y,w,h]=at
     if(el.matches('input,select,button,output')){
@@ -25,7 +18,7 @@ function boundsAudit(el,at,id,board,rect,issues,root,names){
       }
     }
 }
-function auditLabels(node,shown,locked,id,issue,rect,suggest){
+function auditLabels(node,shown,locked,id,issue,rect){
     for(const el of node.querySelectorAll('label,button,output,.unit,input[type=number]')){
       if(!shown(el))continue
       if(!locked&&el.innerText&&el.offsetWidth){
@@ -44,8 +37,6 @@ function auditLabels(node,shown,locked,id,issue,rect,suggest){
           issue('low_contrast',id,rect(el))
       }
       if(/<function |<bound method /.test(el.innerText||el.placeholder||''))issue('unresolved_binding',id,rect(el))
-      if(el.matches('label,button')&&el.clientHeight>parseFloat(getComputedStyle(el).fontSize)*4.8&&el.innerText.length>20)
-        suggest('long_wrap','check text width')
       if(el.clientWidth&&el.scrollWidth>el.clientWidth+2)issue('text_clipped',id,rect(el))
       if(/\[[\w.-]+:[\w.-]+\]|@tr:/.test(el.innerText))issue('missing_translation',id,rect(el))
     }
@@ -67,18 +58,19 @@ function auditContrast(el,css,id,at,font,issues,warn){
       if(fg!==null&&bg!==null){
         const ratio=(Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05)
         if(ratio<3)issues.push({code:'low_contrast',id,at,ratio:+ratio.toFixed(2)})
-        else if(ratio<4.5&&font<18)warn('low_contrast',id,'Use a higher contrast theme color')
+        else if(ratio<4.5&&font<18)warn({code:'low_contrast',id,at,ratio:+ratio.toFixed(2)})
       }
     }
 }
 // CSS computed font size ignores transformed ancestors. Include the board transform
 // and measure in logical CSS pixels, independent of the capture's monitor DPI.
-function auditLayout(issues,advice,shown,rect){
+function auditLayout(issues,warnings,shown,rect){
   const root=document.querySelector('main')
   const warned=new Set()
-  const warn=(code,id,tryView)=>{
-    if(!warned.has(code+id))advice.push({code,id,tryView})
-    warned.add(code+id)
+  const warn=entry=>{
+    const key=entry.code+entry.id
+    if(!warned.has(key))warnings.push(entry)
+    warned.add(key)
   }
   const strict='.artboard,.workspace'
   const names=new Map()
@@ -90,18 +82,13 @@ function auditLayout(issues,advice,shown,rect){
     const scale=board?board.getBoundingClientRect().width/board.offsetWidth:1
     const css=getComputedStyle(el),font=parseFloat(css.fontSize)*scale
     const id=el.closest('[data-name]')?.dataset.name||el.closest('[data-role]')?.dataset.role||el.tagName
-    if(font>=11.95&&font<13.95&&el.closest('.workspace')&&el.matches('label,input,td,select'))
-      warn('small_body_text',id,'Use 14px or larger for body text')
     if(font<11.95){
       const problem={code:'text_too_small',id,at,actual_px:+font.toFixed(1),minimum_px:12,
-        cause:scale<1?'scaled_canvas':'font_size',suggestion:'Use ui.workspace or increase font_size'}
+        cause:scale<1?'scaled_canvas':'font_size'}
       if(el.closest(strict))issues.push(problem)
-      else warn(problem.code,id,problem.suggestion)
+      else warn(problem)
     }
-    if(el.matches('button,input:not([type=checkbox]),select')&&h<24)warn('small_hit_target',id,'Use a taller editor')
-    if(el.matches('button')&&el.innerText==='>>'&&!el.title)warn('ambiguous_action',id,'Add an action label')
-    if(document.documentElement.lang==='en-US'&&el.matches('button,label,h2,th')&&/[一-龥]/.test(el.innerText))
-      warn('locale_incomplete',id,'Check application language bindings')
+    if(el.matches('button,input:not([type=checkbox]),select')&&h<24)warn({code:'small_hit_target',id,at,height:h})
     if(!el.closest(strict))continue
     auditContrast(el,css,id,at,font,issues,warn)
     if(el.scrollHeight>el.clientHeight+3&&el.clientHeight&&el.matches('button,label,output,th')){
@@ -115,15 +102,6 @@ function auditLayout(issues,advice,shown,rect){
     if(list.scrollWidth>list.clientWidth+2||single.scrollWidth>single.clientWidth+2)
       issues.push({code:'parameter_overflow',id:single.dataset.name,at:rect(single)})
   }
-  for(const board of root.querySelectorAll('.artboard')){
-    if(!shown(board))continue
-    if(board.getBoundingClientRect().width<board.offsetWidth*.95)warn('canvas_scale','canvas','Use workspace for forms')
-    if(board.closest('main>.canvas')&&board.getBoundingClientRect().bottom<innerHeight*.75)
-      warn('unused_viewport','canvas','Let the central view fill available height')
-  }
-  const content=root.firstElementChild
-  if(content&&root.children.length===1&&content.clientWidth<innerWidth*.55)
-    warn('excessive_whitespace','page','Check max_width and layout')
 }
 // An ancestor scrollport can hide a center point without another control covering it.
 function clipReason(input,x,y){
@@ -1548,7 +1526,7 @@ function panelChildCoverage(name,panel,parent,markUnverified){
   return {children,children_unverified:gaps.length,child_gap_ids:gaps,child_gaps:activeGaps}
 }
 async function model(includeHidden=false,options={}){
-  const issues=[],controls=[],tabs=[],advice=[],notActive=[],panelStates={}
+  const issues=[],controls=[],tabs=[],warnings=[],notActive=[],panelStates={}
   const pending=options.probe?[]:null
   const shown=e=>!!e.getClientRects().length&&e.checkVisibility({visibilityProperty:true})
   const rect=e=>{const r=e.getBoundingClientRect();return [r.x,r.y,r.width,r.height].map(Math.round)}
@@ -1585,9 +1563,7 @@ async function model(includeHidden=false,options={}){
         role,reason:'zero_size',visible_rect:[x,y,0,0],clips:[],scroll_depth:0,nested_scroll:false})
       return
     }
-    const suggest=(code,tryView)=>advice.push({code,id,tryView})
-    compositionHints(node,h,suggest)
-    const clipping=clipReason(target,x+w/2,y+h/2)
+        const clipping=clipReason(target,x+w/2,y+h/2)
     const point=!clipping?document.elementFromPoint(x+w/2,y+h/2):null
     const covered=!!point&&!target.contains(point)&&!transientLayer(point,target)
     if(clipping==='clipped')issue('clipped',id,rect(target))
@@ -1611,10 +1587,10 @@ async function model(includeHidden=false,options={}){
     if(role)auditKeyVisibility(node,id,target,role,locked,issues,rect,pending,control)
     if(input.type==='number'&&w<86)issue('input_too_narrow',id,rect(target))
     if(node.classList.contains('scope')&&node.querySelector('canvas')?.clientWidth<220)issue('small_plot',id,rect(node))
-    auditLabels(node,shown,locked,id,issue,rect,suggest)
+    auditLabels(node,shown,locked,id,issue,rect)
   })
   if(pending&&pending.length)await settleScrollPending(pending,options.paint,issues)
-  auditLayout(issues,advice,shown,rect)
+  auditLayout(issues,warnings,shown,rect)
   if(document.documentElement.scrollWidth>innerWidth+2)issue('horizontal_scroll','page',[])
   for(const b of document.querySelectorAll('[data-navigation]')){
     if(!shown(b))continue
@@ -1624,11 +1600,7 @@ async function model(includeHidden=false,options={}){
       expanded:b.getAttribute('aria-expanded')||b.getAttribute('aria-selected'),
       computed_style:computedStyle(b)})
   }
-  for(const item of advice){
-    const owner=nodes.find(n=>n.dataset.name===item.id)
-    if(owner?.classList.contains('scope'))item.component='waveform'
-  }
-  const unverified=[],unverified_reasons=[],warnings=[]
+  const unverified=[],unverified_reasons=[]
   for(const el of document.querySelectorAll('[data-missing-icon]')){
     warnings.push({code:'unknown_icon',id:el.dataset.name||el.dataset.missingIcon,icon:el.dataset.missingIcon})
   }
@@ -1764,13 +1736,13 @@ async function model(includeHidden=false,options={}){
   const alert=document.getElementById('notice')
   if(alert&&shown(alert)&&alert.innerText.trim())
     auditKeyVisibility(alert,'notice',alert,'alarm',false,issues,rect)
-  const pendingUsabilityPanels=await settleUsabilityMeasurements(options.paint)
+  const pendingMeasurementPanels=await settleMeasurementPaints(options.paint)
   // Drawing evidence is finalized after the bounded repaint waits. An unsettled paint or stale
   // reported viewport cannot claim probed coverage.
   for(const [name,state] of Object.entries(panelStates)){
     const panel=nodes.find(n=>n.panelCall&&n.dataset.name===name)
     if(!panel||!state.evidence)continue
-    const pending=pendingUsabilityPanels.has(panel)
+    const pending=pendingMeasurementPanels.has(panel)
     state.evidence.pending=pending
     state.evidence.resize_pending=panelReportStale(panel)
     state.evidence.paint_pending=pending
@@ -1793,54 +1765,57 @@ async function model(includeHidden=false,options={}){
       markUnverified(name,[{panel:name,reason,detail:state.detail}])
     }
   }
-  const usability=auditUsability(issues,warnings,markUnverified,nodes,{pendingPanels:pendingUsabilityPanels})
+  const measurements=auditMeasurements(issues,warnings,markUnverified,nodes,{pendingPanels:pendingMeasurementPanels})
   const panel_diagnostics={}
   for(const panel of nodes.filter(n=>n.panelCall&&typeof n.panelDiagnostics==='function'))panel_diagnostics[panel.dataset.name]=panel.panelDiagnostics()
-  return {panels:nodes.some(n=>n.panelCall&&n.getClientRects().length),warnings,unverified,unverified_reasons,usability,panel_diagnostics,
+  return {panels:nodes.some(n=>n.panelCall&&n.getClientRects().length),warnings,unverified,unverified_reasons,measurements,panel_diagnostics,
     not_active:notActive,inactive_tabs:inactiveTabs,panel_states:panelStates,
     active_tabs:activeTabs,size:[innerWidth,innerHeight],locale:document.documentElement.lang,
     theme:window.rigTheme?.theme??null,language:window.rigTheme?.language??null,
-    pixel_ratio:devicePixelRatio,layout_version:layoutVersion,controls,tabs,issues,advice,composites:compositeModel()}
+    pixel_ratio:devicePixelRatio,layout_version:layoutVersion,controls,tabs,issues,composites:compositeModel()}
 }
 // ---------------------------------------------------------------------------
-// B3 content usability. Measures the space content can really use and grades
-// findings: unusable (blocking), quality_risk (warning), uncovered (existing
-// unverified lists) or normal (evidence only). Requirements come from the
-// layout-owned data-center-* attributes and the --corig-content-* custom
-// properties declared in controls.html; font metrics and real rows are only
-// fallbacks where no declared requirement exists.
-const usabilityVersion=1
-function usabilityNumber(value){
+// Objective measurements. Each item reports a measured size against its
+// declared or derived requirement without grading or advice. Items below
+// the minimum (except data areas still showing a complete row/line, which
+// warn on height only), with no visible data row, collapsed or obscured mirror
+// into issues; items below the preferred size stay measurements only; items
+// without enough evidence (hidden, not ready, clipped by an ancestor,
+// offscreen, no hit) are recorded as unverified. Requirements come from
+// the layout-owned data-center-* attributes and the --corig-content-*
+// custom properties declared in controls.html; font metrics and real rows
+// are fallbacks where no declared requirement exists. required.source
+// records provenance only and never changes a finding.
+const measurementsVersion=1
+function measurementNumber(value){
   if(value===null||value===undefined||value==='')return null
   const n=parseFloat(String(value).replace('px','').trim())
   return Number.isFinite(n)?n:null
 }
-function usabilityRound(value){return Math.round((Number(value)||0)*10)/10}
-function usabilityReading(){
+function measurementRound(value){return Math.round((Number(value)||0)*10)/10}
+function measurementReading(){
   const n=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--reading'))
   return Number.isFinite(n)&&n>0?n:1
 }
-function usabilityRequired(){return {min_width:null,min_height:null,preferred_width:null,preferred_height:null,source:'unknown'}}
-function usabilityRequirement(el,reading){
+function measurementRequired(){return {min_width:null,min_height:null,preferred_width:null,preferred_height:null,source:'unknown'}}
+function measurementRequirement(el,reading){
   if(!el)return null
   const css=getComputedStyle(el)
-  const raw=name=>usabilityNumber(css.getPropertyValue('--corig-content-'+name))
+  const raw=name=>measurementNumber(css.getPropertyValue('--corig-content-'+name))
   const minW=raw('min-width'),minH=raw('min-height'),prefW=raw('preferred-width'),prefH=raw('preferred-height')
   if([minW,minH,prefW,prefH].every(v=>v===null))return null
-  const scaled=v=>v===null?null:usabilityRound(v*reading)
+  const scaled=v=>v===null?null:measurementRound(v*reading)
   return {min_width:scaled(minW),min_height:scaled(minH),preferred_width:scaled(prefW),preferred_height:scaled(prefH),source:'declared'}
 }
-function usabilityCheck(item){
-  return {id:String(item.id),component:item.component,region:item.region,grade:item.grade,code:item.code,reason_code:item.reason_code,
-    reason:String(item.reason||''),suggestion:String(item.suggestion||''),recoverable:item.recoverable===undefined?null:item.recoverable,
-    blocking:item.grade==='unusable',
-    size:{width:usabilityRound(item.size&&item.size.width),height:usabilityRound(item.size&&item.size.height)},
+function measurementCheck(item){
+  return {id:String(item.id),component:item.component,region:item.region,code:item.code,reason_code:item.reason_code,
+    reason:String(item.reason||''),recoverable:item.recoverable===undefined?null:item.recoverable,
+    size:{width:measurementRound(item.size&&item.size.width),height:measurementRound(item.size&&item.size.height)},
     effective:item.effective||{width:0,height:0},
-    required:item.required||usabilityRequired(),
+    required:item.required||measurementRequired(),
     ...(item.detail?{detail:item.detail}:{})}
 }
-function usabilityCompare(width,height,req,options={}){
-  const explicit=!!options.explicit
+function measurementCompare(width,height,req){
   const mins=[],prefs=[]
   if(req){
     if(req.min_width!=null)mins.push(['width',width,req.min_width,req.min_width-width])
@@ -1850,18 +1825,21 @@ function usabilityCompare(width,height,req,options={}){
   }
   const shortMin=mins.find(item=>item[1]<item[2]-0.5)
   const shortPref=prefs.find(item=>item[1]<item[2]-0.5)
-  if(shortMin)return {grade:explicit?'quality_risk':'unusable',reason_code:explicit?'explicit_override':'below_min',short:shortMin}
-  if(shortPref)return {grade:explicit?'normal':'quality_risk',reason_code:explicit?'explicit_override':'below_preferred',short:shortPref}
-  return {grade:'normal',reason_code:req?'measured_ok':'no_requirement',short:null}
+  if(shortMin)return {disposition:'issue',reason_code:'below_min',short:shortMin}
+  if(shortPref)return {disposition:'measure',reason_code:'below_preferred',short:shortPref}
+  return {disposition:'measure',reason_code:req?'measured_ok':'no_requirement',short:null}
 }
-function usabilityShortfall(verdict,what){
+function measurementVerdictCode(prefix,verdict){
+  return prefix+(verdict.reason_code==='below_preferred'?'_below_preferred':verdict.disposition==='issue'?'_below_min':verdict.disposition==='warning'?'_below_preferred':'_measured')
+}
+function measurementShortfall(verdict,what){
   const short=verdict.short
   if(!short)return ''
-  return what+' '+short[0]+' '+usabilityRound(short[1])+'px is below the '+(verdict.reason_code==='below_min'?'minimum ':'preferred ')+usabilityRound(short[2])+'px.'
+  return what+' '+short[0]+' '+measurementRound(short[1])+'px is below the '+(verdict.reason_code==='below_min'?'minimum ':'preferred ')+measurementRound(short[2])+'px.'
 }
 // A panel report can be one frame behind a resize: the iframe may still expose a zero-width
 // plot SVG on its first report. Wait within a small fixed budget for a fresh paint report before
-// grading a plot as unusable; panels still unsettled afterwards stay unresolved (uncovered/not_ready).
+// judging a plot collapsed; panels still unsettled afterwards stay unresolved (not_ready measurements).
 function panelFrameViewport(panel){
   const frame=panel&&panel.querySelector&&panel.querySelector('iframe')
   if(!frame)return null
@@ -1886,7 +1864,7 @@ function panelPlotUnsettled(panel){
   const clipped=(panel.panelControls||[]).some(field=>field.visible&&!field.locked&&field.clip_clipped&&!field.hit)
   return clipped||panelReportStale(panel)||panel.panelRegions.some(r=>r&&r.kind==='plot'&&(!r.svg||(Number(r.svg.width)||0)<=0||(Number(r.svg.height)||0)<=0))
 }
-async function settleUsabilityMeasurements(paint,list){
+async function settleMeasurementPaints(paint,list){
   const scope=Array.isArray(list)?list:nodes
   const framePaint=paint||(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))))
   const deadline=performance.now()+1500
@@ -1905,112 +1883,105 @@ async function settleUsabilityMeasurements(paint,list){
   }
   return unresolved
 }
-function usabilityAuditContext(nodes,options){
-  const checks=[],positions=new Map()
-  const reading=usabilityReading()
+function measurementAuditContext(nodes,options){
+  const checks=[],positions=new Map(),dispositions=new Map()
+  const reading=measurementReading()
   const surface=document.createElement('canvas').getContext('2d')
   const textWidth=(el,text)=>{const css=getComputedStyle(el);surface.font=css.font||(css.fontSize+' '+css.fontFamily);return surface.measureText(text).width}
   const boxOf=el=>{const r=el.getBoundingClientRect();return {width:r.width,height:r.height}}
-  const add=(item,el,explicitRect)=>{const check=usabilityCheck(item);checks.push(check);if(explicitRect)positions.set(check,explicitRect);else if(el){const r=el.getBoundingClientRect();positions.set(check,[r.x,r.y,r.width,r.height])}return check}
+  const add=(item,el,explicitRect,disposition)=>{const check=measurementCheck(item);checks.push(check);dispositions.set(check,disposition||'measure');if(explicitRect)positions.set(check,explicitRect);else if(el){const r=el.getBoundingClientRect();positions.set(check,[r.x,r.y,r.width,r.height])}return check}
   const px=value=>parseFloat(value)||0
-  return {nodes,pendingPanels:options.pendingPanels||new Set(),checks,positions,shown:elementShown,reading,textWidth,boxOf,add,px}
+  return {nodes,pendingPanels:options.pendingPanels||new Set(),checks,positions,dispositions,shown:elementShown,reading,textWidth,boxOf,add,px}
 }
-function usabilityWorkspaceSpec(data){
-  const width=usabilityNumber(data.centerWidth),height=usabilityNumber(data.centerHeight)
+function measurementWorkspaceSpec(data){
+  const width=measurementNumber(data.centerWidth),height=measurementNumber(data.centerHeight)
   if(width===null||height===null)return null
-  const minW=usabilityNumber(data.centerMinWidth),minH=usabilityNumber(data.centerMinHeight)
-  const prefW=usabilityNumber(data.centerPreferredWidth),prefH=usabilityNumber(data.centerPreferredHeight)
+  const minW=measurementNumber(data.centerMinWidth),minH=measurementNumber(data.centerMinHeight)
+  const prefW=measurementNumber(data.centerPreferredWidth),prefH=measurementNumber(data.centerPreferredHeight)
   const sourceW=data.centerWidthSource||'default',sourceH=data.centerHeightSource||'default'
-  const explicit=sourceW==='explicit'||sourceH==='explicit'
-  const req={min_width:minW,min_height:minH,preferred_width:prefW,preferred_height:prefH,source:explicit?'explicit':(sourceW==='content'||sourceH==='content'?'content':'default')}
-  return {width,height,minW,minH,prefW,prefH,sourceW,sourceH,explicit,req}
+  const req={min_width:minW,min_height:minH,preferred_width:prefW,preferred_height:prefH,source:sourceW==='explicit'||sourceH==='explicit'?'explicit':(sourceW==='content'||sourceH==='content'?'content':'default')}
+  return {width,height,minW,minH,prefW,prefH,sourceW,sourceH,req}
 }
-function usabilityWorkspaceCollapsed(regions){
+function measurementWorkspaceCollapsed(regions){
   return regions.filter(r=>['collapsed','temporary'].includes(r.dataset.regionState)).map(r=>r.dataset.role+':'+r.dataset.regionState+':'+(r.dataset.reason||''))
 }
-function usabilityWorkspaceToggles(ws,shown){
+function measurementWorkspaceToggles(ws,shown){
   return [...ws.querySelectorAll('[data-region-toggle]')].filter(t=>shown(t)&&!t.disabled&&!t.closest('[inert]')&&t.getAttribute('aria-disabled')!=='true'&&t.getAttribute('aria-expanded')!=='true')
 }
-function usabilityWorkspaceReplaced(center,regions,shown){
+function measurementWorkspaceReplaced(center,regions,shown){
   return !!(center?.hidden&&center.disclosure?.getAttribute('aria-expanded')==='true'&&regions.some(r=>r.dataset.regionState==='temporary'&&shown(r)))
 }
-function usabilityWorkspaceUncovered(center,spec,shown){
+function measurementWorkspaceUncovered(center,spec,shown){
   return !center||!shown(center)||spec.width<=0&&spec.height<=0
 }
-function usabilityWorkspaceDetail(verdict,spec,collapsed,grade){
-  let reason='Center usable area '+usabilityRound(spec.width)+'×'+usabilityRound(spec.height)+'px meets its '+spec.req.source+' constraint.'
-  let suggestion=''
-  const below=verdict.reason_code==='below_min'||verdict.reason_code==='below_preferred'
-  if(below){
-    reason='Workspace center has '+usabilityRound(spec.width)+'×'+usabilityRound(spec.height)+'px of usable content area. '+usabilityShortfall(verdict,'Center')
-    suggestion='Give the main work area priority: shrink or collapse low-priority sidebars/toolbars, or widen the window'+(collapsed.length?' (collapsed: '+collapsed.join(', ')+')':'')+'.'
-  }else if(verdict.reason_code==='explicit_override'){
-    reason='Center area '+usabilityRound(spec.width)+'×'+usabilityRound(spec.height)+'px is constrained by explicit project settings. '+usabilityShortfall(verdict,'Center')
+function measurementWorkspaceDetail(verdict,spec,collapsed){
+  let reason='Center usable area '+measurementRound(spec.width)+'×'+measurementRound(spec.height)+'px meets its '+spec.req.source+' constraint.'
+  if(verdict.reason_code==='below_min'||verdict.reason_code==='below_preferred'){
+    reason='Workspace center has '+measurementRound(spec.width)+'×'+measurementRound(spec.height)+'px of usable content area. '+measurementShortfall(verdict,'Center')
   }
-  return {reason,suggestion:grade==='normal'?'':suggestion,
-    detail:{collapsed,shortfall:verdict.short?{dimension:verdict.short[0],required:usabilityRound(verdict.short[2]),actual:usabilityRound(verdict.short[1])}:null}}
+  return {reason,
+    detail:{collapsed,shortfall:verdict.short?{dimension:verdict.short[0],required:measurementRound(verdict.short[2]),actual:measurementRound(verdict.short[1])}:null}}
 }
-function usabilityAuditWorkspace(ws,ctx){
+function measurementAuditWorkspace(ws,ctx){
   const data=ws.dataset||{}
   if(data.centerWidth===undefined||data.centerHeight===undefined)return
-  const spec=usabilityWorkspaceSpec(data)
+  const spec=measurementWorkspaceSpec(data)
   if(!spec)return
   const center=ws.querySelector(':scope > .region[data-role=center]')
   const regions=[...ws.querySelectorAll(':scope > .region[data-role]')]
   // An opened temporary region deliberately replaces the center. Its own
   // controls still get inspected. Unexpected center hiding remains a gap.
-  if(usabilityWorkspaceReplaced(center,regions,ctx.shown))return
-  const collapsed=usabilityWorkspaceCollapsed(regions)
-  const toggles=usabilityWorkspaceToggles(ws,ctx.shown)
+  if(measurementWorkspaceReplaced(center,regions,ctx.shown))return
+  const collapsed=measurementWorkspaceCollapsed(regions)
+  const toggles=measurementWorkspaceToggles(ws,ctx.shown)
   const recoverable=toggles.length>0?true:null
   const id=(ws.dataset.name||'workspace')+'.center'
   const size=ctx.boxOf(ws)
-  const effective={width:usabilityRound(spec.width),height:usabilityRound(spec.height),width_source:spec.sourceW,height_source:spec.sourceH}
-  if(usabilityWorkspaceUncovered(center,spec,ctx.shown)){
-    ctx.add({id,component:'workspace',region:'center',grade:'uncovered',code:'workspace_center_uncovered',reason_code:'center_hidden',
-      reason:'Workspace center is not rendered or has no measurable box.',suggestion:toggles.length?'Use the region toggle to expand the center/restoring sidebars.':'',recoverable,
-      size,effective,required:spec.req,detail:{collapsed}},ws)
+  const effective={width:measurementRound(spec.width),height:measurementRound(spec.height),width_source:spec.sourceW,height_source:spec.sourceH}
+  if(measurementWorkspaceUncovered(center,spec,ctx.shown)){
+    ctx.add({id,component:'workspace',region:'center',code:'workspace_center_not_rendered',reason_code:'center_hidden',
+      reason:'Workspace center is not rendered or has no measurable box.',recoverable,
+      size,effective,required:spec.req,detail:{collapsed}},ws,null,'unverified')
     return
   }
-  const verdict=usabilityCompare(spec.width,spec.height,spec.req,{explicit:spec.explicit})
-  const grade=verdict.grade
-  const copy=usabilityWorkspaceDetail(verdict,spec,collapsed,grade)
-  ctx.add({id,component:'workspace',region:'center',grade,code:'workspace_center_'+grade,reason_code:verdict.reason_code,reason:copy.reason,suggestion:copy.suggestion,recoverable,
-    size,effective,required:spec.req,detail:copy.detail},ws)
+  const verdict=measurementCompare(spec.width,spec.height,spec.req)
+  const copy=measurementWorkspaceDetail(verdict,spec,collapsed)
+  ctx.add({id,component:'workspace',region:'center',code:measurementVerdictCode('workspace_center',verdict),reason_code:verdict.reason_code,reason:copy.reason,recoverable,
+    size,effective,required:spec.req,detail:copy.detail},ws,null,verdict.disposition)
 }
-function usabilityAuditWorkspaces(ctx){
+function measurementAuditWorkspaces(ctx){
   // 1. Workspace: only when layout.js publishes its measured center geometry.
   for(const ws of document.querySelectorAll('main .workspace')){
-    if(ctx.shown(ws))usabilityAuditWorkspace(ws,ctx)
+    if(ctx.shown(ws))measurementAuditWorkspace(ws,ctx)
   }
 }
-function usabilityEditorCandidates(node,shown){
+function measurementEditorCandidates(node,shown){
   if(!node.dataset.name||!shown(node))return []
   if(node.classList.contains('row'))return [...node.querySelectorAll(':scope > .editor > input,:scope > .editor > select,:scope > .editor > textarea')]
   if(node.classList.contains('parameter_grid'))return [...node.querySelectorAll('input,select,textarea')]
   return []
 }
-function usabilityEditableInput(el,tag,type,shown){
+function measurementEditableInput(el,tag,type,shown){
   if(!shown(el))return false
   if(tag==='INPUT'&&['checkbox','radio','range','color','hidden','file','button','submit','reset','image'].includes(type))return false
   if(el.disabled||el.closest('[inert]')||el.readOnly===true||el.getAttribute('aria-disabled')==='true')return false
   const r=el.getBoundingClientRect()
   return r.width>0&&r.height>0
 }
-function usabilityEditorChars(tag){
+function measurementEditorChars(tag){
   return {minChars:tag==='TEXTAREA'?3:2,prefChars:tag==='TEXTAREA'?6:3}
 }
-function usabilityEditorInset(tag,type,fontPx){
+function measurementEditorInset(tag,type,fontPx){
   if(tag==='SELECT')return fontPx*1.1
   if(tag==='INPUT'&&type==='number')return fontPx*.9
   return 0
 }
-function usabilityEditorMetrics(el,tag,type,css,ctx){
+function measurementEditorMetrics(el,tag,type,css,ctx){
   const px=ctx.px
   const padX=px(css.paddingLeft)+px(css.paddingRight),padY=px(css.paddingTop)+px(css.paddingBottom)
   const fontPx=px(css.fontSize)||14
   const glyph=ctx.textWidth(el,'0')||fontPx*.55
-  const chars=usabilityEditorChars(tag)
+  const chars=measurementEditorChars(tag)
   const minWidth=glyph*chars.minChars,preferredWidth=glyph*chars.prefChars
   const rawLine=parseFloat(css.lineHeight)
   const lineHeight=Number.isFinite(rawLine)?rawLine:fontPx*1.2
@@ -2018,142 +1989,159 @@ function usabilityEditorMetrics(el,tag,type,css,ctx){
   // measure the editor's own laid-out content box; scroll reachability is checked separately.
   const contentW=Math.max(0,el.clientWidth-padX)
   const contentH=Math.max(0,el.clientHeight-padY)
-  const inset=usabilityEditorInset(tag,type,fontPx)
+  const inset=measurementEditorInset(tag,type,fontPx)
   const usableW=Math.max(0,contentW-inset)
   return {padX,padY,fontPx,glyph,minChars:chars.minChars,prefChars:chars.prefChars,minWidth,preferredWidth,lineHeight,contentW,contentH,inset,usableW}
 }
-function usabilityEditorVerdict(m){
+function measurementEditorVerdict(m){
   const tooSmall=m.usableW<m.minWidth-0.5||m.contentH<m.lineHeight-0.5
   const cramped=!tooSmall&&m.usableW<m.preferredWidth-0.5
-  const grade=tooSmall?'unusable':cramped?'quality_risk':'normal'
-  return {tooSmall,cramped,grade,chars:tooSmall?m.minChars:m.prefChars,needed:tooSmall?m.minWidth:m.preferredWidth}
+  return {tooSmall,cramped,disposition:tooSmall?'issue':'measure',reason_code:tooSmall?'below_min':cramped?'below_preferred':'measured_ok',chars:tooSmall?m.minChars:m.prefChars,needed:tooSmall?m.minWidth:m.preferredWidth}
 }
-function usabilityEditorReason(m,v){
-  if(v.grade==='normal')return 'Editable area '+usabilityRound(m.usableW)+'×'+usabilityRound(m.contentH)+'px fits '+m.prefChars+' characters on one line.'
-  return 'Editable area is '+usabilityRound(m.usableW)+'×'+usabilityRound(m.contentH)+'px; '+v.chars+' characters need '+usabilityRound(v.needed)+'px and one '+usabilityRound(m.lineHeight)+'px line after padding'+(m.inset?' and the native arrow/spinner':'')+'.'
+function measurementEditorReason(m,v){
+  if(v.reason_code==='measured_ok')return 'Editable area '+measurementRound(m.usableW)+'×'+measurementRound(m.contentH)+'px fits '+m.prefChars+' characters on one line.'
+  return 'Editable area is '+measurementRound(m.usableW)+'×'+measurementRound(m.contentH)+'px; '+v.chars+' characters need '+measurementRound(v.needed)+'px and one '+measurementRound(m.lineHeight)+'px line after padding'+(m.inset?' and the native arrow/spinner':'')+'.'
 }
-function usabilityEditorComponent(tag){
+function measurementEditorComponent(tag){
   return tag==='SELECT'?'select':tag==='TEXTAREA'?'textarea':'input'
 }
-function usabilityEditorId(node,el,index){
+function measurementEditorId(node,el,index){
   return node.classList.contains('parameter_grid')?(node.dataset.name+'.'+(el.closest('[data-key]')?.dataset.key||el.getAttribute('name')||index)):node.dataset.name
 }
-function usabilityAuditEditor(node,index,el,ctx){
+function measurementAuditEditor(node,index,el,ctx){
   const tag=el.tagName,type=(el.getAttribute('type')||'text').toLowerCase()
-  if(!usabilityEditableInput(el,tag,type,ctx.shown))return
+  if(!measurementEditableInput(el,tag,type,ctx.shown))return
   const css=getComputedStyle(el)
-  const m=usabilityEditorMetrics(el,tag,type,css,ctx)
-  const verdict=usabilityEditorVerdict(m)
-  const component=usabilityEditorComponent(tag)
-  const id=usabilityEditorId(node,el,index)
-  const required={min_width:usabilityRound(m.minWidth),min_height:usabilityRound(m.lineHeight),preferred_width:usabilityRound(m.preferredWidth),preferred_height:null,source:'derived'}
-  ctx.add({id,component,region:'edit_area',grade:verdict.grade,code:'input_area_'+verdict.grade,reason_code:verdict.tooSmall?'below_min':verdict.cramped?'below_preferred':'measured_ok',
-    reason:usabilityEditorReason(m,verdict),
-    suggestion:verdict.grade==='normal'?'':'Give the editor more width/height or reduce padding/affixes; units and adjacent buttons are not editable space.',
+  const m=measurementEditorMetrics(el,tag,type,css,ctx)
+  const verdict=measurementEditorVerdict(m)
+  const component=measurementEditorComponent(tag)
+  const id=measurementEditorId(node,el,index)
+  const required={min_width:measurementRound(m.minWidth),min_height:measurementRound(m.lineHeight),preferred_width:measurementRound(m.preferredWidth),preferred_height:null,source:'derived'}
+  ctx.add({id,component,region:'edit_area',code:measurementVerdictCode('input_area',verdict),reason_code:verdict.reason_code,
+    reason:measurementEditorReason(m,verdict),
     recoverable:null,size:ctx.boxOf(el),
-    effective:{width:usabilityRound(m.usableW),height:usabilityRound(m.contentH),content_width:usabilityRound(m.contentW),content_height:usabilityRound(m.contentH),padding_x:usabilityRound(m.padX),padding_y:usabilityRound(m.padY),inset:usabilityRound(m.inset),char_width:usabilityRound(m.glyph),font_px:usabilityRound(m.fontPx)},
-    required},el)
+    effective:{width:measurementRound(m.usableW),height:measurementRound(m.contentH),content_width:measurementRound(m.contentW),content_height:measurementRound(m.contentH),padding_x:measurementRound(m.padX),padding_y:measurementRound(m.padY),inset:measurementRound(m.inset),char_width:measurementRound(m.glyph),font_px:measurementRound(m.fontPx)},
+    required},el,null,verdict.disposition)
 }
-function usabilityAuditEditors(ctx){
+function measurementAuditEditors(ctx){
   // 2. Editable inputs: width/height left after padding, native arrows, units and buttons.
   for(const node of ctx.nodes){
-    const candidates=usabilityEditorCandidates(node,ctx.shown)
-    for(const [index,el] of candidates.entries())usabilityAuditEditor(node,index,el,ctx)
+    const candidates=measurementEditorCandidates(node,ctx.shown)
+    for(const [index,el] of candidates.entries())measurementAuditEditor(node,index,el,ctx)
   }
 }
-function usabilityDataViewKind(node,shown){
+function measurementDataViewKind(node,shown){
   if(!node.dataset.name||!shown(node))return ''
   const kind=node.dataset.kind
   if(!['table','log','events'].includes(kind)||!node.classList.contains('data'))return ''
   return kind
 }
-function usabilityDataExplicit(node,list){
-  return !!(node.style.height||node.style.width||(list&&(list.style.height||list.style.width))||node.closest('[data-side-width-explicit]')||node.parentElement?.matches('.layout.column[data-explicit-heights]'))
+function measurementDataEmpty(base,effW,effH,node,ctx){
+  const effective={width:measurementRound(effW),height:measurementRound(effH),rows:0}
+  if(effW>1&&effH>1)ctx.add({...base,code:'table_area_empty_data',reason_code:'empty_data',reason:'No entries yet; reserved data area '+measurementRound(effW)+'×'+measurementRound(effH)+'px is preserved.',recoverable:null,effective},node,null,'measure')
+  else ctx.add({...base,code:'table_area_not_rendered',reason_code:'empty_data',reason:'No entries yet and the reserved data area is '+measurementRound(effW)+'×'+measurementRound(effH)+'px; nothing to measure.',recoverable:null,effective},node,null,'unverified')
 }
-function usabilityDataEmpty(base,effW,effH,node,ctx){
-  const effective={width:usabilityRound(effW),height:usabilityRound(effH),rows:0}
-  if(effW>1&&effH>1)ctx.add({...base,grade:'normal',code:'table_area_normal',reason_code:'empty_data',reason:'No entries yet; reserved data area '+usabilityRound(effW)+'×'+usabilityRound(effH)+'px is preserved.',suggestion:'',recoverable:null,effective},node)
-  else ctx.add({...base,grade:'uncovered',code:'table_area_uncovered',reason_code:'empty_data',reason:'No entries yet and the reserved data area is '+usabilityRound(effW)+'×'+usabilityRound(effH)+'px; nothing to inspect.',suggestion:'',recoverable:null,effective},node)
-}
-function usabilityTableHeader(list,listRect,borderY,css,effW,effH,px){
+function measurementTableHeader(list,listRect,borderY,css,effW,effH,px){
   const headerTops=[...list.querySelectorAll('th')].map(th=>th.getBoundingClientRect().bottom)
   const contentTop=listRect.top+borderY/2+px(css.paddingTop)
   const headerH=headerTops.length?Math.max(0,Math.min(effH,Math.max(...headerTops)-contentTop)):0
   return {headerTops,contentTop,headerH}
 }
-function usabilityTableRowHeight(rows,css,px){
+function measurementTableRowHeight(rows,css,px){
   return rows[0].getBoundingClientRect().height||px(getComputedStyle(rows[0]).height)||px(css.lineHeight)||px(css.fontSize)*1.4
 }
-function usabilityTableVisibleRows(rows,dataTop,dataBottom){
+function measurementTableVisibleRows(rows,dataTop,dataBottom){
   let visibleRows=0
   for(const row of rows){const rr=row.getBoundingClientRect();if(rr.height<=0)continue;if(rr.top>=dataTop-1&&rr.bottom<=dataBottom+1)visibleRows++}
   return visibleRows
 }
-function usabilityTableFits(visibleRows,rows,list,headerTops,headerH){
+function measurementTableFits(visibleRows,rows,list,headerTops,headerH){
   return visibleRows===rows.length&&list.scrollHeight<=list.clientHeight+1&&(!headerTops.length||headerH>0)
 }
-function usabilityTableEffective(effW,effH,headerH,rowHeight,rows,visibleRows){
-  return {width:usabilityRound(effW),height:usabilityRound(effH),data_height:usabilityRound(Math.max(0,effH-headerH)),header_height:usabilityRound(headerH),row_height:usabilityRound(rowHeight),rows:rows.length,visible_rows:visibleRows}
+function measurementTableEffective(effW,effH,headerH,rowHeight,rows,visibleRows){
+  return {width:measurementRound(effW),height:measurementRound(effH),data_height:measurementRound(Math.max(0,effH-headerH)),header_height:measurementRound(headerH),row_height:measurementRound(rowHeight),rows:rows.length,visible_rows:visibleRows}
 }
-function usabilityAuditTable(node,list,listRect,css,effW,effH,base,req,explicit,ctx){
+function measurementDataOcclusion(list){
+  // Real occlusion of the browsing area itself, using the visible (unclipped) region
+  // so ordinary ancestor scrolling is not a defect; transient layers are skipped
+  // by occlusionAt. Own descendants (rows/header) never count as covering.
+  const occlusion=occlusionAt(list,list,visibleRegion(list).visible)
+  return occlusion.covered?occlusion:null
+}
+function measurementAuditTable(node,list,listRect,css,effW,effH,base,req,ctx){
   const borderY=ctx.px(css.borderTopWidth)+ctx.px(css.borderBottomWidth)
-  const header=usabilityTableHeader(list,listRect,borderY,css,effW,effH,ctx.px)
+  const header=measurementTableHeader(list,listRect,borderY,css,effW,effH,ctx.px)
   const rows=[...list.querySelectorAll('tr')].filter(tr=>tr.querySelector('td'))
-  if(!rows.length){usabilityDataEmpty(base,effW,effH,node,ctx);return}
-  const rowHeight=usabilityTableRowHeight(rows,css,ctx.px)
+  if(!rows.length){measurementDataEmpty(base,effW,effH,node,ctx);return}
+  const rowHeight=measurementTableRowHeight(rows,css,ctx.px)
   const dataTop=header.contentTop+header.headerH,dataBottom=header.contentTop+effH
-  const visibleRows=usabilityTableVisibleRows(rows,dataTop,dataBottom)
-  const effective=usabilityTableEffective(effW,effH,header.headerH,rowHeight,rows,visibleRows)
+  const visibleRows=measurementTableVisibleRows(rows,dataTop,dataBottom)
+  const effective=measurementTableEffective(effW,effH,header.headerH,rowHeight,rows,visibleRows)
   if(effW<=1||effH<=1||visibleRows<1){
-    ctx.add({...base,grade:'unusable',code:'table_area_unusable',reason_code:'no_visible_data_row',reason:'Data browsing area '+usabilityRound(effW)+'×'+usabilityRound(effH)+'px leaves '+usabilityRound(Math.max(0,effH-header.headerH))+'px below the '+usabilityRound(header.headerH)+'px header; '+rows.length+' row(s) exist but no full '+usabilityRound(rowHeight)+'px row is visible.',suggestion:'Increase the table region height or remove fixed heights/clipping so at least one complete data row is browsable.',recoverable:null,effective},node)
+    ctx.add({...base,code:'table_area_no_visible_row',reason_code:'no_visible_data_row',reason:'Data browsing area '+measurementRound(effW)+'×'+measurementRound(effH)+'px leaves '+measurementRound(Math.max(0,effH-header.headerH))+'px below the '+measurementRound(header.headerH)+'px header; '+rows.length+' row(s) exist but no full '+measurementRound(rowHeight)+'px row is visible.',recoverable:null,effective},node,null,'issue')
+    return
+  }
+  const occlusion=measurementDataOcclusion(list)
+  if(occlusion){
+    ctx.add({...base,code:'table_area_obscured',reason_code:'obscured',reason:'Data browsing area is covered by '+occlusion.by+' at its sampled points; '+rows.length+' row(s) exist but they are not hit-testable there.',recoverable:null,effective},node,null,'issue')
     return
   }
   // A short, intrinsic table cannot benefit from extra blank rows. Only
   // waive the height budget when the header and every row actually fit.
-  const fits=usabilityTableFits(visibleRows,rows,list,header.headerTops,header.headerH)
+  const fits=measurementTableFits(visibleRows,rows,list,header.headerTops,header.headerH)
   const required=fits&&req?{...req,min_height:null,preferred_height:null}:req
   base.required=required||base.required
-  const verdict=usabilityCompare(effW,effH,required,{explicit})
-  const grade=verdict.grade
-  ctx.add({...base,grade,code:'table_area_'+grade,reason_code:verdict.reason_code,reason:grade==='normal'?'Data browsing area '+usabilityRound(effW)+'×'+usabilityRound(effH)+'px shows '+visibleRows+' of '+rows.length+' row(s) below a '+usabilityRound(header.headerH)+'px header.':'Data browsing area is '+usabilityRound(effW)+'×'+usabilityRound(effH)+'px. '+usabilityShortfall(verdict,'Table data area'),suggestion:grade==='normal'?'':'Give the table more height/width or relax the fixed size; keep the header and at least one full data row visible.',recoverable:null,effective},node)
+  const verdict=measurementCompare(effW,effH,required)
+  // At least one complete visible row keeps the data area operable: a height-only
+  // shortfall below the declared minimum warns; width collapse stays a hard error.
+  const widthBelowMin=required&&required.min_width!=null&&effW<required.min_width-0.5
+  const disposition=verdict.disposition==='issue'&&!widthBelowMin?'warning':verdict.disposition
+  ctx.add({...base,code:measurementVerdictCode('table_area',verdict),reason_code:verdict.reason_code,reason:(verdict.reason_code==='measured_ok'||verdict.reason_code==='no_requirement')?'Data browsing area '+measurementRound(effW)+'×'+measurementRound(effH)+'px shows '+visibleRows+' of '+rows.length+' row(s) below a '+measurementRound(header.headerH)+'px header.':'Data browsing area is '+measurementRound(effW)+'×'+measurementRound(effH)+'px. '+measurementShortfall(verdict,'Table data area'),recoverable:null,effective},node,null,disposition)
 }
-function usabilityTextDataLines(list){
+function measurementTextDataLines(list){
   const text=(list.innerText||list.textContent||'').replace(/\s+$/,'')
   return text?text.split('\n').filter(line=>line.trim().length):[]
 }
-function usabilityTextLineHeight(css,px){
+function measurementTextLineHeight(css,px){
   const rawLine=parseFloat(css.lineHeight)
   return Number.isFinite(rawLine)?rawLine:(px(css.fontSize)||13)*1.2
 }
-function usabilityTextDataEffective(effW,effH,lines,lineHeight,visibleLines){
-  return {width:usabilityRound(effW),height:usabilityRound(effH),lines:lines.length,visible_lines:visibleLines,line_height:usabilityRound(lineHeight)}
+function measurementTextDataEffective(effW,effH,lines,lineHeight,visibleLines){
+  return {width:measurementRound(effW),height:measurementRound(effH),lines:lines.length,visible_lines:visibleLines,line_height:measurementRound(lineHeight)}
 }
-function usabilityTextDataReason(verdict,grade,effW,effH,visibleLines,lines){
-  if(grade==='normal')return 'Data browsing area '+usabilityRound(effW)+'×'+usabilityRound(effH)+'px shows '+Math.min(visibleLines,lines.length)+' of '+lines.length+' line(s).'
-  return 'Data browsing area is '+usabilityRound(effW)+'×'+usabilityRound(effH)+'px. '+usabilityShortfall(verdict,'Log data area')
+function measurementTextDataReason(verdict,effW,effH,visibleLines,lines){
+  if(verdict.reason_code==='measured_ok'||verdict.reason_code==='no_requirement')return 'Data browsing area '+measurementRound(effW)+'×'+measurementRound(effH)+'px shows '+Math.min(visibleLines,lines.length)+' of '+lines.length+' line(s).'
+  return 'Data browsing area is '+measurementRound(effW)+'×'+measurementRound(effH)+'px. '+measurementShortfall(verdict,'Log data area')
 }
-function usabilityAuditTextData(node,list,css,effW,effH,base,req,explicit,ctx){
-  const lines=usabilityTextDataLines(list)
-  if(!lines.length){usabilityDataEmpty(base,effW,effH,node,ctx);return}
-  const lineHeight=usabilityTextLineHeight(css,ctx.px)
+function measurementAuditTextData(node,list,css,effW,effH,base,req,ctx){
+  const lines=measurementTextDataLines(list)
+  if(!lines.length){measurementDataEmpty(base,effW,effH,node,ctx);return}
+  const lineHeight=measurementTextLineHeight(css,ctx.px)
   const visibleLines=Math.floor((effH+0.5)/lineHeight)
-  const effective=usabilityTextDataEffective(effW,effH,lines,lineHeight,visibleLines)
+  const effective=measurementTextDataEffective(effW,effH,lines,lineHeight,visibleLines)
   if(effW<=1||effH<=1||visibleLines<1){
-    ctx.add({...base,grade:'unusable',code:'table_area_unusable',reason_code:'below_one_line',reason:'Data area is '+usabilityRound(effW)+'×'+usabilityRound(effH)+'px; one '+usabilityRound(lineHeight)+'px line does not fit ('+lines.length+' line(s) exist).',suggestion:'Increase the log/event region height or remove the fixed height/clipping so at least one full line is visible.',recoverable:null,effective},node)
+    ctx.add({...base,code:'table_area_no_visible_row',reason_code:'below_one_line',reason:'Data area is '+measurementRound(effW)+'×'+measurementRound(effH)+'px; one '+measurementRound(lineHeight)+'px line does not fit ('+lines.length+' line(s) exist).',recoverable:null,effective},node,null,'issue')
     return
   }
-  const verdict=usabilityCompare(effW,effH,req,{explicit})
-  const grade=verdict.grade
-  ctx.add({...base,grade,code:'table_area_'+grade,reason_code:verdict.reason_code,reason:usabilityTextDataReason(verdict,grade,effW,effH,visibleLines,lines),suggestion:grade==='normal'?'':'Give the data area more height/width or relax the fixed size; keep at least one full line visible.',recoverable:null,effective},node)
+  const occlusion=measurementDataOcclusion(list)
+  if(occlusion){
+    ctx.add({...base,code:'table_area_obscured',reason_code:'obscured',reason:'Data browsing area is covered by '+occlusion.by+' at its sampled points; '+lines.length+' line(s) exist but they are not hit-testable there.',recoverable:null,effective},node,null,'issue')
+    return
+  }
+  const verdict=measurementCompare(effW,effH,req)
+  // Visible text lines keep the data area operable: a height-only shortfall below the
+  // declared minimum warns only; width collapse or fewer than one line is a hard error.
+  const widthBelowMin=req&&req.min_width!=null&&effW<req.min_width-0.5
+  const disposition=verdict.disposition==='issue'&&!widthBelowMin?'warning':verdict.disposition
+  ctx.add({...base,code:measurementVerdictCode('table_area',verdict),reason_code:verdict.reason_code,reason:measurementTextDataReason(verdict,effW,effH,visibleLines,lines),recoverable:null,effective},node,null,disposition)
 }
-function usabilityAuditDataView(node,ctx){
-  const kind=usabilityDataViewKind(node,ctx.shown)
+function measurementAuditDataView(node,ctx){
+  const kind=measurementDataViewKind(node,ctx.shown)
   if(!kind)return
   const list=node.querySelector('.data-list')
-  const req=usabilityRequirement(node,ctx.reading)
-  const explicit=usabilityDataExplicit(node,list)
+  const req=measurementRequirement(node,ctx.reading)
   if(!list||!ctx.shown(list)){
-    ctx.add({id:node.dataset.name,component:kind,region:'data_area',grade:'uncovered',code:'table_area_uncovered',reason_code:'no_data_area',reason:'The data browsing area is not rendered.',suggestion:'',recoverable:null,size:ctx.boxOf(node),effective:{width:0,height:0},required:req||usabilityRequired()},node)
+    ctx.add({id:node.dataset.name,component:kind,region:'data_area',code:'table_area_not_rendered',reason_code:'no_data_area',reason:'The data browsing area is not rendered.',recoverable:null,size:ctx.boxOf(node),effective:{width:0,height:0},required:req||measurementRequired()},node,null,'unverified')
     return
   }
   const listRect=list.getBoundingClientRect(),css=getComputedStyle(list)
@@ -2162,15 +2150,15 @@ function usabilityAuditDataView(node,ctx){
   const padX=ctx.px(css.paddingLeft)+ctx.px(css.paddingRight),padY=ctx.px(css.paddingTop)+ctx.px(css.paddingBottom)
   const effW=Math.max(0,list.clientWidth-padX)
   const effH=Math.max(0,list.clientHeight-padY)
-  const base={id:node.dataset.name,component:kind,region:'data_area',size:ctx.boxOf(node),required:req||usabilityRequired()}
-  if(kind==='table')usabilityAuditTable(node,list,listRect,css,effW,effH,base,req,explicit,ctx)
-  else usabilityAuditTextData(node,list,css,effW,effH,base,req,explicit,ctx)
+  const base={id:node.dataset.name,component:kind,region:'data_area',size:ctx.boxOf(node),required:req||measurementRequired()}
+  if(kind==='table')measurementAuditTable(node,list,listRect,css,effW,effH,base,req,ctx)
+  else measurementAuditTextData(node,list,css,effW,effH,base,req,ctx)
 }
-function usabilityAuditDataViews(ctx){
+function measurementAuditDataViews(ctx){
   // 3. Data views: table/log/events browsing area outside toolbar and sticky header.
-  for(const node of ctx.nodes)usabilityAuditDataView(node,ctx)
+  for(const node of ctx.nodes)measurementAuditDataView(node,ctx)
 }
-function usabilityPlotOverlay(el,region,shown){
+function measurementPlotOverlay(el,region,shown){
   let overlayW=0,overlayH=0
   for(const legend of el.querySelectorAll('.channels')){
     if(!shown(legend)||!/absolute|fixed/.test(getComputedStyle(legend).position))continue
@@ -2181,159 +2169,152 @@ function usabilityPlotOverlay(el,region,shown){
   }
   return {overlayW,overlayH}
 }
-function usabilityPlotVerdict(effW,effH,req,explicit){
-  let grade,reason_code,reason,suggestion=''
-  if(effW<=1||effH<=1){grade='unusable';reason_code='below_min';reason='Plot drawing surface collapses to '+usabilityRound(effW)+'×'+usabilityRound(effH)+'px.';suggestion='Give the plot more space; legends, toolbars and titles are excluded from the drawing surface.'}
-  else{const verdict=usabilityCompare(effW,effH,req,{explicit});grade=verdict.grade;reason_code=verdict.reason_code;reason=grade==='normal'?'Plot drawing surface '+usabilityRound(effW)+'×'+usabilityRound(effH)+'px meets its constraint.':'Plot drawing surface is '+usabilityRound(effW)+'×'+usabilityRound(effH)+'px (canvas minus overlays). '+usabilityShortfall(verdict,'Plot area');suggestion=grade==='normal'?'':'Increase the chart size or reduce surrounding toolbars/legends; keep the real drawing surface usable.'}
-  return {grade,reason_code,reason,suggestion}
+function measurementPlotVerdict(effW,effH,req){
+  if(effW<=1||effH<=1)return {disposition:'issue',reason_code:'below_min',code:'plot_area_collapsed',reason:'Plot drawing surface collapses to '+measurementRound(effW)+'×'+measurementRound(effH)+'px.'}
+  const verdict=measurementCompare(effW,effH,req)
+  return {...verdict,code:measurementVerdictCode('plot_area',verdict),reason:(verdict.reason_code==='measured_ok'||verdict.reason_code==='no_requirement')?'Plot drawing surface '+measurementRound(effW)+'×'+measurementRound(effH)+'px meets its constraint.':'Plot drawing surface is '+measurementRound(effW)+'×'+measurementRound(effH)+'px (canvas minus overlays). '+measurementShortfall(verdict,'Plot area')}
 }
-function usabilityAuditPlot(el,ctx){
+function measurementAuditPlot(el,ctx){
   if(!ctx.shown(el)||el.classList.contains('statistics'))return
   const id=el.closest('[data-name]')?.dataset.name||'scope'
   const canvas=el.querySelector('.plot-body canvas')
   if(!canvas||!ctx.shown(canvas)){
-    ctx.add({id,component:'waveform',region:'plot_area',grade:'uncovered',code:'plot_area_uncovered',reason_code:'no_canvas',reason:'The plot canvas is not rendered.',suggestion:'',recoverable:null,size:ctx.boxOf(el),effective:{width:0,height:0},required:usabilityRequirement(el,ctx.reading)||usabilityRequired()},el)
+    ctx.add({id,component:'waveform',region:'plot_area',code:'plot_area_not_rendered',reason_code:'no_canvas',reason:'The plot canvas is not rendered.',recoverable:null,size:ctx.boxOf(el),effective:{width:0,height:0},required:measurementRequirement(el,ctx.reading)||measurementRequired()},el,null,'unverified')
     return
   }
   const region=canvas.getBoundingClientRect()
   // Canvas drawing surface from its own laid-out box; ancestor sidebar scrolling is ordinary.
   let effW=Math.max(0,canvas.clientWidth),effH=Math.max(0,canvas.clientHeight)
-  const overlay=usabilityPlotOverlay(el,region,ctx.shown)
+  const overlay=measurementPlotOverlay(el,region,ctx.shown)
   effW=Math.max(0,effW-overlay.overlayW)
-  const req=usabilityRequirement(el,ctx.reading)
-  const explicit=!!(el.style.height||el.style.width)
-  const verdict=usabilityPlotVerdict(effW,effH,req,explicit)
-  ctx.add({id,component:'waveform',region:'plot_area',grade:verdict.grade,code:'plot_area_'+verdict.grade,reason_code:verdict.reason_code,reason:verdict.reason,suggestion:verdict.suggestion,recoverable:null,size:ctx.boxOf(el),effective:{width:usabilityRound(effW),height:usabilityRound(effH),canvas_width:canvas.clientWidth,canvas_height:canvas.clientHeight,overlay_width:usabilityRound(overlay.overlayW),overlay_height:usabilityRound(overlay.overlayH)},required:req||usabilityRequired(),detail:{canvas_surface:true}},el)
+  const req=measurementRequirement(el,ctx.reading)
+  const verdict=measurementPlotVerdict(effW,effH,req)
+  ctx.add({id,component:'waveform',region:'plot_area',code:verdict.code,reason_code:verdict.reason_code,reason:verdict.reason,recoverable:null,size:ctx.boxOf(el),effective:{width:measurementRound(effW),height:measurementRound(effH),canvas_width:canvas.clientWidth,canvas_height:canvas.clientHeight,overlay_width:measurementRound(overlay.overlayW),overlay_height:measurementRound(overlay.overlayH)},required:req||measurementRequired(),detail:{canvas_surface:true}},el,null,verdict.disposition)
 }
-function usabilityAuditPlots(ctx){
+function measurementAuditPlots(ctx){
   // 4. Host waveform plots (.scope): canvas surface minus floating legend overlays.
-  for(const el of document.querySelectorAll('main .scope'))usabilityAuditPlot(el,ctx)
+  for(const el of document.querySelectorAll('main .scope'))measurementAuditPlot(el,ctx)
 }
-function usabilityPanelPlotRequirement(rootReq,vpW,vpH,inner){
+function measurementPanelPlotRequirement(rootReq,vpW,vpH,inner){
   if(!rootReq)return null
   const chromeW=Math.max(0,vpW-inner.width),chromeH=Math.max(0,vpH-inner.height)
-  const adjust=(value,chrome)=>value==null?null:Math.max(0,usabilityRound(value-chrome))
+  const adjust=(value,chrome)=>value==null?null:Math.max(0,measurementRound(value-chrome))
   return {min_width:adjust(rootReq.min_width,chromeW),min_height:adjust(rootReq.min_height,chromeH),preferred_width:adjust(rootReq.preferred_width,chromeW),preferred_height:adjust(rootReq.preferred_height,chromeH),source:'derived'}
 }
-function usabilityPanelPlotId(name,regions,region){
+function measurementPanelPlotId(name,regions,region){
   return regions.length>1?name+'.'+(region.id||'plot'):name
 }
-function usabilityPanelPlotSize(region){
+function measurementPanelPlotSize(region){
   return {width:region.size?.width||0,height:region.size?.height||0}
 }
-function usabilityPanelPlotEffective(region,inner){
-  return {width:usabilityRound(inner.width),height:usabilityRound(inner.height),x:usabilityRound(inner.x),y:usabilityRound(inner.y),svg_width:region.svg?.width||0,svg_height:region.svg?.height||0,groups:(region.groups||[]).length}
+function measurementPanelPlotEffective(region,inner){
+  return {width:measurementRound(inner.width),height:measurementRound(inner.height),x:measurementRound(inner.x),y:measurementRound(inner.y),svg_width:region.svg?.width||0,svg_height:region.svg?.height||0,groups:(region.groups||[]).length}
 }
-function usabilityPanelPlotUnsettledDetail(panel,name,iframe){
+function measurementPanelPlotUnsettledDetail(panel,name,iframe){
   return {panel:name,unsettled:true,reported_viewport:Array.isArray(panel.panelViewport)?panel.panelViewport:null,iframe:{width:iframe.clientWidth,height:iframe.clientHeight},frame_viewport:panelFrameViewport(panel),repaint_budget_ms:1500}
 }
-function usabilityPanelPlotDetail(panel,name,region,drawable){
+function measurementPanelPlotDetail(panel,name,region,drawable){
   return {panel:name,axis:!!region.axis,drawable,toolbar_height:region.toolbar_height||0,output_height:region.output_height||0,groups:region.groups||[]}
 }
-function usabilityPanelPlotDrawable(region,inner){
+function measurementPanelPlotDrawable(region,inner){
   return !!region.drawn&&inner.width>0&&inner.height>0
 }
-function usabilityPanelPlotUnsettled(panel,pendingPanels,svgW,svgH){
+function measurementPanelPlotUnsettled(panel,pendingPanels,svgW,svgH){
   return pendingPanels.has(panel)&&(svgW<=0||svgH<=0||panelReportStale(panel))
 }
-function usabilityPanelPlotAssessment(region,inner,req,explicit,svgW,svgH,drawable){
+function measurementPanelPlotAssessment(region,inner,req,svgW,svgH,drawable){
   const tooSmall=!drawable&&(svgW<80||svgH<50)
-  if(tooSmall)return {grade:'unusable',reason_code:'below_min',reason:'Plot drawing area is zero ('+usabilityRound(inner.width)+'×'+usabilityRound(inner.height)+'px); the plot renderer draws nothing when its SVG is smaller than 80×50px (measured '+svgW+'×'+svgH+'px).',suggestion:'Increase the panel height/width; toolbar, output line and axis gutters are excluded from the plot area.'}
-  if(!drawable)return {grade:'normal',reason_code:'empty_data',reason:'No finite samples are plotted yet; the '+svgW+'×'+svgH+'px plot surface meets the renderer minimum and its reserved space is preserved.',suggestion:''}
-  const verdict=usabilityCompare(inner.width,inner.height,req,{explicit})
-  const grade=verdict.grade
-  const normal=grade==='normal'
-  return {grade,reason_code:verdict.reason_code,reason:normal?'Plot drawing area '+usabilityRound(inner.width)+'×'+usabilityRound(inner.height)+'px inside the panel meets its constraint.':'Plot drawing area inside the panel is '+usabilityRound(inner.width)+'×'+usabilityRound(inner.height)+'px after toolbar/output/axis gutters. '+usabilityShortfall(verdict,'Plot area'),suggestion:normal?'':'Increase the chart panel size or free space for the central workspace.'}
+  if(tooSmall)return {disposition:'issue',reason_code:'below_min',code:'plot_area_collapsed',reason:'Plot drawing area is zero ('+measurementRound(inner.width)+'×'+measurementRound(inner.height)+'px); the plot renderer draws nothing when its SVG is smaller than 80×50px (measured '+svgW+'×'+svgH+'px).'}
+  if(!drawable)return {disposition:'measure',reason_code:'empty_data',code:'plot_area_empty_data',reason:'No finite samples are plotted yet; the '+svgW+'×'+svgH+'px plot surface meets the renderer minimum and its reserved space is preserved.'}
+  const verdict=measurementCompare(inner.width,inner.height,req)
+  return {...verdict,code:measurementVerdictCode('plot_area',verdict),reason:(verdict.reason_code==='measured_ok'||verdict.reason_code==='no_requirement')?'Plot drawing area '+measurementRound(inner.width)+'×'+measurementRound(inner.height)+'px inside the panel meets its constraint.':'Plot drawing area inside the panel is '+measurementRound(inner.width)+'×'+measurementRound(inner.height)+'px after toolbar/output/axis gutters. '+measurementShortfall(verdict,'Plot area')}
 }
-function usabilityAuditPanelPlot(panel,iframe,regions,region,name,rootReq,explicit,ctx){
+function measurementAuditPanelPlot(panel,iframe,regions,region,name,rootReq,ctx){
   const inner=region.effective||{width:0,height:0}
   const vpW=iframe.clientWidth,vpH=iframe.clientHeight
-  const req=usabilityPanelPlotRequirement(rootReq,vpW,vpH,inner)
+  const req=measurementPanelPlotRequirement(rootReq,vpW,vpH,inner)
   const svgW=region.svg?.width||0,svgH=region.svg?.height||0
-  const drawable=usabilityPanelPlotDrawable(region,inner)
-  const required=req||usabilityRequired()
-  const size=usabilityPanelPlotSize(region)
-  const effective=usabilityPanelPlotEffective(region,inner)
-  if(usabilityPanelPlotUnsettled(panel,ctx.pendingPanels,svgW,svgH)){
-    ctx.add({id:usabilityPanelPlotId(name,regions,region),component:'plot',region:'plot_area',grade:'uncovered',code:'plot_area_uncovered',reason_code:'not_ready',reason:'Plot metrics are still unsettled (zero-size SVG) after bounded repaint waits; measurement deferred instead of reporting an unusable plot.',suggestion:'',recoverable:null,size,effective,required,detail:usabilityPanelPlotUnsettledDetail(panel,name,iframe)},panel)
+  const drawable=measurementPanelPlotDrawable(region,inner)
+  const required=req||measurementRequired()
+  const size=measurementPanelPlotSize(region)
+  const effective=measurementPanelPlotEffective(region,inner)
+  if(measurementPanelPlotUnsettled(panel,ctx.pendingPanels,svgW,svgH)){
+    ctx.add({id:measurementPanelPlotId(name,regions,region),component:'plot',region:'plot_area',code:'plot_area_not_ready',reason_code:'not_ready',reason:'Plot metrics are still unsettled (zero-size SVG) after bounded repaint waits; no measurement taken.',recoverable:null,size,effective,required,detail:measurementPanelPlotUnsettledDetail(panel,name,iframe)},panel,null,'unverified')
     return
   }
-  const assessment=usabilityPanelPlotAssessment(region,inner,req,explicit,svgW,svgH,drawable)
-  ctx.add({id:usabilityPanelPlotId(name,regions,region),component:'plot',region:'plot_area',grade:assessment.grade,code:'plot_area_'+assessment.grade,reason_code:assessment.reason_code,reason:assessment.reason,suggestion:assessment.suggestion,recoverable:null,
-    size,effective,required,detail:usabilityPanelPlotDetail(panel,name,region,drawable)},panel)
+  const assessment=measurementPanelPlotAssessment(region,inner,req,svgW,svgH,drawable)
+  ctx.add({id:measurementPanelPlotId(name,regions,region),component:'plot',region:'plot_area',code:assessment.code,reason_code:assessment.reason_code,reason:assessment.reason,recoverable:null,
+    size,effective,required,detail:measurementPanelPlotDetail(panel,name,region,drawable)},panel,null,assessment.disposition)
 }
-function usabilityAuditPanelViewport(panel,name,iframe,rootReq,explicit,ctx){
+function measurementAuditPanelViewport(panel,name,iframe,rootReq,ctx){
   const vpW=iframe.clientWidth,vpH=iframe.clientHeight
-  const verdict=usabilityCompare(vpW,vpH,rootReq,{explicit})
-  ctx.add({id:name,component:'custom_panel',region:'panel_viewport',grade:verdict.grade,code:'panel_viewport_'+verdict.grade,reason_code:verdict.reason_code,
-    reason:verdict.grade==='normal'?'Panel viewport '+vpW+'×'+vpH+'px meets its content constraint.':'Panel viewport is '+vpW+'×'+vpH+'px. '+usabilityShortfall(verdict,'Panel viewport'),
-    suggestion:verdict.grade==='normal'?'':'Increase the custom panel area or reduce surrounding chrome.',recoverable:null,size:{width:vpW,height:vpH},effective:{width:vpW,height:vpH},required:rootReq},panel)
+  const verdict=measurementCompare(vpW,vpH,rootReq)
+  ctx.add({id:name,component:'custom_panel',region:'panel_viewport',code:measurementVerdictCode('panel_viewport',verdict),reason_code:verdict.reason_code,
+    reason:(verdict.reason_code==='measured_ok'||verdict.reason_code==='no_requirement')?'Panel viewport '+vpW+'×'+vpH+'px meets its content constraint.':'Panel viewport is '+vpW+'×'+vpH+'px. '+measurementShortfall(verdict,'Panel viewport'),
+    recoverable:null,size:{width:vpW,height:vpH},effective:{width:vpW,height:vpH},required:rootReq},panel,null,verdict.disposition)
 }
-function usabilityAuditPanelPlots(panel,iframe,regions,name,rootReq,explicit,ctx){
+function measurementAuditPanelPlots(panel,iframe,regions,name,rootReq,ctx){
   for(const region of regions){
     if(region.kind!=='plot')continue
-    usabilityAuditPanelPlot(panel,iframe,regions,region,name,rootReq,explicit,ctx)
+    measurementAuditPanelPlot(panel,iframe,regions,region,name,rootReq,ctx)
   }
-  if(!regions.some(region=>region.kind==='plot')&&panel.dataset.mode==='fill'&&rootReq)usabilityAuditPanelViewport(panel,name,iframe,rootReq,explicit,ctx)
+  if(!regions.some(region=>region.kind==='plot')&&panel.dataset.mode==='fill'&&rootReq)measurementAuditPanelViewport(panel,name,iframe,rootReq,ctx)
 }
-function usabilityPanelFieldKind(field){
+function measurementPanelFieldKind(field){
   return ['button','input','select','textarea','a','summary','corig-button'].includes(String(field.kind||'').toLowerCase())
 }
-function usabilityPanelFieldVisible(field){
+function measurementPanelFieldVisible(field){
   return field.visible&&!field.locked
 }
-function usabilityPanelFieldSkip(field){
+function measurementPanelFieldSkip(field){
   return field.scroll_clipped||field.transient_covered
 }
-function usabilityPanelFieldId(name,field){
+function measurementPanelFieldId(name,field){
   return name+'.'+(field.id||'')
 }
-function usabilityPanelFieldOffscreen(x,y,w,h,frameRect){
+function measurementPanelFieldOffscreen(x,y,w,h,frameRect){
   return x+w<=0||y+h<=0||x>=frameRect.width||y>=frameRect.height
 }
-function usabilityPanelFieldClip(fid,w,h,effective,field,hostRect,ctx){
+function measurementPanelFieldClip(fid,w,h,effective,field,hostRect,ctx){
   const reason='Panel control center lies outside a clipping ancestor inside the panel'+(field.clip_by?' ('+field.clip_by+')':'')+'; it is clipped rather than covered by an unrelated overlay and no scrollable ancestor inside the panel could bring it into view.'
-  ctx.add({id:fid,component:'custom_panel',region:'panel_action',grade:'uncovered',code:'composite_action_uncovered',reason_code:'clipped',reason,suggestion:'',recoverable:null,size:{width:w,height:h},effective,required:usabilityRequired()},null,hostRect)
+  ctx.add({id:fid,component:'custom_panel',region:'panel_action',code:'composite_action_clipped',reason_code:'clipped',reason,recoverable:null,size:{width:w,height:h},effective,required:measurementRequired()},null,hostRect,'unverified')
 }
-function usabilityPanelFieldNormal(fid,w,h,effective,hostRect,ctx){
-  ctx.add({id:fid,component:'custom_panel',region:'panel_action',grade:'normal',code:'composite_action_normal',reason_code:'measured_ok',reason:'Panel control is visible, unlocked and top-most at its center point.',suggestion:'',recoverable:null,size:{width:w,height:h},effective,required:usabilityRequired()},null,hostRect)
+function measurementPanelFieldNormal(fid,w,h,effective,hostRect,ctx){
+  ctx.add({id:fid,component:'custom_panel',region:'panel_action',code:'composite_action_measured',reason_code:'measured_ok',reason:'Panel control is visible, unlocked and top-most at its center point.',recoverable:null,size:{width:w,height:h},effective,required:measurementRequired()},null,hostRect,'measure')
 }
-function usabilityPanelFieldObscured(fid,w,h,effective,field,hostRect,ctx){
-  ctx.add({id:fid,component:'custom_panel',region:'panel_action',grade:'unusable',code:'composite_action_unusable',reason_code:'obscured',reason:'Panel control center is covered by '+field.obscured_by+' inside the panel.',suggestion:'Remove the covering element or move the primary action so it is hit-testable.',recoverable:null,size:{width:w,height:h},effective:{...effective,obscured_by:field.obscured_by},required:usabilityRequired()},null,hostRect)
+function measurementPanelFieldObscured(fid,w,h,effective,field,hostRect,ctx){
+  ctx.add({id:fid,component:'custom_panel',region:'panel_action',code:'composite_action_obscured',reason_code:'obscured',reason:'Panel control center is covered by '+field.obscured_by+' inside the panel.',recoverable:null,size:{width:w,height:h},effective:{...effective,obscured_by:field.obscured_by},required:measurementRequired()},null,hostRect,'issue')
 }
-function usabilityPanelFieldMissing(fid,w,h,effective,field,offscreen,hostRect,ctx){
+function measurementPanelFieldMissing(fid,w,h,effective,field,offscreen,hostRect,ctx){
   const byAncestor=!offscreen&&!!field.covered_by_ancestor
   const reason_code=offscreen?'offscreen':(byAncestor?'covered_by_ancestor':'no_hit')
   const reason=offscreen?'Panel control lies outside the iframe viewport and may need scrolling.':(byAncestor?'Panel control center resolves to its own layout wrapper ('+field.covered_by_ancestor+') rather than an unrelated overlay; clipping or pointer-events need review.':'Panel control center could not be hit-tested (covered by a transient layer or not hit-testable).')
-  ctx.add({id:fid,component:'custom_panel',region:'panel_action',grade:'uncovered',code:'composite_action_uncovered',reason_code,reason,suggestion:'',recoverable:null,size:{width:w,height:h},effective,required:usabilityRequired()},null,hostRect)
+  ctx.add({id:fid,component:'custom_panel',region:'panel_action',code:offscreen?'composite_action_offscreen_or_scrolled':(byAncestor?'composite_action_covered_by_ancestor':'composite_action_unverified'),reason_code,reason,recoverable:null,size:{width:w,height:h},effective,required:measurementRequired()},null,hostRect,'unverified')
 }
-function usabilityAuditPanelField(field,name,iframe,frameRect,ctx){
-  if(!usabilityPanelFieldVisible(field))return
-  if(!usabilityPanelFieldKind(field))return
-  const fid=usabilityPanelFieldId(name,field)
+function measurementAuditPanelField(field,name,iframe,frameRect,ctx){
+  if(!measurementPanelFieldVisible(field))return
+  if(!measurementPanelFieldKind(field))return
+  const fid=measurementPanelFieldId(name,field)
   const [x,y,w,h]=field.rect
   const hostRect=[frameRect.left+x,frameRect.top+y,w,h]
-  const offscreen=usabilityPanelFieldOffscreen(x,y,w,h,frameRect)
-  const effective={width:usabilityRound(w),height:usabilityRound(h),x:usabilityRound(x),y:usabilityRound(y)}
+  const offscreen=measurementPanelFieldOffscreen(x,y,w,h,frameRect)
+  const effective={width:measurementRound(w),height:measurementRound(h),x:measurementRound(x),y:measurementRound(y)}
   // Ordinary scrolling or a transient overlay inside the panel is not a defect and not probed here.
-  if(usabilityPanelFieldSkip(field))return
-  if(field.clip_clipped&&field.hit!==true){usabilityPanelFieldClip(fid,w,h,effective,field,hostRect,ctx);return}
-  if(field.hit===true){usabilityPanelFieldNormal(fid,w,h,effective,hostRect,ctx);return}
-  if(field.obscured_by){usabilityPanelFieldObscured(fid,w,h,effective,field,hostRect,ctx);return}
-  if(offscreen||!field.hit)usabilityPanelFieldMissing(fid,w,h,effective,field,offscreen,hostRect,ctx)
+  if(measurementPanelFieldSkip(field))return
+  if(field.clip_clipped&&field.hit!==true){measurementPanelFieldClip(fid,w,h,effective,field,hostRect,ctx);return}
+  if(field.hit===true){measurementPanelFieldNormal(fid,w,h,effective,hostRect,ctx);return}
+  if(field.obscured_by){measurementPanelFieldObscured(fid,w,h,effective,field,hostRect,ctx);return}
+  if(offscreen||!field.hit)measurementPanelFieldMissing(fid,w,h,effective,field,offscreen,hostRect,ctx)
 }
-function usabilityAuditPanelFields(panel,name,iframe,ctx){
+function measurementAuditPanelFields(panel,name,iframe,ctx){
   const fields=Array.isArray(panel.panelControls)?panel.panelControls:[]
   const frameRect=iframe.getBoundingClientRect()
-  for(const field of fields)usabilityAuditPanelField(field,name,iframe,frameRect,ctx)
+  for(const field of fields)measurementAuditPanelField(field,name,iframe,frameRect,ctx)
 }
-function usabilityPanelRootRequirement(panel,reading){
-  return panel.dataset.mode==='fill'?usabilityRequirement(panel,reading):null
+function measurementPanelRootRequirement(panel,reading){
+  return panel.dataset.mode==='fill'?measurementRequirement(panel,reading):null
 }
-function usabilityPanelExplicit(panel){
-  return !!(panel.style.width&&panel.style.width!=='100%'||panel.style.height&&panel.style.height!=='100%'||panel.closest('[data-side-width-explicit]'))
-}
-function usabilityAuditPanel(panel,ctx){
+function measurementAuditPanel(panel,ctx){
   const name=panel.dataset.name
   if(!name)return
   const iframe=panel.querySelector('iframe')
@@ -2341,41 +2322,42 @@ function usabilityAuditPanel(panel,ctx){
   const probe=panelProbe(panel)
   if(probe.reason)return
   const regions=Array.isArray(panel.panelRegions)?panel.panelRegions:[]
-  const rootReq=usabilityPanelRootRequirement(panel,ctx.reading)
-  const explicit=usabilityPanelExplicit(panel)
-  usabilityAuditPanelPlots(panel,iframe,regions,name,rootReq,explicit,ctx)
-  usabilityAuditPanelFields(panel,name,iframe,ctx)
+  const rootReq=measurementPanelRootRequirement(panel,ctx.reading)
+  measurementAuditPanelPlots(panel,iframe,regions,name,rootReq,ctx)
+  measurementAuditPanelFields(panel,name,iframe,ctx)
 }
-function usabilityAuditPanels(ctx){
+function measurementAuditPanels(ctx){
   // 5. Sandboxed custom panels: real corig-plot drawing bands and composite action reachability.
   for(const panel of ctx.nodes){
     if(!panel.panelCall||!ctx.shown(panel)||panel.closest('[inert]'))continue
-    usabilityAuditPanel(panel,ctx)
+    measurementAuditPanel(panel,ctx)
   }
 }
-function usabilityAuditSummary(ctx,issues,warnings,markUnverified){
-  // Grade summary and mirrors into the existing report structure.
-  const {checks,positions}=ctx
-  const summary={unusable:0,quality_risk:0,uncovered:0,normal:0,total:checks.length}
+function measurementAuditSummary(ctx,issues,warnings,markUnverified){
+  // Mirror objective findings into the existing report structure.
+  const {checks,positions,dispositions}=ctx
   for(const check of checks){
-    summary[check.grade]++
-    if(check.grade==='normal')continue
+    const disposition=dispositions.get(check)||'measure'
+    if(disposition==='measure')continue
+    if(disposition==='unverified'){
+      markUnverified(check.id,[{panel:check.id,reason:'uncovered',detail:check.reason,code:check.code,component:check.component,region:check.region}])
+      continue
+    }
     const at=positions.get(check)||[0,0,check.size.width,check.size.height]
-    const mirror={...check,at,usability:true}
-    if(check.grade==='unusable')issues.push(mirror)
-    else if(check.grade==='quality_risk')warnings.push(mirror)
-    else markUnverified(check.id,[{panel:check.id,reason:'uncovered',detail:check.reason,code:check.code,component:check.component,region:check.region}])
+    const mirror={...check,at,measurement:true}
+    if(disposition==='issue')issues.push(mirror)
+    else warnings.push(mirror)
   }
-  return {version:usabilityVersion,summary,checks}
+  return {version:measurementsVersion,items:checks}
 }
-function auditUsability(issues,warnings,markUnverified,nodes,options={}){
-  const ctx=usabilityAuditContext(nodes,options)
-  usabilityAuditWorkspaces(ctx)
-  usabilityAuditEditors(ctx)
-  usabilityAuditDataViews(ctx)
-  usabilityAuditPlots(ctx)
-  usabilityAuditPanels(ctx)
-  return usabilityAuditSummary(ctx,issues,warnings,markUnverified)
+function auditMeasurements(issues,warnings,markUnverified,nodes,options={}){
+  const ctx=measurementAuditContext(nodes,options)
+  measurementAuditWorkspaces(ctx)
+  measurementAuditEditors(ctx)
+  measurementAuditDataViews(ctx)
+  measurementAuditPlots(ctx)
+  measurementAuditPanels(ctx)
+  return measurementAuditSummary(ctx,issues,warnings,markUnverified)
 }
 let layoutVersion=0
 async function settle(cmd,paint){

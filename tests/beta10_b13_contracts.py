@@ -877,7 +877,7 @@ def verify_contract():
     usage = (REPO / "docs" / "USAGE.md").read_text("utf8")
     skill = (REPO / "skills" / "corig-app" / "SKILL.md").read_text("utf8")
     review = (REPO / "skills" / "corig-review" / "SKILL.md").read_text("utf8")
-    for term in ("--summary-only", "--issues", "--details", "--evidence", "coverage_layers", "project_completion", "business_complete", "steps_detail", "failure_page"):
+    for term in ("--summary-only", "--issues", "--details", "--evidence", "coverage_layers", "project_completion", "steps_detail", "failure_page"):
         check("verify", term in usage, ("USAGE missing", term))
     check("verify", "仅证明请求范围" in skill and "coverage_layers" in skill and "project_completion=not_evaluated" in skill, skill[skill.find("VERIFY"):skill.find("FINISH")][:1200])
     check("verify", "project_completion=not_evaluated" in review and "coverage_layers" in review and "--details" in review, review[:3200])
@@ -914,9 +914,9 @@ def verify_contract():
     check("verify", layers.get("version") == 1 and layers.get("applies_to") == "request_scope" and layers.get("project_completion") == "not_evaluated", layers)
     check("verify", layers.get("static") == "verified" and layers.get("ui") == "inspected" and layers.get("visual") == "captured", layers)
     check("verify", layers.get("interaction") == "uncovered" and layers.get("business") == "uncovered" and layers.get("data_export") == "uncovered" and layers.get("hardware") == "uncovered" and layers.get("delivery") == "not_applicable", layers)
-    check("verify", layers.get("business_complete") is False and layers.get("business") == "uncovered" and layers.get("hardware") == "uncovered" and layers.get("delivery") == "not_applicable", layers)
+    check("verify", "business_complete" not in layers and layers.get("business") == "uncovered" and layers.get("hardware") == "uncovered" and layers.get("delivery") == "not_applicable", layers)
     check("verify", not ({"not_applicable", "uncovered", "failed"} & set(layers)), {"derived arrays must stay absent": layers})
-    check("verify", {"version", "applies_to", "project_completion", "request_complete", "business_complete", "static", "ui", "visual", "interaction", "business", "data_export", "delivery", "hardware"} <= set(layers), layers)
+    check("verify", {"version", "applies_to", "project_completion", "request_complete", "static", "ui", "visual", "interaction", "business", "data_export", "delivery", "hardware"} <= set(layers), layers)
     check("verify", fresh.get("report_mode") == "full" and fresh.get("executed", 0) > 0 and fresh.get("reused") is False and fresh.get("failed") == 0 and fresh.get("unverified_count") == 0 and fresh.get("not_covered_count") == 0 and fresh.get("state_trusted") is True and fresh.get("execution_ok") is True, {k: fresh.get(k) for k in ("report_mode", "executed", "reused", "failed", "unverified_count", "not_covered_count", "state_trusted", "execution_ok")})
     check("verify", (proof / "manifest.json").is_file() and bool(fresh.get("evidence")), (proof, fresh.get("evidence")))
     # Reuse the same evidence through every receipt mode; only presentation changes.

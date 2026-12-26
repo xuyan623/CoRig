@@ -193,11 +193,12 @@ def unit_web_command_roundtrip():
 
 def unit_check_projection():
     h = Harness(serial_model(visible=False, reachable=True))
-    h.model.update(issues=[], warnings=[], usability={"version": 1}, panel_diagnostics={})
+    h.model.update(issues=[], warnings=[], measurements={"version": 1, "items": []}, panel_diagnostics={})
     result = I._web_command(h.app(), h.exchange, h.frame, h.snapshot, h.perform,
                             {"action": "check"}, False)
     assert "composites" in result and len(result["composites"]) == 5
-    assert "usability" in result and "panel_diagnostics" in result
+    assert "measurements" in result and "panel_diagnostics" in result
+    assert "usability" not in result and "advice" not in result
 
 
 class NoopHarness(Harness):

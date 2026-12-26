@@ -171,7 +171,7 @@ python -B tests/lab/test_temp.py
 - 附加原工程布局回归时同时设置 `CORIG_SCOPE_SOURCE`（已审核工程副本目录）和 `CORIG_SCOPE_SHA256`（事前确认的 main.py SHA-256）。只复制 main.py 和 corig.toml，源码指纹不符时停止。常规测试不设置这两个变量。
 - `beta10_b12_cli_discovery` 覆盖 B7 紧凑 describe（多目标去重/未知隔离、`--brief`/`--brief --guide`/单独 `--guide` 与深层开关）和 B9 结构化错误（离线/实例动词边界、未知动作列控件实际动词、无效/不存在实例、复合目标错误）及真实 PowerShell 5.1/7 输入的 UTF-8/BOM/GBK/UTF-16 编码边界。`beta10_b12_contracts` 无需界面，可选传隔离候选 kit 以加载候选 SDK（省略则用工作区源码）；以可执行断言检查 B8 公开 SDK 契约：row/column 轨道、select 动态选项、table on_selection、history_stats、逻辑状态、Series/History 容量与时间、ParameterBatch pending/ACK/actual/重试、Serial/Terminal 回环、SecondaryWindow 状态枚举与文档配对，不打开真实端口。`beta10_b12_components` 需要 Pillow 与候选 `corig.exe`，在独立数据目录启动候选真实界面并截图核对 row/column 像素轨道、select 动态选项、table 窄容器列宽与选择、history_stats、动态显示状态、ParameterBatch、Serial/Terminal 表面与副窗口生命周期；不访问真实串口或已安装状态。
 - `beta10_b12_receipts` 用合成会话和隔离夹具核对 B6/B3 回执字段、模式、starter、issues、截断、Lab metrics 与证据聚合；`beta10_b12_composite` 检查 B5 后端解析、动作确认与错误码，并在隔离 kit 的真实 WebView DOM 上运行回环串口的复合目标操作（不是实物串口）；`beta10_b12_windows` 在隔离 kit 上以真实原生窗口和独立用户目录检查 B12 隐藏/可见环境、副窗显隐/关闭/重开、主窗退出释放、启动器身份/独立存续与 worker/宿主标识。
-- `beta10_b12_verify` 在候选 kit 与真实隐藏 WebView2 上检查 B3 可用性分级/空数据/显式覆盖/business_state 和 B4 静默超时诊断；受控 Chrome 合成 DOM 夹具（加载候选真实 `web/inspection.js`/`layout.js`，无工程特判）覆盖 `workspace_center_unusable/below_min`（可恢复）、`plot_area_unusable/below_min`、空数据 `normal/empty_data` 与显式覆盖降级，原样工程由布局先保中心通常只呈质量风险/未覆盖，不强制制造严重挤压。以 headless Chrome 驱动候选 `web/panels.js` 的 MessageChannel/iframe 生命周期（隐藏取消、卸载/重挂载、目标替换、迟到应答、真实超时、关闭窗口）与重复挂载无泄漏；真实 WebView2 只覆盖其中超时/可用性场景，headless 结果不冒充完整原生窗口回归。原样隔离副本（如 003、006、H7 中间状态）只作回归样例，不固定尺寸/次数结论，以最终集成复验为准。`beta10_b12_skills` 复验最终技能、真实 CLI 契约、隔离安装与篡改检测；B10 技能修改后还运行 `tests/app_skill.py`。`beta10_b12_layout` 覆盖 B1/B2 真实布局、最小中央尺寸声明、侧栏折叠恢复与键盘/折叠入口（页面规则见[界面设计](../design/UI.md)）。`tests/lab/test_temp.py` 覆盖 B11 的 `.lab/tmp` 边界、junction/符号链接拒绝、受控清理与归档排除；无创建文件符号链接权限时该子用例跳过，junction 用例已执行。
+- `beta10_b12_verify` 在候选 kit 与真实隐藏 WebView2 上检查 B3 客观测量/空数据/business_state 和 B4 静默超时诊断（显式宽度不再改变同一事实判定）；受控 Chrome 合成 DOM 夹具（加载候选真实 `web/inspection.js`/`layout.js`，无工程特判）覆盖工作区中央与绘图面低于最小、空数据只记测量、低于偏好只记测量，以及表格高度低于声明最小且宽度达标的 `table_area_below_min` 警告/宽度不足硬错误/浏览区遮挡，原样工程由布局先保中心通常只有偏好不足或未验证测量，不强制制造严重挤压。以 headless Chrome 驱动候选 `web/panels.js` 的 MessageChannel/iframe 生命周期（隐藏取消、卸载/重挂载、目标替换、迟到应答、真实超时、关闭窗口）与重复挂载无泄漏；真实 WebView2 只覆盖其中超时/可用性场景，headless 结果不冒充完整原生窗口回归。原样隔离副本（如 003、006、H7 中间状态）只作回归样例，不固定尺寸/次数结论，以最终集成复验为准。`beta10_b12_skills` 复验最终技能、真实 CLI 契约、隔离安装与篡改检测；B10 技能修改后还运行 `tests/app_skill.py`。`beta10_b12_layout` 覆盖 B1/B2 真实布局、最小中央尺寸声明、侧栏折叠恢复与键盘/折叠入口（页面规则见[界面设计](../design/UI.md)）。`tests/lab/test_temp.py` 覆盖 B11 的 `.lab/tmp` 边界、junction/符号链接拒绝、受控清理与归档排除；无创建文件符号链接权限时该子用例跳过，junction 用例已执行。
 - 上述部分结果来自隔离候选 kit；隔离/离线/隐藏/模拟与临时副本结果不写成最终候选通过、真机结果或用户验收。最终 `dist/CoRig` 打包与整体复验由 lead 在正式构建后执行。
 
 ## Beta 10 回执回归
@@ -179,3 +179,19 @@ python -B tests/lab/test_temp.py
 使用临时签名候选包和隔离 CORIG_DATA，执行 tests/beta10_b12_receipts.py、tests/beta10_b12_integration.py、tests/lab/test_lab.py 和 tests/beta10_b12_contracts.py。仅 contracts 传入工具包目录。工程副本用 verify --copy，记录原始输出字节数，用 --evidence 对同一证据核对 --details 与默认回执的结论、计数和缺口。Lab 离线测试不提交模型请求。
 
 改动 host 的源文件或头文件后先执行 `./dev.ps1 build`，再执行 `./dev.ps1 release`。后者封装已有宿主。工具包包含的文档变更后也应重新打包并执行 `./dev.ps1 check`。传入隔离工具包目录运行 tests/beta10_b12_cli_discovery.py 和 tests/beta10_final_scope.py，覆盖原生与隔离会话的分页、长步骤索引和同证据复核。普通成功、部分覆盖、失败输出分别以 2、4、8 KiB 为优化目标，问题总数与真实缺口优先。补图回归检查 report.json 的 supplement、capture.witnessed、原始页面与文件，并核对恢复失败和跨范围负例。
+
+## Beta 11 回归
+
+```powershell
+python -B tests/beta11_authoring.py
+python -B tests/beta11_cache.py
+python -B tests/beta11_desktop.py
+python -B tests/beta10_b12_receipts.py
+python -B tests/beta10_b13_skills.py
+python -B tests/public_docs.py
+```
+
+- `beta11_authoring` 从源码运行（无 kit/WebView），覆盖离线 `ui check` 与 live `--app` 分派、capture/check 的 `--pages`/`--all-pages` 声明页加载、具名页面探路与正式检查同失败一一配对去重（同源/不同 scope 独立错误保留）、未选页不归因、`--evidence latest` 无快照/损坏失败回执、旧上下文证据历史不适用回执与 measurements 回执切换；假隐藏实例传输只返回罐头观测，不接触设备、网络或用户数据。
+- `beta11_cache` 在 `build/tmp` 隔离 `CORIG_DATA` 下覆盖存储显式清理：只回收带 `.corig-cache` 标记的受管验证缓存中每工程单池超出最近 8 份的已发布快照，保护最新 8 份、未完成预留、无清单、非受管目录、用户 `--output` 输出与链接，失败不静默误报；并覆盖自动 publish 与显式 clean 共用同一安全淘汰路径（publish 淘汰失败不中断发布、clean 只回收超出最近 8 份的超额快照）。
+- `beta11_desktop` 在隔离 `CORIG_DATA` 下覆盖共享只读运行时解析（启动才由 `versions.select` 登记、检查零写入）与持久快捷方式图标（`data/icons/<sha256>.ico` 内容寻址写入；`shortcut --check` 核对 IconLocation、文件内容、ICO 结构与系统提取，旧缓存引用、缺失、被替换、坏结构与无效索引报错）；每用例只在临时树建可丢弃 `.lnk`，不接触真实桌面/开始菜单。只读核对结果不代表资源管理器实际显示、双击运行或签名验收，须另行实测后才可声称通过。
+- 旧 Beta 10 回执/校验测试已按单轨 measurements 修订（旧四级形状只在历史证据只读夹具中出现）；最终候选仍以正式构建重建后复验为准，本节不声称未跑测试通过，不访问真实设备或发送模型请求。

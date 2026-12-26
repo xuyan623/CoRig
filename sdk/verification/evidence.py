@@ -250,6 +250,9 @@ def affected_layers(row,changed,current):
     return affected
 
 
+# Legacy Beta 10 usability grades: read-only validation for historical evidence
+# rows only. New rows carry objective measurements (validate_measurements);
+# historical rows are never rewritten and these rules are never relaxed.
 USABILITY_GRADES=("unusable","quality_risk","uncovered","normal")
 
 
@@ -258,7 +261,7 @@ def _number(value):
 
 
 def validate_usability(value):
-    """Validate the renderer evidence envelope without reinterpreting its grades."""
+    """Legacy read-only: validate a Beta 10 usability envelope; never rewrite it."""
     if not isinstance(value,dict) or type(value.get("version")) is not int or value["version"]!=1:
         raise ValueError("Invalid evidence or changed environment")
     summary=value.get("summary");checks=value.get("checks")
@@ -291,9 +294,71 @@ def validate_usability(value):
         raise ValueError("Invalid evidence or changed environment")
 
 
-def validate_row(folder,index,row,context):
-    """Reject malformed rows, changed context, replay inputs and altered retained pictures."""
-    if not isinstance(row,dict) or row.get("context_sha256")!=context or row.get("verdict") not in ("passed","failed","partial"):
+# Historical callers/tests may import the legacy validator by its new name.
+validate_legacy_usability=validate_usability
+
+
+# Objective-measurement field whitelists, mirroring the renderer audit in
+# web/inspection.js (measurementCheck and its per-surface effective builders).
+_MEASUREMENT_TEXT_FIELDS=("id","component","region","code","reason_code","reason")
+_MEASUREMENT_SIZE_FIELDS={"width","height"}
+_MEASUREMENT_REQUIRED_FIELDS={"min_width","min_height","preferred_width","preferred_height","source"}
+# effective is deliberately not key-whitelisted: each renderer surface adds
+# its own measured extensions (workspace sources, editor padding metrics,
+# table row counts, canvas/overlay sizes, panel x/y/obscured_by, groups).
+# Only width/height are required to be non-negative numbers (see below).
+
+
+def validate_measurements(value):
+    """Validate objective measurement evidence; grades/suggestions are refused."""
+    if (not isinstance(value,dict) or type(value.get("version")) is not int or value["version"]!=1
+            or not set(value)<={"version","items","sources"}
+            or not isinstance(value.get("items"),list)):
+        raise ValueError("Invalid evidence or changed environment")
+    if "sources" in value:
+        if not isinstance(value["sources"],list):
+            raise ValueError("Invalid evidence or changed environment")
+        for source in value["sources"]:
+            if (not isinstance(source,dict)
+                    or ("count" in source and (type(source["count"]) is not int or source["count"]<0))
+                    or ("report" in source and (type(source["report"]) is not int or source["report"]<0))):
+                raise ValueError("Invalid evidence or changed environment")
+    required=("id","component","region","code","reason_code","reason",
+              "recoverable","size","effective","required")
+    allowed={*required,"detail"}
+    for item in value["items"]:
+        if not isinstance(item,dict) or set(item)-allowed or any(key not in item for key in required):
+            raise ValueError("Invalid evidence or changed environment")
+        if any(not isinstance(item[key],str) or not item[key] for key in _MEASUREMENT_TEXT_FIELDS):
+            raise ValueError("Invalid evidence or changed environment")
+        if item["recoverable"] is not None and type(item["recoverable"]) is not bool:
+            raise ValueError("Invalid evidence or changed environment")
+        size=item["size"]
+        if (not isinstance(size,dict) or set(size)!=_MEASUREMENT_SIZE_FIELDS
+                or any(not _number(size[key]) for key in _MEASUREMENT_SIZE_FIELDS)):
+            raise ValueError("Invalid evidence or changed environment")
+        effective=item["effective"]
+        if (not isinstance(effective,dict)
+                or any(not _number(effective.get(key)) for key in ("width","height"))):
+            raise ValueError("Invalid evidence or changed environment")
+        required_row=item["required"]
+        if (not isinstance(required_row,dict) or set(required_row)-_MEASUREMENT_REQUIRED_FIELDS
+                or required_row.get("source") not in ("declared","derived","explicit","unknown","content","default")
+                or any(key in required_row and required_row[key] is not None and not _number(required_row[key])
+                       for key in ("min_width","min_height","preferred_width","preferred_height"))):
+            raise ValueError("Invalid evidence or changed environment")
+        if "detail" in item and not isinstance(item["detail"],dict):
+            raise ValueError("Invalid evidence or changed environment")
+
+
+def _validate_row_body(folder,index,row):
+    """Validate one saved row structure and retained-file integrity.
+
+    The review-context equality check lives in validate_row; this body is
+    shared with historical_evidence, which must prove that intact old rows
+    really hold up on their file bytes without treating them as current.
+    """
+    if not isinstance(row,dict) or row.get("verdict") not in ("passed","failed","partial"):
         raise ValueError("Invalid evidence or changed environment")
     steps_digest=row.get("steps_sha256")
     if steps_digest is not None and (not isinstance(steps_digest,str) or len(steps_digest)!=64
@@ -301,6 +366,8 @@ def validate_row(folder,index,row,context):
         raise ValueError("Invalid evidence or changed environment")
     if "usability" in row:
         if row["usability"] is not None:validate_usability(row["usability"])
+    if "measurements" in row:
+        if row["measurements"] is not None:validate_measurements(row["measurements"])
     if "panel_diagnostics" in row and not isinstance(row["panel_diagnostics"],dict):
         raise ValueError("Invalid evidence or changed environment")
     reasons=row.get("unverified_reasons")
@@ -311,7 +378,9 @@ def validate_row(folder,index,row,context):
         for item in reasons:
             # B3 adds machine fields to its own new uncovered reasons. Legacy
             # reasons remain valid unchanged; unknown extension keys are refused.
-            optional={"code","component","region","control"}
+            # Objective measurement reasons may also carry reason_code; the
+            # legacy optional fields stay accepted, nothing is relaxed.
+            optional={"code","reason_code","component","region","control"}
             if (not isinstance(item,dict) or not {"panel","reason","detail"}<=set(item)
                     or not set(item)<={"panel","reason","detail"}|optional
                     or not isinstance(item["panel"],str) or not item["panel"]
@@ -360,6 +429,40 @@ def validate_row(folder,index,row,context):
         if hashlib.sha256(Path(source["path"]).read_bytes()).hexdigest()!=source["sha256"]:
             raise ValueError("Replay input changed")
     return row
+
+
+def validate_row(folder,index,row,context):
+    """Reject malformed rows, changed context, replay inputs and altered retained pictures."""
+    if not isinstance(row,dict) or row.get("context_sha256")!=context:
+        raise ValueError("Invalid evidence or changed environment")
+    return _validate_row_body(folder,index,row)
+
+
+def historical_evidence(folder,context):
+    """Prove saved rows are structurally intact without trusting their context.
+
+    Every row must carry a well-formed review-context digest and pass the
+    same structural and retained-file checks as validate_row (actual byte
+    hashes for report.json/index.html/PNGs, checkpoint bindings and replay
+    inputs). The stored context is only compared for reporting; a mismatch
+    means the evidence is historical and must never be reused as current.
+    Raises ValueError/OSError on malformed or tampered evidence.
+    """
+    saved=json.loads((folder/"manifest.json").read_text("utf8"))
+    if not isinstance(saved,list) or not saved:
+        raise ValueError("Invalid evidence or changed environment")
+    contexts=[]
+    for index,row in enumerate(saved):
+        if not isinstance(row,dict):
+            raise ValueError("Invalid evidence or changed environment")
+        row_context=row.get("context_sha256")
+        if (not isinstance(row_context,str) or len(row_context)!=64
+                or any(char not in "0123456789abcdef" for char in row_context)):
+            raise ValueError("Invalid evidence or changed environment")
+        contexts.append(row_context)
+        _validate_row_body(folder,index,row)
+    return dict(integrity="verified",context_match=all(item==context for item in contexts),
+                rows=len(saved),contexts=sorted(set(contexts)))
 
 
 def load_evidence(folder,digest,context,impact=None):

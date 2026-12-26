@@ -687,9 +687,6 @@ function layout(parent,s,params){
         for(const side of sides){
           const node=region(side)
           bounds[side]=workspaceBounds(side,spec,rawWidth||innerWidth||1200)
-          const explicitSide=Math.abs(bounds[side].preferred-(side==='left'?234:286))>0.5||userWidth[side]!=null
-          if(explicitSide)node.dataset.sideWidthExplicit='true'
-          else delete node.dataset.sideWidthExplicit
           const nodeCss=getComputedStyle(node)
           const nodeBorderX=(parseFloat(nodeCss.borderLeftWidth)||0)+(parseFloat(nodeCss.borderRightWidth)||0)
           if(!node.hidden&&node.offsetWidth)sideScroll[side]=Math.max(0,node.offsetWidth-node.clientWidth-nodeBorderX)
@@ -1004,9 +1001,9 @@ function layout(parent,s,params){
         else node.style.removeProperty('flex-shrink')
       }
       const available=layoutContentWidth(host)
-      // Secondary actions keep their narrow-host compact contract (below the 780px
-      // workspace breakpoint) even when a short row fits; wide hosts only fold on overflow.
-      render(available<780||required>available+0.5)
+      // Fold only on measured overflow: a narrow host that still fits the
+      // intrinsic row keeps its secondary actions inline.
+      render(required>available+0.5)
     }
     const reflow=()=>{
       if(!el.isConnected)return

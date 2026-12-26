@@ -79,11 +79,13 @@ def parse_selector(raw):
 
 def validate_options(o, *, ui=False):
     """Validate page selector combinations before any hidden process is started."""
-    if getattr(o, "traverse_all", False):
+    # verify spells the flag traverse_all; the ui parser spells it all_pages.
+    if getattr(o, "traverse_all", False) or getattr(o, "all_pages", False):
         if getattr(o, "pages", None) is not None:
             raise ValueError("Choose --pages or --all-pages, not both")
         o.pages = ["all"]
         o.traverse_all = False
+        o.all_pages = False
     request = parse_selector(getattr(o, "pages", None))
     o.page_request = request
     if request != "list":
@@ -207,6 +209,9 @@ class _Walker:
         self.declared_by_id = {row["id"]: row for row in declared}
         self.size = self.theme = self.language = None
         self.error_log = []; self.state_broken = None; self.profiles = []; self._profile = None
+        # Leading error_log entries inherited from the listing probe (named-page
+        # runs only); summary() pairs formal errors against these one-to-one.
+        self._inherited_error_count = 0
         self.initial_appearance = None; self._appearance_changed = False
         for row in declared:
             self._register(public_page(row))
@@ -313,7 +318,7 @@ class _Walker:
                       pixel_ratio=report.get("pixel_ratio"), tabs=list(tab_route),
                       tab_labels=[tab["label"] for tab in report.get("tabs", []) if tab.get("active")],
                       issues=report["issues"],
-                      advice=report.get("advice", []), warnings=report.get("warnings", []),
+                      warnings=report.get("warnings", []),
                       unverified=report.get("unverified", []), unverified_reasons=report.get("unverified_reasons", []),
                       not_active=report.get("not_active", []), inactive_tabs=report.get("inactive_tabs", []),
                       active_tabs=(list(report["active_tabs"]) if isinstance(report.get("active_tabs"), list)
@@ -327,7 +332,7 @@ class _Walker:
                       app=identity["app"],pid=identity["pid"],hwnd=identity["hwnd"],view_signature=identity["view_signature"],
                       layout_version=identity["layout_version"])
         # B3 renderer evidence is transported verbatim; verification only tallies it.
-        if "usability" in report:record["usability"]=report["usability"]
+        if "measurements" in report:record["measurements"]=report["measurements"]
         if "panel_diagnostics" in report:record["panel_diagnostics"]=report["panel_diagnostics"]
         if self.o.output:
             path = self.o.output / f"{len(self.results):03d}.png"
@@ -578,7 +583,38 @@ class _Walker:
             save_gallery(self.o, self.results, problems)
         results = copy.deepcopy(self.results)
         fill_later_probes(results)
-        errors = copy.deepcopy(self.error_log)
+        # A named-page run carries listing-probe errors for its needed pages
+        # (the leading _inherited_error_count entries), then the formal pass
+        # may re-encounter the same failures. Deduplication is strictly
+        # one-to-one across origins: a formal error merges into at most one
+        # unpaired probe error with the same (id, phase, scope) identity,
+        # keeping the probe entry's position, ORing untrusted, and retaining
+        # the formal detail bounded on the detail text. Errors from the same
+        # origin are independent failures and are never merged, however
+        # similar their key or detail; a different scope stays distinct.
+        inherited = getattr(self, "_inherited_error_count", 0)
+        errors = []
+        unpaired_probe = {}
+        for position, item in enumerate(copy.deepcopy(self.error_log)):
+            scope = item.get("scope") if isinstance(item, dict) else None
+            scope = scope if isinstance(scope, dict) else {}
+            key = (item.get("id"), item.get("phase"),
+                   scope.get("size"), scope.get("theme"), scope.get("language"), scope.get("page"))
+            if position < inherited:
+                unpaired_probe.setdefault(key, []).append(item)
+                errors.append(item)
+                continue
+            slots = unpaired_probe.get(key)
+            if not slots:
+                errors.append(item)
+                continue
+            kept = slots.pop(0)
+            kept["untrusted"] = bool(kept.get("untrusted") or item.get("untrusted"))
+            detail = item.get("detail")
+            current = kept.get("detail") or ""
+            if detail and detail not in current:
+                merged = f"{current} | also: {detail}" if current else str(detail)
+                kept["detail"] = merged[:997] + "..." if len(merged) > 1000 else merged
         failures = list(problems) + [dict(page=item["id"], phase=item["phase"],
                                           error=f"{item['id']}: {item['phase']}: {item['detail']}") for item in errors]
         summary = render_result(results, failures, self.o.output)
@@ -692,8 +728,12 @@ def review_pages(o, app, request):
     walker = _Walker(o, app, request, declared, selected=selected, listing=False, needed=needed)
     walker.catalog = copy.deepcopy(probe.catalog)
     walker.unavailable = dict(probe.unavailable)
-    walker.error_log = copy.deepcopy(probe.error_log)
-    walker.errors = dict(probe.errors)
+    # Only probe failures on the selected pages (and their ancestors) belong to
+    # this named run; unselected branches were listed, not requested. Failures
+    # the formal pass re-encounters are deduplicated in summary().
+    walker.error_log = [item for item in copy.deepcopy(probe.error_log) if item.get("id") in needed]
+    walker._inherited_error_count = len(walker.error_log)
+    walker.errors = {page_id: detail for page_id, detail in probe.errors.items() if page_id in needed}
     walker.initial_appearance = copy.deepcopy(probe.initial_appearance)
     _run_profiles(walker, profiles)
     return walker.summary()

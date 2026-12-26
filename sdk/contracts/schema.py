@@ -726,8 +726,8 @@ PUBLIC_DETAILS = {
     "runtime.ParameterGrid.set_filter": {"returns": "None; replaces the server-side row predicate called as filter(row); None removes it.", "conditions": {"filter": "callable or None; non-callable raises TypeError; display only"}},
     "runtime.ParameterGrid.clear_filter": {"returns": "None; clears both query and filter predicate; display only."},
     "runtime.ParameterGrid.visible_keys": {"returns": "list[str] of keys currently displayed after query terms and filter(row); calls sync first; display only."},
-    "inspection.usability": {
-        "returns": "Live ui tree/check/inspect reports usability.checks[] with id,component,region,grade,code,reason_code,reason,suggestion,recoverable,blocking,size,effective,required plus optional detail. grades are normal, quality_risk, unusable, uncovered; required is the measured/declared minimum or preferred area, effective is actual usable inner area.",
+    "inspection.measurements": {
+        "returns": "Live ui tree/check/inspect reports measurements.items[] with id,component,region,code,reason_code,reason,recoverable,size,effective,required plus optional detail. Each item is one objective measurement; required is the measured/declared minimum or preferred area, effective is actual usable inner area. Only measured facts are reported.",
         "conditions": {"required.source": "provenance enum: declared | derived | explicit | content | default | unknown. declared comes from an authored layout constraint; derived from measured typography/control metrics; explicit from an explicitly sized center region; content from measured content requirements; default from built-in sizing; unknown when evidence is unavailable. This is provenance only, not confidence; evidence validation accepts exactly these six values and layout center provenance uses explicit|content|default. Renderer/JS and schema use this shared set."},
     },
 }

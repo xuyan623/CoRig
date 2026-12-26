@@ -2,7 +2,7 @@
 
 The tests only launch the candidate toolkit passed on the command line (default: this
 role's isolated kit), never dist/CoRig. They drive the public CLI against real hidden
-WebView2 apps and inspect the runtime's observed controls/usability/composites. CLI
+WebView2 apps and inspect the runtime's observed controls/measurements/composites. CLI
 click/key/drag are DOM-level automation, not physical mouse or keyboard input.
 """
 from __future__ import annotations
@@ -94,9 +94,18 @@ def composites(report, kind=None):
     return {c["slot"]: c for c in rows if c.get("component") == "workspace" and (kind is None or c.get("kind") == kind)}
 
 
+def measurement_items(report):
+    # Objective measurements only: no grade/suggestion/blocking/summary fields.
+    m = report["measurements"]
+    assert m["version"] == 1, m
+    assert all(set(("grade", "suggestion", "blocking")).isdisjoint(c) for c in m["items"]), m["items"][:3]
+    return m["items"]
+
+
 def center_check(report):
-    rows = [c for c in report["usability"]["checks"] if c.get("id") == "workspace.center"]
-    assert len(rows) == 1, [c.get("id") for c in report["usability"]["checks"]]
+    items = measurement_items(report)
+    rows = [c for c in items if c.get("id") == "workspace.center"]
+    assert len(rows) == 1, [c.get("id") for c in items]
     return rows[0]
 
 
@@ -131,8 +140,8 @@ def capture(app, size, filename):
 def clean(report):
     assert report["issues"] == [], report["issues"]
     assert report["unverified"] == [], (report["unverified"], report["unverified_reasons"])
-    grades = report["usability"]["summary"]
-    assert grades["unusable"] == 0, [c for c in report["usability"]["checks"] if c["grade"] == "unusable"]
+    items = measurement_items(report)
+    assert not [c for c in items if c["reason_code"] == "below_min"], [c for c in items if c["reason_code"] == "below_min"]
 
 
 def test_static():
@@ -174,7 +183,7 @@ def test_scope():
             clean(report)
             cs = controls(report)
             center = center_check(report)
-            assert center["grade"] != "unusable"
+            assert center["reason_code"] != "below_min", center
             assert center["effective"]["width"] >= center["required"]["min_width"] - 1
             assert center["effective"]["height"] >= center["required"]["min_height"] - 1
             assert center["required"]["source"] == "content"
@@ -197,9 +206,9 @@ def test_scope():
                 assert "stats" in cs and cs["stats"]["visible"]
                 if not os.environ.get("CORIG_SCOPE_SOURCE"):
                     # Both rows fit naturally below the generic 140px table budget.
-                    table = next(c for c in report["usability"]["checks"] if c["id"] == "stats" and c["region"] == "data_area")
+                    table = next(c for c in measurement_items(report) if c["id"] == "stats" and c["region"] == "data_area")
                     assert table["effective"]["visible_rows"] == table["effective"]["rows"] == 2
-                    assert table["effective"]["height"] < 140 and not table["blocking"]
+                    assert table["reason_code"] != "below_min" and table["effective"]["height"] < 140, table
                 assert cs["stats"]["rect"][2] >= 240 - 1, (width, cs["stats"]["rect"])
                 assert cs["export_path"]["rect"][2] >= 18, (width, cs["export_path"]["rect"])
                 assert comp["region.right"]["state"]["width"] >= 240, (width, comp["region.right"]["state"])
@@ -227,11 +236,11 @@ def test_scope():
         for height in (480, 360, 280, 240):
             r = tree(app, f"960x{height}")
             c = center_check(r)
-            assert c["grade"] != "unusable"
+            assert c["reason_code"] != "below_min", (height, c)
             assert c["effective"]["height"] >= c["required"]["min_height"] - 1, (height, c)
             assert "chart" in controls(r)
             assert all(i.get("recoverable") in ("scroll", None) for i in r["issues"]), r["issues"]
-            heights.append({"height": height, "effective": c["effective"], "grade": c["grade"], "issues": [i.get("code") for i in r["issues"]]})
+            heights.append({"height": height, "effective": c["effective"], "code": c["code"], "reason_code": c["reason_code"], "issues": [i.get("code") for i in r["issues"]]})
         _, receipt, _, _ = cli("ui", "reveal", "status", "--app", app)
         assert receipt and receipt.get("offscreen") is False and receipt["rect"][1] + receipt["rect"][3] <= 240 + 1, receipt
         after = tree(app, "960x240")
@@ -242,7 +251,7 @@ def test_scope():
         small = tree(app, "320x240")
         assert small["size"] == [320, 240]
         c = center_check(small)
-        assert c["grade"] != "unusable" and c["effective"]["width"] >= 320 - 1 and c["effective"]["height"] >= 220 - 1
+        assert c["reason_code"] != "below_min" and c["effective"]["width"] >= 320 - 1 and c["effective"]["height"] >= 220 - 1
         assert controls(small)["chart"]["visible"]
         assert not composites(small)["region.left"]["visible"] and not composites(small)["region.right"]["visible"]
         record("scope-minimum.json", {"center": c["effective"], "required": c["required"], "issues": [i.get("code") for i in small["issues"]]})
@@ -323,7 +332,8 @@ def test_scope():
         dark_rows, light_rows = controls(dark), controls(light)
         dark_toggle, light_toggle = composites(dark)["region.right.toggle"], composites(light)["region.right.toggle"]
         assert dark_toggle["label"] == light_toggle["label"] == "收起 右侧栏"
-        assert dark["usability"] and light["usability"]
+        assert measurement_items(dark) and measurement_items(light)
+        assert center_check(dark)["code"] == center_check(light)["code"]
         assert center_check(dark)["effective"] == center_check(light)["effective"], (center_check(dark), center_check(light))
         assert dark_rows["chart"]["rect"] == light_rows["chart"]["rect"]
         assert dark_rows["stats"]["rect"] == light_rows["stats"]["rect"]

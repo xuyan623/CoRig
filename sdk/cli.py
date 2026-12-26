@@ -85,36 +85,38 @@ def _control_summary(row):
     return result
 
 
-def _usability_summary(value):
+def _measurements_summary(value):
+    """Compact objective measurements: identity/code fields only."""
     if not isinstance(value,dict):return value
-    result=dict(value);checks=value.get("checks")
-    if isinstance(checks,list):
-        fields=("id","component","region","grade","code","reason_code","recoverable","blocking")
+    result=dict(value);items=value.get("items")
+    if isinstance(items,list):
+        fields=("id","component","region","code","reason_code","recoverable")
         compact=[]
-        for check in checks:
-            if not isinstance(check,dict):compact.append(check);continue
-            item={key:check[key] for key in fields if key in check}
-            omitted=[key for key in check if key not in item]
+        for item_row in items:
+            if not isinstance(item_row,dict):compact.append(item_row);continue
+            item={key:item_row[key] for key in fields if key in item_row}
+            omitted=[key for key in item_row if key not in item]
             if omitted:item["omitted_fields"]=omitted
             compact.append(item)
-        result["checks"]=compact
-        result["checks_detail"]="Summary fields only; omit --summary-only for measured geometry and recommendations"
+        result["items"]=compact
+        result["items_detail"]="Summary fields only; omit --summary-only for measured geometry"
     return result
 
 
 _UI_LIST_FIELDS=("warnings","unverified","unverified_reasons","not_active","inactive_tabs","active_tabs",
-                 "controls","tabs","issues","advice","composites")
+                 "controls","tabs","issues","composites")
 
 
 def _project_ui_result(value,start,count,summary):
     if not isinstance(value,dict):return value
     result={}
     for key,field in value.items():
+        if key in ("advice","usability"):continue
         if key in _UI_LIST_FIELDS and isinstance(field,list):
             mapper=_control_summary if summary and key=="controls" else None
             result[key]=_page(field,start,count,mapper)
-        elif key=="usability" and summary:
-            result[key]=_usability_summary(field)
+        elif key=="measurements" and summary:
+            result[key]=_measurements_summary(field)
         else:result[key]=field
     return result
 

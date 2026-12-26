@@ -2,9 +2,9 @@
 
 This suite is deliberately bounded: it executes hidden real WebView2 renders for
 representative default scenes and checks objective visible geometry/state/theme
-contracts. It records advice/warnings for human/agent visual review instead of
-inventing an aesthetic score, hard-coded copy requirements, a title ban or a
-colour-count limit. Subjective exceptions stay non-blocking notes.
+contracts. It records objective measurements/warnings for human/agent visual
+review instead of inventing an aesthetic score, hard-coded copy requirements,
+a title ban or a colour-count limit.
 
 Usage:
     python -B tests/beta10_ui.py [kit-or-exe]
@@ -168,8 +168,10 @@ def assert_no_app_title(report, scene):
 def check_clean(report, scene, size, *, allowed_warnings=()):
     """Hard issues/unverified/duplicate IDs fail; unexplained warnings are recorded.
 
-    Warnings already classified as objective failure belong in the scene's
-    explicit geometry assertions; soft advisory output is never failed here.
+    Measurement warnings (below-minimum data-area mirrors with visible rows,
+    measurement:true) are objective facts: a scene that expects one names it
+    via allowed_warnings and backs it with explicit geometry assertions.
+    Below-preferred shortfalls stay in measurements only and never warn.
     """
     assert not report.get("issues"), (scene, size, report.get("issues")[:5])
     assert not report.get("unverified"), (scene, size, report.get("unverified_reasons"))
@@ -181,10 +183,52 @@ def check_clean(report, scene, size, *, allowed_warnings=()):
     assert not duplicates, (scene, size, duplicates)
     unknown = set(codes(report.get("warnings"))) - set(allowed_warnings)
     assert not unknown, (scene, size, sorted(unknown), report.get("warnings")[:5])
-    # `advice` is deliberately non-blocking: it is recorded for human/agent visual review.
+    # Objective measurement codes are recorded for review; their mirrors have
+    # already passed through the issues/warnings assertions above.
     CHECKS.append({"scene": scene, "size": size, "ok": True,
                    "controls": len(ids), "tabs": len(report.get("tabs") or []),
-                   "warnings": codes(report.get("warnings")), "advice": codes(report.get("advice"))})
+                   "warnings": codes(report.get("warnings")),
+                   "measurements": sorted({item.get("code") for item in (report.get("measurements") or {}).get("items") or [] if item.get("code")})})
+    return report
+
+
+TERMINAL_NARROW_WARNING = "workspace_center_below_preferred"
+TERMINAL_DATA_SHORTFALL = "table_area_below_min"
+TERMINAL_ALLOWED_WARNINGS = (TERMINAL_DATA_SHORTFALL,)
+
+
+def check_terminal(report, scene, size):
+    """Allow only the measured compact shortfalls at 480x320 and assert their facts.
+
+    The 465x222 center still meets its declared minimum height (156px); its
+    236px preferred-height shortfall is a measurement only (no warning mirror).
+    Once connected, the
+    log still shows full readable lines (visible_lines>=1) in its 111px data
+    area even though that is below the generic 140px minimum height, so it is
+    a measurable warning, never a silently dropped warning or a widened
+    check_clean exception.  Both facts are asserted explicitly here.
+    """
+    narrow = size == "480x320" or size.endswith("-480x320")
+    report = check_clean(report, scene, size,
+                         allowed_warnings=TERMINAL_ALLOWED_WARNINGS if narrow else ())
+    if narrow:
+        items = (report.get("measurements") or {}).get("items") or []
+        mirrors = report.get("warnings", [])
+        center = [item for item in items if item.get("component") == "workspace" and item.get("region") == "center"]
+        assert len(center) == 1 and center[0].get("code") == TERMINAL_NARROW_WARNING and center[0].get("reason_code") == "below_preferred", center
+        required, effective = center[0]["required"], center[0]["effective"]
+        assert required["min_height"] <= effective["height"] + 0.5, center[0]
+        assert effective["height"] < required["preferred_height"], center[0]
+        assert not any(w.get("code") == TERMINAL_NARROW_WARNING or (w.get("component") == "workspace" and w.get("region") == "center") for w in mirrors), mirrors
+        log_rows = [item for item in items if item.get("code") == TERMINAL_DATA_SHORTFALL]
+        if any(tag in size for tag in ("connected", "after", "periodic")):
+            assert len(log_rows) == 1, (size, log_rows)
+        for item in log_rows:
+            assert item.get("component") == "log" and item.get("region") == "data_area" and item.get("reason_code") == "below_min", item
+            assert item["effective"]["visible_lines"] >= 1 and item["effective"]["lines"] >= 1, item
+            assert item["effective"]["height"] < item["required"]["min_height"], item
+            assert item["effective"]["width"] >= item["required"]["min_width"] - 0.5, item
+            assert any(w.get("code") == TERMINAL_DATA_SHORTFALL and w.get("measurement") is True and w.get("at") for w in mirrors), mirrors
     return report
 
 
@@ -505,7 +549,9 @@ def adaptive_actions():
     project("adaptive_actions", ADAPTIVE_SOURCE, ADAPTIVE_LOCALES)
     scene = "adaptive_actions"
     with running("adaptive_actions") as app:
-        for size in ("1280x720", "960x540"):
+        # 760x520 sits below the old 780px strong fold but the row fits, so the
+        # secondary actions must stay inline; folding is measured overflow only.
+        for size in ("1280x720", "960x540", "760x520"):
             width, height = map(int, size.split("x"))
             report = check_clean(tree(app, size), scene, size, allowed_warnings=("unused_height",))
             by = rows(report)
@@ -1159,7 +1205,7 @@ def terminal_console():
     with running("terminal_console") as app:
         for size in ("480x320", "960x540", "1280x720", "1920x1080"):
             width, height = map(int, size.split("x"))
-            report = check_clean(tree(app, size), scene, size)
+            report = check_terminal(tree(app, size), scene, size)
             by = rows(report)
             assert by["connect"]["visible"] and by["connect"]["operable"], (size, by["connect"])
             assert by["appearance.open"]["visible"] and right(by["appearance.open"]["rect"]) <= width + 1, (size, by["appearance.open"])
@@ -1174,7 +1220,7 @@ def terminal_console():
                 assert more and more["visible"] and more["operable"] and more["label"] == "更多", (size, more, sorted(by))
                 cli("ui", "click", more["id"], "--app", app)
                 time.sleep(.3)
-                opened = check_clean(tree(app, size), scene, "send-overflow-open-" + size)
+                opened = check_terminal(tree(app, size), scene, "send-overflow-open-" + size)
                 opened_by = rows(opened)
                 send = opened_by.get("term_send")
                 assert send and send["visible"] and not send["operable"], (size, send)
@@ -1183,7 +1229,7 @@ def terminal_console():
                 capture(app, f"terminal-idle-dark-zh-{size}-more-open.png", size, "dark", "zh-CN", scene, "send actions in More menu")
                 cli("ui", "click", more["id"], "--app", app)
                 time.sleep(.25)
-                closed = check_clean(tree(app, size), scene, "send-overflow-closed-" + size)
+                closed = check_terminal(tree(app, size), scene, "send-overflow-closed-" + size)
                 assert "term_send" not in rows(closed), (size, "send action still visible after closing More")
             else:
                 assert send["visible"] and not send["operable"], (size, send)
@@ -1213,7 +1259,7 @@ def terminal_console():
         capture(app, "terminal-connected-dark-zh-1280x720.png", "1280x720", "dark", "zh-CN", scene, "connected echo ACK:PING")
 
         # Narrow connected window: send and periodic-stop stay reachable through a readable More menu.
-        report = check_clean(tree(app, "480x320"), scene, "connected-narrow-480x320")
+        report = check_terminal(tree(app, "480x320"), scene, "connected-narrow-480x320")
         by = rows(report)
         assert "term_send" not in by and "term_stop" not in by, "narrow connected send actions should start folded"
         more = next((row for row in report["controls"] if row.get("kind") == "overflow"), None)
@@ -1222,7 +1268,7 @@ def terminal_console():
         capture(app, "terminal-connected-dark-zh-480x320.png", "480x320", "dark", "zh-CN", scene, "connected narrow")
         cli("ui", "click", more["id"], "--app", app, "--size", "480x320")
         time.sleep(.3)
-        opened = check_clean(tree(app, "480x320"), scene, "send-overflow-open-connected-480x320")
+        opened = check_terminal(tree(app, "480x320"), scene, "send-overflow-open-connected-480x320")
         opened_by = rows(opened)
         send = opened_by.get("term_send")
         stop = opened_by.get("term_stop")
@@ -1233,7 +1279,7 @@ def terminal_console():
         capture(app, "terminal-connected-dark-zh-480x320-more-open.png", "480x320", "dark", "zh-CN", scene, "connected send/stop in More")
         cli("ui", "click", "term_send", "--app", app, "--size", "480x320")
         time.sleep(.3)
-        after = check_clean(tree(app, "480x320"), scene, "send-after-overflow-480x320")
+        after = check_terminal(tree(app, "480x320"), scene, "send-after-overflow-480x320")
         after_by = rows(after)
         assert "term_send" not in after_by and "term_stop" not in after_by, "send action menu did not close"
         log = next(row for row in after["controls"] if row["kind"] == "log" or row["id"].endswith("_terminal"))
@@ -1244,24 +1290,24 @@ def terminal_console():
         more = next(row for row in after["controls"] if row.get("kind") == "overflow")
         cli("ui", "click", more["id"], "--app", app, "--size", "480x320")
         time.sleep(.25)
-        periodic_open = check_clean(tree(app, "480x320"), scene, "periodic-send-open-480x320")
+        periodic_open = check_terminal(tree(app, "480x320"), scene, "periodic-send-open-480x320")
         assert rows(periodic_open).get("term_send", {}).get("operable"), rows(periodic_open).get("term_send")
         cli("ui", "click", "term_send", "--app", app, "--size", "480x320")
         time.sleep(.55)
-        periodic = check_clean(tree(app, "480x320"), scene, "periodic-running-480x320")
+        periodic = check_terminal(tree(app, "480x320"), scene, "periodic-running-480x320")
         log = next(row for row in periodic["controls"] if row["kind"] == "log" or row["id"].endswith("_terminal"))
         assert log["label"].count("ACK:PING") >= 2, log["label"][:500]
         more = next(row for row in periodic["controls"] if row.get("kind") == "overflow")
         cli("ui", "click", more["id"], "--app", app, "--size", "480x320")
         time.sleep(.25)
-        stop_open = check_clean(tree(app, "480x320"), scene, "periodic-stop-open-480x320")
+        stop_open = check_terminal(tree(app, "480x320"), scene, "periodic-stop-open-480x320")
         stop = rows(stop_open).get("term_stop")
         assert stop and stop["visible"] and stop["operable"], stop
         assert 0 <= stop["rect"][0] and right(stop["rect"]) <= 481 and 0 <= stop["rect"][1] and bottom(stop["rect"]) <= 321, stop["rect"]
         capture(app, "terminal-periodic-stop-dark-zh-480x320.png", "480x320", "dark", "zh-CN", scene, "periodic stop in More")
         cli("ui", "click", "term_stop", "--app", app, "--size", "480x320")
         time.sleep(.3)
-        stopped = check_clean(tree(app, "480x320"), scene, "periodic-stopped-480x320")
+        stopped = check_terminal(tree(app, "480x320"), scene, "periodic-stopped-480x320")
         assert "term_stop" not in rows(stopped) and "term_send" not in rows(stopped), "periodic stop menu did not close"
         cli("ui", "set", "term_period", "0", "--app", app, "--size", "480x320")
 

@@ -62,7 +62,7 @@ def report(verdict="passed", **changes):
         "verdict": verdict, "stage": "ui", "source_sha256": DIGEST,
         "context_sha256": CONTEXT, "changed": False, "errors": [],
         "unverified": [], "unverified_reasons": [], "not_covered": [],
-        "examples": [], "advice": [], "errors_count": 0, "state_trusted": True,
+        "examples": [], "errors_count": 0, "state_trusted": True,
     }
     if verdict == "passed":
         row.update(warnings=[], issues=[], issue_count=0)
@@ -98,6 +98,25 @@ def usability(checks):
     for item in checks:
         counts[item["grade"]] += 1
     return {"version": 1, "summary": {**counts, "total": len(checks)}, "checks": checks}
+
+
+def measurement(**changes):
+    """One objective Beta 11 measurement item: no grade/suggestion/blocking."""
+    value = {
+        "id": "main_chart", "component": "plot", "region": "plot_area",
+        "code": "plot_area_normal", "reason_code": "measured_ok",
+        "reason": "The plot has usable space.", "recoverable": None,
+        "size": {"width": 640, "height": 360},
+        "effective": {"width": 632, "height": 350},
+        "required": {"min_width": 80, "min_height": 50, "preferred_width": 320,
+                     "preferred_height": 180, "source": "declared"},
+    }
+    value.update(changes)
+    return value
+
+
+def measurements(items):
+    return {"version": 1, "items": items}
 
 
 class ReceiptContractTests(unittest.TestCase):
@@ -305,15 +324,122 @@ class ReceiptContractTests(unittest.TestCase):
         self.assertEqual(trace["verifies"], [])
 
 
+class HistoricalEvidenceTests(unittest.TestCase):
+    """Beta 10 evidence under a different review context: read-only integrity."""
+
+    def _folder(self, root, context):
+        folder = root / "evidence"
+        (folder / "0").mkdir(parents=True)
+        (folder / "0" / "report.json").write_text("[]", "utf8")
+        (folder / "0" / "index.html").write_text("<html></html>", "utf8")
+        (folder / "0" / "000.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"x" * 32)
+        row = report(pages=1, files=["000.png"], context_sha256=context,
+                     usability=usability([check()]))
+        row["files_sha256"] = evidence.evidence_hash(folder / "0", 1)
+        (folder / "manifest.json").write_text(json.dumps([row]), "utf8")
+        return folder
+
+    def _inspect(self, folder, root, destination=None, impact=False, digest=None):
+        import authoring
+        entry = root / "main.py"
+        entry.write_text("x = 1\n", "utf8")
+        o = type("O", (), {"evidence": folder, "impact": impact, "details": True, "issues": False})()
+        return authoring.inspect_evidence(o, entry, digest or DIGEST, evidence.review_context(), root, destination)
+
+    def test_historical_evidence_verified_but_never_reused_or_exported(self):
+        old_context = "e" * 64
+        self.assertNotEqual(old_context, evidence.review_context())
+        with TemporaryDirectory(prefix="historical-", dir=SCRATCH) as temp:
+            root = Path(temp)
+            folder = self._folder(root, old_context)
+            manifest_before = (folder / "manifest.json").read_bytes()
+            # Strict loaders stay strict: old context is not a current pass.
+            with self.assertRaises(ValueError):
+                evidence.load_evidence(folder, DIGEST, evidence.review_context())
+            with self.assertRaises(ValueError):
+                evidence.reusable_cases(folder, DIGEST, evidence.review_context())
+            info = evidence.historical_evidence(folder, evidence.review_context())
+            self.assertEqual((info["integrity"], info["context_match"], info["rows"]), ("verified", False, 1))
+            destination = root / "exported"
+            result = self._inspect(folder, root, destination)
+            self.assertEqual((result["ok"], result["verdict"]), (False, "failed"), result)
+            self.assertTrue(result["historical"] and not result["applicable"] and not result["context_match"])
+            self.assertEqual(result["integrity"], "verified")
+            self.assertEqual((result["executed"], result["reused"], result["reused_reports"], result["reports"]), (0, False, 0, []))
+            self.assertFalse(destination.exists(), "historical evidence must not be exported")
+            self.assertEqual((folder / "manifest.json").read_bytes(), manifest_before)
+
+    def test_current_context_source_mismatch_points_at_read_folder(self):
+        # Context matches and files verify, but the source snapshot differs:
+        # keep the strict failure (not historical), never point at an
+        # export directory that was not created.
+        with TemporaryDirectory(prefix="historical-samectx-", dir=SCRATCH) as temp:
+            root = Path(temp)
+            folder = self._folder(root, evidence.review_context())
+            destination = root / "exported"
+            result = self._inspect(folder, root, destination, digest="d" * 64)
+            self.assertEqual((result["verdict"], result["ok"]), ("failed", False), result)
+            self.assertEqual(result["evidence"], str(folder))
+            self.assertFalse(destination.exists(), "failed inspection must not create the destination")
+            self.assertEqual((result["historical"], result["applicable"], result["context_match"]), (False, False, True))
+            self.assertEqual(result["integrity"], "verified")
+            self.assertEqual((result["executed"], result["reused"], result["reused_reports"]), (0, False, 0))
+            # Strict failures keep summarize's own failure row (stage evidence);
+            # only the historical-mismatch branch clears reports.
+            self.assertEqual(len(result["reports"]), 1)
+            self.assertEqual(result["reports"][0]["stage"], "evidence")
+            self.assertEqual(result["reports"][0]["verdict"], "failed")
+            self.assertIn("different source snapshot", result["error"])
+
+    def test_historical_impact_never_applies_current_invalidation(self):
+        with TemporaryDirectory(prefix="historical-impact-", dir=SCRATCH) as temp:
+            root = Path(temp)
+            folder = self._folder(root, "f" * 64)
+            manifest_before = (folder / "manifest.json").read_bytes()
+            result = self._inspect(folder, root, impact=True)
+            self.assertTrue(result["historical"] and result["integrity"] == "verified", result)
+            self.assertEqual(result["reports"], [])
+            self.assertEqual((folder / "manifest.json").read_bytes(), manifest_before)
+
+    def test_mixed_contexts_are_wholly_historical(self):
+        with TemporaryDirectory(prefix="historical-mixed-", dir=SCRATCH) as temp:
+            root = Path(temp)
+            folder = self._folder(root, "e" * 64)
+            rows = json.loads((folder / "manifest.json").read_text("utf8"))
+            (folder / "1").mkdir()
+            for name in ("report.json", "index.html", "000.png"):
+                (folder / "1" / name).write_bytes((folder / "0" / name).read_bytes())
+            current_row = report(pages=1, files=["000.png"], context_sha256=evidence.review_context(),
+                                 usability=usability([check()]))
+            current_row["files_sha256"] = evidence.evidence_hash(folder / "1", 1)
+            (folder / "manifest.json").write_text(json.dumps([*rows, current_row]), "utf8")
+            result = self._inspect(folder, root)
+            self.assertTrue(result["historical"] and not result["context_match"], result)
+            self.assertEqual(result["reports"], [])
+
+    def test_tampered_historical_evidence_fails_invalid_not_verified(self):
+        for name in ("000.png", "report.json"):
+            with TemporaryDirectory(prefix="historical-tamper-", dir=SCRATCH) as temp:
+                root = Path(temp)
+                folder = self._folder(root, "e" * 64)
+                target = folder / "0" / name
+                data = bytearray(target.read_bytes()); data[-1] ^= 1; target.write_bytes(bytes(data))
+                with self.assertRaises(ValueError):
+                    evidence.historical_evidence(folder, evidence.review_context())
+                result = self._inspect(folder, root)
+                self.assertEqual((result["verdict"], result["integrity"], result["historical"]), ("failed", "invalid", False), result)
+                self.assertEqual(result["reports"], [])
+
+
 class CacheAndReuseTests(unittest.TestCase):
     def test_evidence_roundtrip_reuse_issues_and_stale_source(self):
-        risk = check(grade="quality_risk", code="plot_area_quality_risk", reason_code="below_preferred",
-                     reason="Plot is narrower than preferred.", suggestion="Widen plot.", recoverable=False)
-        measured = check()
+        risk = measurement(code="plot_area_quality_risk", reason_code="below_preferred",
+                           reason="Plot is narrower than preferred.", recoverable=False)
+        measured = measurement()
         diagnostic = {"main_chart": {"panel": "main_chart", "state": "ready", "since": 1, "mounted": True,
                                      "frame_loaded": True, "budget_ms": 250, "pending": [], "events": [], "requests": []}}
-        row = report(pages=None, warnings=[dict(code=risk["code"], id=risk["id"], grade="quality_risk")],
-                     usability=usability([measured, risk]), panel_diagnostics=diagnostic, output="old")
+        row = report(pages=None, warnings=[dict(code=risk["code"], id=risk["id"], measurement=True)],
+                     measurements=measurements([measured, risk]), panel_diagnostics=diagnostic, output="old")
         row.pop("pages", None)
         with TemporaryDirectory(prefix="cache-", dir=SCRATCH) as temp:
             root = Path(temp) / "snapshots"
@@ -325,9 +451,9 @@ class CacheAndReuseTests(unittest.TestCase):
             reused_folder, rows = hit
             self.assertEqual(reused_folder, folder)
             cached, original = rows[0], json.loads(json.dumps(row))
-            self.assertEqual(cached["usability"], original["usability"])
+            self.assertEqual(cached["measurements"], original["measurements"])
             self.assertEqual(cached["panel_diagnostics"], original["panel_diagnostics"])
-            # A cache hit with quality_risk warnings is valid passed evidence, not failed.
+            # A cache hit with a below-preferred warning measurement is valid passed evidence, not failed.
             receipt = summarized_receipt(rows, evidence=str(folder))
             self.assertTrue(receipt["reused"] and receipt["verdict"] == "passed" and receipt["complete"])
             self.assertEqual((receipt["issue_count"], receipt["failed"]), (0, 0))
@@ -336,9 +462,10 @@ class CacheAndReuseTests(unittest.TestCase):
             self.assertTrue(compact["reused"])
             self.assertEqual(compact["reports"], [])
             self.assertEqual(lab(compact)["verify"], "passed")
-            self.assertEqual(compact["usability"]["summary"],
-                             {"unusable": 0, "quality_risk": 1, "uncovered": 0, "normal": 1, "total": 2})
-            self.assertEqual(compact["usability"]["checks"], [measured, risk])
+            self.assertEqual(compact["measurements"]["items"], [measured, risk])
+            self.assertEqual(compact["measurements"]["sources"][0]["count"], 2)
+            self.assertNotIn("usability", compact)
+            self.assertNotIn("advice", compact)
             self.assertEqual(compact["panel_diagnostics"], diagnostic)
             # A changed source snapshot invalidates the old cache; it is never reused.
             self.assertIsNone(store.reusable(root, key, OTHER_DIGEST, CONTEXT))
@@ -348,7 +475,7 @@ class CacheAndReuseTests(unittest.TestCase):
             exported_rows = [copy.deepcopy(original)]
             store.export(folder, destination, exported_rows)
             exported = json.loads((destination / "manifest.json").read_text("utf8"))[0]
-            self.assertEqual(exported["usability"], original["usability"])
+            self.assertEqual(exported["measurements"], original["measurements"])
             self.assertEqual(exported["panel_diagnostics"], original["panel_diagnostics"])
             # Explicit --evidence is not a fresh verification execution.
             self.assertFalse(metrics.successful_command("verify", " --evidence " + str(destination),
@@ -361,56 +488,59 @@ class MachineEvidenceTests(unittest.TestCase):
         row = {
             "size": [1280, 720], "theme": "dark", "language": "en-US", "locale": "en",
             "pixel_ratio": 1, "tabs": [], "tab_labels": [], "active_tabs": [], "inactive_tabs": [],
-            "not_active": [], "issues": [], "advice": [], "warnings": [], "unverified": [],
+            "not_active": [], "issues": [], "warnings": [], "unverified": [],
             "unverified_reasons": [], "not_covered": [], "capture": None, "scenario": None,
             "exercise": None, "page": {"id": "main"}, "business_path": ["main"],
         }
         row.update(changes)
         return row
 
-    def test_ui_review_render_aggregates_usability_and_diagnostics(self):
-        yes = check(id="plot.one", component="plot", region="plot_area",
-                    code="plot_area_unusable", grade="unusable", reason_code="below_min",
-                    reason="Plot is too small.", suggestion="Expand the plot.", recoverable=False, blocking=True)
-        risk = check(id="table.two", component="table", region="data_area",
-                     code="table_area_quality_risk", grade="quality_risk", reason_code="below_preferred",
-                     reason="Table is narrow.", suggestion="Widen table.", recoverable=False)
-        first = usability([yes, risk])
-        second = usability([check(id="plot.three")])
+    def test_ui_review_render_aggregates_measurements_and_diagnostics(self):
+        yes = measurement(id="plot.one", component="plot", region="plot_area",
+                          code="plot_area_unusable", reason_code="below_min",
+                          reason="Plot is too small.", recoverable=False)
+        risk = measurement(id="table.two", component="table", region="data_area",
+                           code="table_area_quality_risk", reason_code="below_preferred",
+                           reason="Table is narrow.", recoverable=False)
+        first = measurements([yes, risk])
+        second = measurements([measurement(id="plot.three")])
         diag1 = {"plot.one": {"panel": "plot.one", "state": "ready", "events": []}}
         diag2 = {"table.two": {"panel": "table.two", "state": "collapsed", "events": []}}
         ui = verification_result.render_result([
-            self.rendered(issues=[{"code": yes["code"], "id": yes["id"], "grade": "unusable", "usability": True}],
-                          warnings=[risk], usability=first, panel_diagnostics=diag1),
-            self.rendered(usability=second, panel_diagnostics=diag2),
+            self.rendered(issues=[{"code": yes["code"], "id": yes["id"], "measurement": True}],
+                          warnings=[dict(risk, measurement=True)], measurements=first, panel_diagnostics=diag1),
+            self.rendered(measurements=second, panel_diagnostics=diag2),
         ], [], None)
         self.assertEqual((ui["verdict"], ui["failed"], ui["issue_count"]), ("failed", 1, 1))
-        self.assertEqual(ui["usability"]["summary"],
-                         {"unusable": 1, "quality_risk": 1, "uncovered": 0, "normal": 1, "total": 3})
-        self.assertEqual(ui["usability"]["checks"], first["checks"] + second["checks"])
-        self.assertEqual([item["report"] for item in ui["usability"]["sources"]], [0, 1])
-        self.assertEqual([item["summary"] for item in ui["usability"]["sources"]],
-                         [first["summary"], second["summary"]])
+        self.assertEqual(ui["measurements"]["items"], first["items"] + second["items"])
+        self.assertEqual([item["report"] for item in ui["measurements"]["sources"]], [0, 1])
+        self.assertEqual([item["count"] for item in ui["measurements"]["sources"]], [2, 1])
         self.assertEqual(ui["panel_diagnostics"], {**diag1, **diag2})
-        self.assertEqual(ui["warnings"][0]["grade"], "quality_risk")
+        self.assertEqual(ui["warnings"][0]["code"], "table_area_quality_risk")
+        self.assertTrue(ui["warnings"][0]["measurement"])
+        for key in ("usability", "advice"):
+            self.assertNotIn(key, ui)
+        for item in ui["measurements"]["items"]:
+            for forbidden in ("grade", "suggestion", "blocking"):
+                self.assertNotIn(forbidden, item)
 
-    def test_quality_risk_and_uncovered_do_not_become_failure(self):
-        risk = check(grade="quality_risk", code="plot_area_quality_risk", reason_code="below_preferred",
-                     reason="Plot narrower than preferred.", suggestion="Widen plot.", recoverable=False)
+    def test_warning_and_unverified_measurements_do_not_become_failure(self):
+        risk = measurement(code="plot_area_quality_risk", reason_code="below_preferred",
+                           reason="Plot narrower than preferred.", recoverable=False)
         ui = verification_result.render_result([
-            self.rendered(warnings=[risk], usability=usability([risk, check()]))
+            self.rendered(warnings=[dict(risk, measurement=True)], measurements=measurements([risk, measurement()]))
         ], [], None)
         self.assertEqual((ui["verdict"], ui["ok"], ui["failed"]), ("passed", True, 0))
-        receipt = summarized_receipt([report(warnings=[risk], usability=usability([risk, check()]))])
+        receipt = summarized_receipt([report(warnings=[dict(risk, measurement=True)], measurements=measurements([risk, measurement()]))])
         self.assertEqual((receipt["verdict"], receipt["complete"]), ("passed", True))
         self.assertEqual(lab(receipt)["verify"], "passed")
         uncovered = dict(panel="main_chart", reason="uncovered", detail="Not visible.",
                          code="plot_area_uncovered", component="plot", region="plot_area")
         rendered = verification_result.render_result([
             self.rendered(unverified=["main_chart"], unverified_reasons=[uncovered],
-                          usability=usability([check(id="main_chart", grade="uncovered", code="plot_area_uncovered",
-                                                     reason_code="obscured", reason="Not visible.",
-                                                     suggestion="Show the plot.", recoverable=True)]))
+                          measurements=measurements([measurement(id="main_chart", code="plot_area_uncovered",
+                                                                 reason_code="obscured", reason="Not visible.",
+                                                                 recoverable=True)]))
         ], [], None)
         self.assertEqual((rendered["verdict"], rendered["ok"]), ("partial", True))
         self.assertEqual(rendered["unverified_reasons"], [uncovered])
@@ -418,13 +548,14 @@ class MachineEvidenceTests(unittest.TestCase):
             self.assertEqual(rendered["unverified_reasons"][0][key], uncovered[key])
         # Full summarize already retained extensions; issues mode must not drop top-level evidence.
         partial = report("partial", unverified=["main_chart"], unverified_reasons=[uncovered],
-                         usability=usability([check(id="main_chart", grade="uncovered", code="plot_area_uncovered",
-                                                    reason_code="obscured", reason="Not visible.", suggestion="Show.",
-                                                    recoverable=True)]),
+                         measurements=measurements([measurement(id="main_chart", code="plot_area_uncovered",
+                                                                reason_code="obscured", reason="Not visible.",
+                                                                recoverable=True)]),
                          panel_diagnostics={"main_chart": {"panel": "main_chart", "state": "hidden"}})
         compact = summarized_receipt([report(), partial], issues=True)
         self.assertEqual(compact["unverified_reasons"], [uncovered])
-        self.assertEqual(compact["usability"]["checks"][-1]["grade"], "uncovered")
+        self.assertEqual(compact["measurements"]["items"][-1]["code"], "plot_area_uncovered")
+        self.assertNotIn("grade", compact["measurements"]["items"][-1])
         self.assertEqual(compact["panel_diagnostics"]["main_chart"]["state"], "hidden")
         self.assertEqual(lab(compact)["verify"], "partial")
 
@@ -470,25 +601,109 @@ class MachineEvidenceTests(unittest.TestCase):
                 evidence.validate_row(Path("."), 0, dict(row, usability=bad), CONTEXT)
         with self.assertRaises(ValueError):
             evidence.validate_row(Path("."), 0, dict(row, panel_diagnostics=[]), CONTEXT)
+        # Beta 11 objective measurements: same geometry checks, grades refused.
+        mrow = report(measurements=measurements([measurement(), measurement(id="table.two", code="table_area_quality_risk", reason_code="below_preferred", recoverable=False)]))
+        mrow.pop("stage", None); mrow.pop("changed", None)
+        self.assertEqual(evidence.validate_row(Path("."), 0, copy.deepcopy(mrow), CONTEXT)["measurements"], mrow["measurements"])
+        objective_reason = copy.deepcopy(mrow)
+        objective_reason.update(unverified=["main_chart"], unverified_reasons=[dict(panel="main_chart", reason="below_min", detail="too small", code="plot_area_unusable", reason_code="below_min")])
+        evidence.validate_row(Path("."), 0, objective_reason, CONTEXT)
+        for mutate in (
+            lambda item: item.update(version=2),
+            lambda item: item["items"][0].update(grade="normal"),
+            lambda item: item["items"][0].update(suggestion="Widen."),
+            lambda item: item["items"][0].update(blocking=False),
+            lambda item: item["items"][0].update(extra=1),
+            lambda item: item["items"][0].update(code=""),
+            lambda item: item["items"][0].update(region=""),
+            lambda item: item["items"][0].update(recoverable=1),
+            lambda item: item["items"][0].update(recoverable="yes"),
+            lambda item: item["items"][0]["size"].update(width=-1),
+            lambda item: item["items"][0]["size"].update(depth=1),
+            lambda item: item["items"][0]["size"].pop("height"),
+            lambda item: item["items"][0]["effective"].pop("width"),
+            lambda item: item["items"][0]["effective"].update(height="40"),
+            lambda item: item["items"][0]["required"].update(max_width=1),
+            lambda item: item["items"][0]["required"].update(source="guessed"),
+            lambda item: item["items"][0].pop("required"),
+            lambda item: item.update(summary={}),
+            lambda item: item.update(sources="x"),
+            lambda item: item.update(sources=[1]),
+            lambda item: item.update(sources=[{"report": 0, "count": -1}]),
+            lambda item: item.update(sources=[{"report": "0", "count": 1}]),
+            lambda item: item.update(sources=[{"report": True, "count": 1}]),
+        ):
+            bad = copy.deepcopy(mrow["measurements"])
+            mutate(bad)
+            with self.assertRaises(ValueError):
+                evidence.validate_row(Path("."), 0, dict(mrow, measurements=bad), CONTEXT)
+        # Renderer effective extensions per surface stay valid (width/height only are pinned).
+        for effective in (
+            {"width": 90, "height": 40, "width_source": "content", "height_source": "default"},
+            {"width": 90, "height": 40, "content_width": 80, "content_height": 30, "padding_x": 5,
+             "padding_y": 4, "inset": 2, "char_width": 7, "font_px": 13},
+            {"width": 90, "height": 40, "data_height": 30, "header_height": 10, "row_height": 20,
+             "rows": 3, "visible_rows": 2},
+            {"width": 90, "height": 40, "lines": 5, "visible_lines": 4, "line_height": 12.5},
+            {"width": 90, "height": 40, "canvas_width": 90, "canvas_height": 40,
+             "overlay_width": 0, "overlay_height": 0},
+            {"width": 90, "height": 40, "x": 3, "y": 4, "obscured_by": "toolbar"},
+            {"width": 90, "height": 40, "x": 3, "y": 4, "svg_width": 80, "svg_height": 30, "groups": 2},
+        ):
+            variant = copy.deepcopy(mrow)
+            variant["measurements"]["items"] = [measurement(effective=effective, detail={"groups": ["a"], "canvas_surface": True})]
+            evidence.validate_row(Path("."), 0, variant, CONTEXT)
+        evidence.validate_measurements({"version": 1, "items": [], "sources": [{"report": 0, "page": "main", "scenario": None, "exercise": None, "count": 0}]})
+        # Legacy Beta 10 usability rows stay read-only valid and unchanged.
+        self.assertEqual(evidence.validate_row(Path("."), 0, copy.deepcopy(row), CONTEXT)["usability"], value)
 
     def test_aggregation_fails_closed_on_inconsistent_evidence(self):
-        good = usability([check()])
-        row = report(usability=good)
-        self.assertEqual(verification_result.aggregate_usability([row])["summary"]["normal"], 1)
-        bad = copy.deepcopy(good)
-        bad["summary"]["total"] = 2
+        good = measurements([measurement()])
+        row = report(measurements=good)
+        aggregated = verification_result.aggregate_measurements([row])
+        self.assertEqual(len(aggregated["items"]), 1)
+        self.assertEqual(aggregated["sources"][0]["count"], 1)
+        bad = copy.deepcopy(good); bad["version"] = 2
         with self.assertRaises(ValueError):
-            verification_result.aggregate_usability([report(usability=bad)])
+            verification_result.aggregate_measurements([report(measurements=bad)])
+        with self.assertRaises(ValueError):
+            verification_result.aggregate_measurements([report(measurements={"version": 1, "items": "x"})])
+        with self.assertRaises(ValueError):
+            verification_result.aggregate_measurements([report(measurements={"version": 1, "items": [1]})])
+        # A renderer regression must not smuggle legacy graded fields through aggregation.
+        for pollution in (dict(grade="normal"), dict(suggestion="Widen."), dict(blocking=False), dict(extra=1)):
+            polluted = measurement(**pollution)
+            with self.assertRaises(ValueError):
+                verification_result.aggregate_measurements([report(measurements=measurements([polluted]))])
+        incomplete = measurement(); incomplete.pop("required")
+        with self.assertRaises(ValueError):
+            verification_result.aggregate_measurements([report(measurements=measurements([incomplete]))])
         with self.assertRaises(ValueError):
             verification_result.aggregate_panel_diagnostics([report(panel_diagnostics=[])])
 
+    def test_compact_receipt_keeps_measurements_out_of_top_level(self):
+        # Real CLI default and --summary-only both run with details=False:
+        # the compact receipt must not embed full measurement geometry at
+        # the top level; --details (and the manifest) retain it.
+        row = report(measurements=measurements([measurement()]))
+        for extra in (dict(details=False), dict(details=False, issues=True)):
+            compact = summarized_receipt([copy.deepcopy(row)], **extra)
+            self.assertNotIn("measurements", compact)
+            self.assertNotIn("business_complete", compact["coverage_layers"])
+        summary_only_rows = summarized_receipt([copy.deepcopy(row)], details=False)
+        self.assertIn("measurements", summary_only_rows["reports"][0])
+        detailed = summarized_receipt([copy.deepcopy(row)])
+        self.assertEqual(len(detailed["measurements"]["items"]), 1)
+
     def test_absent_fields_are_not_invented(self):
         clean = summarized_receipt([report()])
-        self.assertNotIn("usability", clean)
-        self.assertNotIn("panel_diagnostics", clean)
+        for key in ("usability", "advice", "measurements", "panel_diagnostics"):
+            self.assertNotIn(key, clean)
+        self.assertNotIn("business_complete", clean["coverage_layers"])
         rendered = verification_result.render_result([self.rendered()], [], None)
-        self.assertNotIn("usability", rendered)
-        self.assertNotIn("panel_diagnostics", rendered)
+        for key in ("usability", "advice", "measurements", "panel_diagnostics"):
+            self.assertNotIn(key, rendered)
+        self.assertNotIn("business_complete", rendered["coverage_layers"])
         self.assertNotIn("code", rendered["unverified_reasons"][0]) if rendered["unverified_reasons"] else None
 
 

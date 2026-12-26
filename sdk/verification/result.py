@@ -2,6 +2,8 @@
 import copy
 import json
 
+from .evidence import validate_measurements
+
 
 
 def failed_report(stage,error,steps):
@@ -75,7 +77,6 @@ def coverage_layers(rows, *, request_complete=False, failed_layers=()):
 
 def _finalize_overlay(overlay):
     for key in COVERAGE_LAYER_ORDER:overlay.setdefault(key,"uncovered")
-    overlay["business_complete"]=overlay["business"] in ("asserted","verified") and overlay["data_export"] in ("asserted","verified")
     return overlay
 
 
@@ -356,35 +357,31 @@ def _affected_identity(entry,base=None):
     return identity,controls
 
 
-USABILITY_GRADES=("unusable","quality_risk","uncovered","normal")
+def aggregate_measurements(reports):
+    """Mechanically carry renderer objective measurements; never score or suppress them.
 
-
-def aggregate_usability(reports):
-    """Mechanically carry renderer usability evidence; never grade or suppress it.
-
-    Renderer checks remain the single source of judgement. Summaries are checked
-    for shape and internal totals, then added; checks are concatenated unchanged.
+    The renderer remains the single source of measurements. Each page envelope
+    is checked for version/items shape, then items are concatenated unchanged
+    with a per-page source index. No roll-up verdicts are derived here.
+    Pages are validated with the same strict evidence validator used for
+    saved rows, so a renderer regression cannot smuggle legacy graded
+    fields or unknown keys into the new summary.
     """
-    counts={key:0 for key in (*USABILITY_GRADES,"total")}
-    checks=[];sources=[];found=False
+    items=[];sources=[];found=False
     for index,row in enumerate(reports):
-        if not isinstance(row,dict) or "usability" not in row or row["usability"] is None:continue
-        evidence=row["usability"]
-        if not isinstance(evidence,dict) or type(evidence.get("version")) is not int or evidence["version"]!=1:
-            raise ValueError("Invalid usability evidence")
-        summary=evidence.get("summary");items=evidence.get("checks")
-        if (not isinstance(summary,dict) or not isinstance(items,list)
-                or any(type(summary.get(key)) is not int or summary[key]<0 for key in counts)
-                or summary["total"]!=sum(summary[key] for key in USABILITY_GRADES)
-                or summary["total"]!=len(items)):
-            raise ValueError("Invalid usability evidence")
+        if not isinstance(row,dict) or "measurements" not in row or row["measurements"] is None:continue
+        evidence=row["measurements"]
+        try:
+            validate_measurements(evidence)
+        except ValueError as error:
+            raise ValueError("Invalid measurements evidence") from error
+        page_items=evidence["items"]
         page=row.get("page")
         sources.append(dict(report=index,page=page.get("id") if isinstance(page,dict) else page,
-                            scenario=row.get("scenario"),exercise=row.get("exercise"),summary=dict(summary)))
-        for key in counts:counts[key]+=summary[key]
-        checks.extend(items);found=True
+                            scenario=row.get("scenario"),exercise=row.get("exercise"),count=len(page_items)))
+        items.extend(page_items);found=True
     if not found:return None
-    return dict(version=1,summary=counts,checks=checks,sources=sources)
+    return dict(version=1,items=items,sources=sources)
 
 
 def aggregate_panel_diagnostics(reports):
@@ -521,7 +518,7 @@ def summarize(reports,digest,o):
     acc=_collect_summary(reports)
     verdict=_resolved_verdict(reports,verdict,starter,acc)
     diagnostics=getattr(o,"details",True)
-    usability=aggregate_usability(reports) if diagnostics else None
+    measurements=aggregate_measurements(reports) if diagnostics else None
     panel_diagnostics=aggregate_panel_diagnostics(reports) if diagnostics else None
     unverified_reasons=sorted(acc["reason_map"].values(),key=lambda x:(x.get("panel") or "",x.get("reason") or "",x.get("detail") or ""))
     gaps=sorted(acc["not_covered"].values(),key=lambda x:(x.get("kind",""),x.get("id",""),x.get("reason","")))
@@ -533,7 +530,7 @@ def summarize(reports,digest,o):
                 reused=bool(getattr(o,"evidence",False) and not any(r.get("changed") for r in reports)
                             and reports and reports[0].get("stage") not in ("static","evidence")),
                 reports=returned,report_mode="issues" if issues else "full",starter=starter)
-    if usability is not None:result["usability"]=usability
+    if measurements is not None:result["measurements"]=measurements
     if panel_diagnostics is not None:result["panel_diagnostics"]=panel_diagnostics
     if acc["has_pages"]:
         result["visited_pages"]=[item for page_id,item in acc["visited_pages"].items() if acc["visited_counts"].get(page_id)==acc["page_reports"]]
@@ -560,7 +557,6 @@ def summarize(reports,digest,o):
 
 
 def _render_diagnostics(results):
-    advice=list({(a["code"],a["id"]):a for row in results for a in row["advice"]}.values())
     warnings={(w["code"],w["id"]):w for row in results for w in row["warnings"]}
     unverified=sorted({k for r in results for k in r.get("unverified",[])})
     reasons={}
@@ -573,7 +569,7 @@ def _render_diagnostics(results):
             key=json.dumps(normalized,ensure_ascii=False,sort_keys=True,default=str)
             reasons[key]=normalized
     ordered=sorted(reasons.values(),key=lambda x:(x.get("panel") or "",x.get("reason") or "",x.get("detail") or "",json.dumps(x,ensure_ascii=False,sort_keys=True,default=str)))
-    return advice,warnings,unverified,ordered
+    return warnings,unverified,ordered
 
 
 def _render_navigation_gaps(results):
@@ -632,7 +628,7 @@ def render_result(results,problems,output):
     """Apply one rendering verdict for UI reviews and verification scenarios."""
     if not results and not problems:
         raise ValueError("No rendered results to summarize")
-    advice,warnings,unverified,unverified_reasons=_render_diagnostics(results)
+    warnings,unverified,unverified_reasons=_render_diagnostics(results)
     not_covered=_render_navigation_gaps(results)
     stats=_render_failure_stats(results,problems)
     failed=stats["failed_pages"]+stats["errors_count"]
@@ -642,13 +638,13 @@ def render_result(results,problems,output):
                 capture_stable=capture_stable,capture_retries=capture_retries,
                 sizes=list(dict.fromkeys("%dx%d"%tuple(r["size"]) for r in results)),warnings=list(warnings.values())[:10],
                 unverified=unverified,unverified_reasons=unverified_reasons,not_covered=not_covered,
-                advice=advice[:5],pages=len(results),failed=failed,failed_pages=stats["failed_pages"],errors_count=stats["errors_count"],
+                pages=len(results),failed=failed,failed_pages=stats["failed_pages"],errors_count=stats["errors_count"],
                 issue_count=stats["issue_count"],issue_types=dict(sorted(stats["issue_types"].items())),failed_stages=0,
                 failed_reports=1 if failed else 0,page_failures=stats["page_failures"],failures=stats["public_failures"],
                 affected_pages=stats["affected_pages"],affected_controls=stats["affected_controls"],examples=problems[:3],
                 output=str(output.resolve()) if output else None,evidence=str(output.resolve()) if output else None)
-    usability=aggregate_usability(results)
-    if usability is not None:rendered["usability"]=usability
+    measurements=aggregate_measurements(results)
+    if measurements is not None:rendered["measurements"]=measurements
     diagnostics=aggregate_panel_diagnostics(results)
     if diagnostics is not None:rendered["panel_diagnostics"]=diagnostics
     rendered["coverage_layers"]=_rendered_layers(results,rendered,output,stats["error_entries"])

@@ -31,10 +31,10 @@ def pure_checks():
     history_pending = [{"panel": "history_panel", "tab": "0.1", "tab_label": "History", "reason": "inactive_tab"}]
     main_pending = [{"panel": "main_panel", "tab": "0.0", "tab_label": "Main", "reason": "inactive_tab"}]
     pages = [
-        {"size": [960, 540], "issues": [], "advice": [], "warnings": [], "unverified": [],
+        {"size": [960, 540], "issues": [], "warnings": [], "unverified": [],
          "unverified_reasons": [], "active_tabs": ["0.0"], "inactive_tabs": history_inactive,
          "not_active": history_pending, "panel_states": {"history_panel": {"visibility": "inactive_tab"}}},
-        {"size": [960, 540], "issues": [], "advice": [], "warnings": [], "unverified": [],
+        {"size": [960, 540], "issues": [], "warnings": [], "unverified": [],
          "unverified_reasons": [], "active_tabs": ["0.1"], "inactive_tabs": main_inactive,
          "not_active": main_pending, "panel_states": {"main_panel": {"visibility": "inactive_tab"}}},
     ]
@@ -49,7 +49,7 @@ def pure_checks():
     assert all(gap["detail"] for gap in quick["not_covered"]), quick["not_covered"]
     # Real hidden/obscured panels still make the result partial with the R5 reason schema.
     reasons = [{"panel": "chart", "reason": "obscured", "detail": "panel is partially obscured"}]
-    partial = result_mod.render_result([{"size": [960, 540], "issues": [], "advice": [], "warnings": [],
+    partial = result_mod.render_result([{"size": [960, 540], "issues": [], "warnings": [],
                                          "unverified": ["chart"], "unverified_reasons": reasons}], [], None)
     assert partial["verdict"] == "partial" and partial["unverified_reasons"] == reasons, partial
 
@@ -299,7 +299,7 @@ def rework_checks():
     def ui_row(size="960x540", **extra):
         row = dict(requested_size=size, revision=1, size=[int(v) for v in size.split("x")],
                    theme=None, language=None, locale="en-US", pixel_ratio=1.0, tabs=[], tab_labels=[],
-                   layout_version=1, issues=[], advice=[], warnings=[], unverified=[], unverified_reasons=[],
+                   layout_version=1, issues=[], warnings=[], unverified=[], unverified_reasons=[],
                    not_active=[], inactive_tabs=[], active_tabs=[], panel_states={}, capture=None,
                    page={"id": "main", "kind": "root", "label": "main", "via": "builtin", "parent": None})
         row.update(extra)
@@ -396,7 +396,7 @@ def rework_checks():
     # R3: enter/exit/restore errors must be structured, make the result failed, and stop polluted traversal.
     def blank_observe(size="960x540"):
         return {"revision": 1, "size": [int(v) for v in size.split("x")], "locale": "en-US", "pixel_ratio": 1.0,
-                "tabs": [], "active_tabs": [], "inactive_tabs": [], "issues": [], "advice": [], "warnings": [],
+                "tabs": [], "active_tabs": [], "inactive_tabs": [], "issues": [], "warnings": [],
                 "unverified": [], "unverified_reasons": [], "not_active": [], "panel_states": {},
                 "controls": [{"id": "open_report", "visible": True}, {"id": "open_second", "visible": True}], "layoutVersion": 1}
 
@@ -491,7 +491,7 @@ def rework_checks():
                 return {"revision": 1, "size": [int(v) for v in state["size"].split("x")], "locale": "en-US", "pixel_ratio": 1.0,
                         "tabs": tabs, "active_tabs": [t["id"] for t in tabs if t["active"]],
                         "inactive_tabs": [{"id": t["id"], "label": t["label"], "group": "0"} for t in tabs if not t["active"]],
-                        "issues": [], "advice": [], "warnings": [], "unverified": [], "unverified_reasons": [],
+                        "issues": [], "warnings": [], "unverified": [], "unverified_reasons": [],
                         "not_active": [], "panel_states": {}, "controls": [], "layoutVersion": 1}
             raise AssertionError(options)
         return request
@@ -554,7 +554,7 @@ def rework_checks():
             declared_calls.append(options.get("steps")); raise AssertionError("unselected declared route executed")
         if op == "observe":
             return {"revision": 1, "size": [900, 700], "locale": "en-US", "pixel_ratio": 1.0, "tabs": [], "active_tabs": [],
-                    "inactive_tabs": [], "issues": [], "advice": [], "warnings": [], "unverified": [], "unverified_reasons": [],
+                    "inactive_tabs": [], "issues": [], "warnings": [], "unverified": [], "unverified_reasons": [],
                     "not_active": [], "panel_states": {}, "controls": [{"id": "fail_enter", "visible": True}, {"id": "side_restore", "visible": True}], "layoutVersion": 1}
         raise AssertionError(options)
     guard_declared = [{"id": "view:broken", "kind": "view", "label": "broken", "via": "declared", "parent": "main", "name": "broken",
@@ -865,7 +865,7 @@ try:
     assert tree["panel_states"]["main_panel"]["coverage"] == "probed" and tree["panel_states"]["main_panel"]["operable"] is True, tree["panel_states"]
     assert tree["panel_states"]["history_panel"]["visibility"] == "inactive_tab" and tree["panel_states"]["history_panel"]["coverage"] == "not_active", tree["panel_states"]
     check = cli("ui", "check", "--app", instance, "--size", "1100x700")
-    assert check["ok"] and check["issues"] == [] and check["warnings"] == [] and check["advice"] == [], check
+    assert check["ok"] and check["issues"] == [] and check["warnings"] == [] and "advice" not in check and "usability" not in check and isinstance(check.get("measurements"), dict), check
     assert check["unverified"] == [] and check["unverified_reasons"] == [], check
     assert any(item["panel"] == "history_panel" for item in check["not_active"]), check["not_active"]
     assert check["inactive_tabs"][0]["label"] == "History" and check["panel_states"]["history_panel"]["visibility"] == "inactive_tab", check

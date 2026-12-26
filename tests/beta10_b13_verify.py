@@ -24,7 +24,7 @@ BASE=dict(app="app-1",pid=4100,hwnd=99123,size=[960,540],pixel_ratio=1.5,theme="
           requested_size="960x540",tabs=[],tab_labels=[],active_tabs=[],scenario="preview",exercise="relative",
           steps_sha256="a"*64,pages_sha256="b"*64,source_sha256="c"*64,context_sha256="d"*64,
           page={"id":"main","kind":"root","label":"main","via":"builtin","parent":None},business_path=["main"],
-          issues=[],advice=[],warnings=[],unverified=[],unverified_reasons=[],not_active=[],inactive_tabs=[],panel_states={})
+          issues=[],measurements={"version":1,"items":[]},warnings=[],unverified=[],unverified_reasons=[],not_active=[],inactive_tabs=[],panel_states={})
 PAGE_CTRL=[{"id":"root","kind":"root","label":"root","visible":True,"navigation":False}]
 
 
@@ -86,7 +86,7 @@ def shot_for(record,name="chart",*,panel=None,review_restore=None,review_reveal=
               locale=record["locale"],active_tabs=list(record["active_tabs"]),tabs=[],controls=copy.deepcopy(PAGE_CTRL),
               revision=record["revision"],layout_version=record["layout_version"]+layout_delta,
               layoutVersion=record["layout_version"]+layout_delta,panels=True,shows=0,activations=0,
-              issues=[],warnings=[],advice=[],unverified=[],unverified_reasons=[],
+              issues=[],warnings=[],measurements={"version":1,"items":[]},unverified=[],unverified_reasons=[],
               panel_states={name:panel if panel is not None else panel_state(name)})
     shot["capture"]=capture_for(shot,witnessed=True)
     shot["review_reveal"]=review_reveal or dict(ok=True,target=name,revealed=True,restored=False,pending=True,via="scroll",
@@ -121,8 +121,10 @@ LAYER_KEYS=("static","ui","visual","interaction","business","data_export","deliv
 
 
 def assert_compact_overlay(layers):
-    """The compact overlay keeps only version/scope flags, direct layer states and business_complete."""
-    assert set(layers)=={"version","applies_to","project_completion","request_complete",*LAYER_KEYS,"business_complete"},layers
+    """The compact overlay keeps only version/scope flags, request_complete and direct layer states; business_complete is absent."""
+    assert set(layers)=={"version","applies_to","project_completion","request_complete",*LAYER_KEYS},layers
+    assert "business_complete" not in layers,layers
+    assert layers["applies_to"]=="request_scope" and layers["project_completion"]=="not_evaluated" and isinstance(layers["request_complete"],bool),layers
     for key in ("not_applicable","uncovered","failed"):
         assert key not in layers,(key,layers)
     assert all(isinstance(layers[key],str) and layers[key] for key in LAYER_KEYS),layers
@@ -143,12 +145,12 @@ def test_coverage_layers():
     assert layers["static"]=="verified" and layers["ui"]=="inspected" and layers["visual"]=="captured",layers
     assert layers["interaction"]=="uncovered" and layers["business"]=="uncovered" and layers["data_export"]=="uncovered",layers
     assert layers["delivery"]=="not_applicable" and layers["hardware"]=="uncovered",layers
-    assert layers["business_complete"] is False and layers["business"]=="uncovered" and layers["delivery"]=="not_applicable",layers
+    assert "business_complete" not in layers and layers["request_complete"] is True and layers["business"]=="uncovered" and layers["delivery"]=="not_applicable",layers
     # A business/file assertion is shown as asserted, not inferred from the screenshot.
     full=report(steps=[{"step":1,"action":"state"},{"step":2,"action":"file"}])
     s2=result_mod.summarize([full],None,ns)
     assert s2["coverage_layers"]["business"]=="asserted" and s2["coverage_layers"]["data_export"]=="asserted",s2["coverage_layers"]
-    assert s2["coverage_layers"]["business_complete"] is True,s2["coverage_layers"]
+    assert "business_complete" not in s2["coverage_layers"] and s2["coverage_layers"]["request_complete"] is True,s2["coverage_layers"]
     # Mixed weak evidence becomes partial, never promoted to captured/verified.
     weak=report(pages=0,output=None,steps=[],layers=dict(static="verified",business="uncovered",interaction="uncovered",layout="uncovered",visual="uncovered",data="uncovered",delivery="not_applicable",hardware="uncovered"))
     mixed=result_mod.summarize([shot,weak],None,ns)
@@ -168,11 +170,11 @@ def test_coverage_layers():
     assert sealed==before,"summarize mutated input reports"
     assert "dependencies" not in again["reports"][0]
     # UI render_result also exposes the compact overlay; screenshots never imply business.
-    pages=[dict(size=[960,540],issues=[],advice=[],warnings=[],unverified=[],unverified_reasons=[],active_tabs=[],inactive_tabs=[],not_active=[],panel_states={})]
+    pages=[dict(size=[960,540],issues=[],measurements={"version":1,"items":[]},warnings=[],unverified=[],unverified_reasons=[],active_tabs=[],inactive_tabs=[],not_active=[],panel_states={})]
     rendered=result_mod.render_result(pages,[],Path("proof"))
     rl=rendered["coverage_layers"]
     assert rendered["verdict"]=="passed" and rendered["coverage"]=="declared",rendered
-    assert rl["ui"]=="inspected" and rl["visual"]=="captured" and rl["business"]=="uncovered" and rl["business_complete"] is False,rl
+    assert rl["ui"]=="inspected" and rl["visual"]=="captured" and rl["business"]=="uncovered" and "business_complete" not in rl and rl["request_complete"] is True,rl
     assert rendered["project_completion"]=="not_evaluated" and rl["project_completion"]=="not_evaluated",rl
     # Empty inputs are never a complete/passed proof. Keep the original fail-closed
     # contract (baseline raised StopIteration); explicit ValueError is stable for callers.
@@ -559,7 +561,7 @@ def test_real_cli_overlay_receipts_and_evidence():
     assert layers["project_completion"]=="not_evaluated" and layers["static"]=="verified" and layers["ui"]=="inspected",layers
     assert layers["visual"]=="captured" and layers["business"]=="uncovered" and layers["interaction"]=="uncovered",layers
     assert layers["data_export"]=="uncovered" and layers["delivery"]=="not_applicable" and layers["hardware"]=="uncovered",layers
-    assert layers["business_complete"] is False and layers["business"]=="uncovered",layers
+    assert "business_complete" not in layers and layers["request_complete"] is True and layers["business"]=="uncovered",layers
     modes={}
     for label,extra in [("default",[]),("summary",["--summary-only"]),("issues",["--issues"]),("details",["--details"])]:
         rc,data,_=cli(["verify",project/"main.py","--evidence",proof,*extra],env,work)
@@ -568,7 +570,7 @@ def test_real_cli_overlay_receipts_and_evidence():
         assert data["complete"] is True and data["coverage"]=="complete" and data["verdict"]=="passed",(label,data)
         assert data["failed"]==0 and data["issue_count"]==0 and data["unverified_count"]==0 and data["not_covered_count"]==0,(label,data)
         modes[label]=data
-        if label=="summary":assert all("advice" not in row for row in data["reports"]),data
+        if label=="summary":assert all("advice" not in row and "usability" not in row for row in data["reports"]),data
         if label=="issues":assert data["reports"]==[],data
     assert modes["summary"]["complete"]==modes["default"]["complete"]==modes["issues"]["complete"]==modes["details"]["complete"]
     # Missing evidence folder.
@@ -658,7 +660,7 @@ def test_real_panel_child_gap_not_masked():
     assert any(item["panel"]=="chart" and item.get("control")=="chart.extra" for item in reasons),reasons
     layers=data["coverage_layers"]
     assert_compact_overlay(layers)
-    assert layers["ui"]=="partial" and layers["business"]=="uncovered" and layers["business_complete"] is False,layers
+    assert layers["ui"]=="partial" and layers["business"]=="uncovered" and "business_complete" not in layers and layers["request_complete"] is False,layers
     raw=json.loads((proof/"0"/"report.json").read_text("utf8"))
     panel=raw[0]["panel_states"]["chart"]
     assert panel.get("operable") is True and "chart.extra" in panel.get("child_gap_ids",[]) and panel.get("children_unverified")==1,panel

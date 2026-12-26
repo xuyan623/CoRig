@@ -185,20 +185,24 @@ app.run()
     assert result["verdict"]=="passed",result
 print("Touch action rows and alert layout passed in both themes")
 
+# Adaptive toolbars fold on measured overflow only: 700/760px containers fit
+# the short row inline (below the old 780px strong fold), 120px does not, and
+# widening back to 700px restores the inline extra without touching the outer toolbar.
 entry.write_text("""from corig import App,ui
 app=App("Nested")
-width=ui.number("Width",name="width",value=600,min=400,max=1600,decimals=0)
+width=ui.number("Width",name="width",value=700,min=100,max=1600,decimals=0)
 inner=ui.box(ui.toolbar(ui.button("Primary",name="primary"),secondary=[ui.button("Extra",name="extra")]),width=lambda:int(width.value))
 outer=ui.box(ui.toolbar(ui.button("Wide",name="wide_primary"),secondary=[ui.button("Wide extra",name="wide_extra")]),width=1300)
 app.show(ui.column(width,inner,outer))
-app.exercise("adaptive",("hidden","extra"),("visible","wide_extra"),
-             ("set","width","1300"),("visible","extra"),
-             ("set","width","700"),("hidden","extra"))
+app.exercise("adaptive",("visible","extra"),("visible","wide_extra"),
+             ("set","width","760"),("visible","extra"),
+             ("set","width","120"),("hidden","extra"),
+             ("set","width","700"),("visible","extra"))
 app.run()
 ""","utf8")
 responsive=cli("verify","app","--size","1440x900","--exercise","adaptive")
-assert len(responsive["reports"][0]["steps"])==6,responsive
-print("Nested adaptive follows its container across resizes")
+assert responsive["reports"][0]["steps_count"]==8,responsive
+print("Nested adaptive folds only on measured overflow and restores inline on widening")
 
 entry.write_text("""from corig import App,ui
 app=App("Canvas")

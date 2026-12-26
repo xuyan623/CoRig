@@ -39,12 +39,14 @@ def _write_checkpoint(job,report,shot,relative):
 
 
 def _checkpoint_record(job,shot,name):
-    return dict(file=name,kind="checkpoint",label=shot["label"],
+    record=dict(file=name,kind="checkpoint",label=shot["label"],
                 requested_size=getattr(job,"size",None),revision=shot.get("revision"),size=shot.get("size"),
                 theme=None,language=None,locale=None,pixel_ratio=None,tabs=[],tab_labels=[],
                 layout_version=shot.get("layout_version"),
                 capture=shot.get("capture"),stream_frames=shot.get("stream_frames"),
-                issues=[],advice=[],warnings=[],unverified=[],unverified_reasons=[])
+                issues=[],warnings=[],unverified=[],unverified_reasons=[])
+    if "measurements" in shot:record["measurements"]=shot["measurements"]
+    return record
 
 
 def _show_checkpoints(folder,pages,records,tiles):
@@ -106,8 +108,12 @@ def verify_scenarios(o,entry,digest,context,result,exe,start,request,execute,reu
         if reused and index in reused:
             report=reused[index]
         else:
+            # all_pages=False: on a synthetic job that name is the CLI --all-pages
+            # flag (page traversal), not the legacy tab walk. Legacy tabs are
+            # driven by action="review" and not quick in review(); page
+            # selectors travel via pages/page_request below.
             job=Namespace(appearances=o.appearances,registered=o.registered,exercise=exercise,op="ui",action="review",target=str(entry),app=None,packaged=False,
-                          changed=False,quick=False,full=o.full,responsive=o.responsive,matrix=None,all_pages=True,size=o.size,sizes=o.sizes,
+                          changed=False,quick=False,full=o.full,responsive=o.responsive,matrix=None,all_pages=False,size=o.size,sizes=o.sizes,
                           output=o.output/str(index) if o.output else None,scenario=scenario,replay=o.replay,stage="startup",steps=[],
                           temporary_steps=getattr(o,"temporary_steps",None),temporary_steps_file=getattr(o,"temporary_steps_file",None),steps_sha256=getattr(o,"steps_sha256",None),
                           pages=getattr(o,"pages",None),page_request=getattr(o,"page_request",None),

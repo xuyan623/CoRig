@@ -171,14 +171,15 @@ def pure_checks():
 
         reasons = [{"panel": "chart", "reason": "offscreen_or_scrolled", "detail": "no visible area"}]
         results = [
-            {"size": [800, 600], "issues": [], "advice": [], "warnings": [],
+            {"size": [800, 600], "issues": [], "warnings": [],
              "unverified": ["chart"], "unverified_reasons": reasons},
-            {"size": [960, 540], "issues": [], "advice": [], "warnings": [],
+            {"size": [960, 540], "issues": [], "warnings": [],
              "unverified": ["chart"], "unverified_reasons": reasons},
         ]
         summary = result_mod.render_result(results, [], None)
         assert summary["verdict"] == "partial" and summary["unverified"] == ["chart"], summary
         assert summary["unverified_reasons"] == reasons, summary
+        assert "advice" not in summary and "usability" not in summary, summary
 
         good = dict(context_sha256="ctx", verdict="passed", pages=0, steps=[],
                     unverified=["chart"], unverified_reasons=reasons)

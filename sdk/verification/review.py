@@ -356,7 +356,7 @@ def supplement_panels(record,results,output,app,request):
                  view_signature=view_signature(shot),capture=actual_capture,
                  panel_states={name:panel},supplement=name,
                  unverified=[] if covered else [name],unverified_reasons=[] if covered else reasons,
-                 warnings=copy.deepcopy(shot.get("warnings") or []),advice=copy.deepcopy(shot.get("advice") or []),
+                 warnings=copy.deepcopy(shot.get("warnings") or []),
                  issues=copy.deepcopy(shot.get("issues") or []))
         if path is not None:row["file"]=path.name
         if not differences:
@@ -375,7 +375,7 @@ def supplement_panels(record,results,output,app,request):
             row["page"]=dict(id=f"supplement:{name}:unverified",kind="unknown",label=name,via="supplement",parent=None)
             row["business_path"]=["__supplement_identity_unverified__",name]
             row["source_sha256"]=None;row["context_sha256"]=None;row["scenario"]=None;row["exercise"]=None
-        for field in ("usability","panel_diagnostics"):
+        for field in ("measurements","panel_diagnostics"):
             if field in shot:row[field]=copy.deepcopy(shot[field])
         results.append(row)
         if restore_failed:
@@ -423,9 +423,9 @@ def review(o,app,request):
                 return
             record=dict(requested_size=size,revision=report['revision'],size=report["size"],theme=theme,language=language,locale=report.get("locale"),
                         resolved_theme=report.get("theme"),resolved_language=report.get("language"),pixel_ratio=report.get("pixel_ratio"),
-                        tabs=list(route),tab_labels=[t["label"] for t in report["tabs"] if t["active"]],layout_version=report.get("layoutVersion"),issues=report["issues"],advice=report.get("advice",[]))
+                        tabs=list(route),tab_labels=[t["label"] for t in report["tabs"] if t["active"]],layout_version=report.get("layoutVersion"),issues=report["issues"])
             record["warnings"]=report.get("warnings",[])
-            if "usability" in report:record["usability"]=report["usability"]
+            if "measurements" in report:record["measurements"]=report["measurements"]
             if "panel_diagnostics" in report:record["panel_diagnostics"]=report["panel_diagnostics"]
             record["unverified"]=report.get("unverified",[])
             record["unverified_reasons"]=report.get("unverified_reasons",[])

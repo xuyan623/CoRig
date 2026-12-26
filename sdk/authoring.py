@@ -20,7 +20,7 @@ from commands.project import check, inventory, project_facts, doctor, scaffold
 from verification.review import review, configured_scope
 from verification.exercise import verify_scenarios, run_steps, requested_cases, scenario_label
 from verification.evidence import (source_hash, review_context, load_evidence, current_impact,
-                                   reusable_cases, declarations)
+                                   historical_evidence, reusable_cases, declarations)
 from verification.result import failed_report, summarize
 from verification import traversal
 
@@ -199,6 +199,47 @@ def declaration_query(entry,digest):
     return dict(ok=True,readonly=True,rendered=False,effects="static only",source_sha256=digest,declarations=found)
 
 
+def _failed_evidence(o,digest,folder,context,destination,error):
+    """Fail closed, distinguishing intact historical evidence from tampering.
+
+    Neither outcome is reused, exported or reported as a current verdict:
+    intact rows captured under another review context are returned as
+    historical/not-applicable with verified file integrity, while malformed
+    or altered evidence fails as invalid. The saved evidence is never
+    modified and no destination directory is created here.
+    """
+    try:
+        historical=historical_evidence(folder,context)
+    except (ValueError,OSError,KeyError,TypeError) as integrity_error:
+        row=dict(failed_report("evidence",integrity_error,[]),source_sha256=digest)
+        result=summarize([row],digest,o)
+        result.update(evidence=str(folder),executed=0,reused=False,reused_reports=0,reports=[],
+                      historical=False,applicable=False,context_match=False,integrity="invalid",
+                      error=str(integrity_error)[:1000])
+        return result
+    if historical["context_match"]:
+        # Files are intact and context matches, so the strict load failed for
+        # another reason (for example a changed source snapshot): keep the
+        # original strict failure instead of relabelling it as historical.
+        # Nothing was exported, so point at the evidence actually read.
+        row=dict(failed_report("evidence",error,[]),source_sha256=digest)
+        result=summarize([row],digest,o)
+        result.update(evidence=str(folder),executed=0,reused=False,reused_reports=0,
+                      historical=False,applicable=False,context_match=True,
+                      integrity=historical["integrity"],error=str(error)[:1000])
+        return result
+    message=("Historical evidence was captured under a different review context; "
+             "its retained files were integrity-verified read-only. It is not "
+             "applicable to the current environment and was not reused or passed.")
+    row=dict(failed_report("evidence",ValueError(message),[]),source_sha256=digest)
+    result=summarize([row],digest,o)
+    result.update(ok=False,verdict="failed",evidence=str(folder),executed=0,reused=False,
+                  reused_reports=0,reports=[],historical=True,applicable=False,
+                  context_match=False,integrity=historical["integrity"],rows=historical["rows"],
+                  contexts=historical["contexts"],error=message)
+    return result
+
+
 def inspect_evidence(o,entry,digest,context,root,destination):
     """Validate or compare retained evidence under the snapshot lock before exporting."""
     from verification import store
@@ -208,15 +249,18 @@ def inspect_evidence(o,entry,digest,context,root,destination):
     with store.locked(guard):
         if latest:
             folder=next(iter(store.snapshots(root)),None)
-            if not folder:raise ValueError("No retained verification for this project")
+            if not folder:
+                row=dict(failed_report("evidence",ValueError("No retained verification for this project"),[]),source_sha256=digest)
+                result=summarize([row],digest,o)
+                # No snapshot exists, so nothing was exported: never point the
+                # receipt at a destination directory that was not created.
+                result.update(evidence=str(o.evidence),executed=0,reused_reports=0)
+                return result
         impact=current_impact(entry) if o.impact else None
         try:
             reports=load_evidence(folder,digest,context,impact)
         except (ValueError,OSError,KeyError,TypeError) as error:
-            row=dict(failed_report("evidence",error,[]),source_sha256=digest)
-            result=summarize([row],digest,o)
-            result.update(evidence=str(destination or folder),executed=0,reused_reports=0)
-            return result
+            return _failed_evidence(o,digest,folder,context,destination,error)
         if destination:store.export(folder,destination,reports)
     result=summarize(reports,digest,o)
     result.update(evidence=str(destination or folder),executed=0,
@@ -666,14 +710,14 @@ def _project_verify_receipt(result,*,short,issues):
                 _compact_success_report(row)
         if row.get("verdict")=="passed":
             # The parent already carries the full count, page index and proof.
-            for key in ("errors","examples","warnings","advice","issue_types","failed_stages",
+            for key in ("errors","examples","warnings","issue_types","failed_stages",
                         "failed_reports","failed_pages","errors_count","affected_pages","affected_controls"):
                 if not row.get(key):row.pop(key,None)
             if result.get("evidence"):
                 for key in ("scope","output","visited_pages","unvisited_pages","steps_sha256"):
                     row.pop(key,None)
         if short:
-            for key in ("advice","warnings","scope","visited_pages","examples","output","evidence"):
+            for key in ("warnings","scope","visited_pages","examples","output","evidence"):
                 row.pop(key,None)
             row.pop("steps",None)
     return result
@@ -681,7 +725,7 @@ def _project_verify_receipt(result,*,short,issues):
 
 _COMPACT_REPORT_FIELDS=("ok","verdict","scenario","exercise","pages","asserted","asserted_count","unverified",
                          "unverified_reasons","capture_stable","capture_retries","layers","steps_count",
-                         "steps","steps_detail","registered","source_sha256","warnings","advice","errors","examples")
+                         "steps","steps_detail","registered","source_sha256","warnings","errors","examples")
 
 
 def _compact_success_report(row):
@@ -690,7 +734,7 @@ def _compact_success_report(row):
     The sealed manifest and --details remain unabridged. Passed and partial
     receipts therefore need not repeat the root coverage, counts, evidence,
     sizes or grouped gaps. Child source/verdict/ok stay for Lab proof checks.
-    Warnings and advice stay as lists of {code,id,region}; only prose fields
+    Warnings stay as lists of {code,id,region}; only prose fields
     are omitted from the default view, so quality risk is never dropped to fit.
     The registered exercise/scenario structure requested by --registered is
     caller data, not prose diagnostics, and stays complete.
@@ -705,8 +749,10 @@ def _compact_success_report(row):
 def compact_diagnostics(row):
     """Keep useful indexes in receipts. The manifest carries full measurements."""
     row.pop("usability",None)
+    row.pop("advice",None)
+    row.pop("measurements",None)
     row.pop("panel_diagnostics",None)
-    for field in ("warnings","advice"):
+    for field in ("warnings",):
         if isinstance(row.get(field),list) and row[field]:
             row[field]=[{k:v for k,v in item.items() if k in ("code","id","region")}
                         if isinstance(item,dict) else item for item in row[field]]
@@ -1099,7 +1145,9 @@ def _reject_ui_verb(o,request):
                            target=str(target or o.app),allowed=[correction],missing=["project path instead of --app"],correction=correction,option="--app",
                            details={"app":o.app,"action":action,"target":target,"required_mode":"offline project"})
         return
-    if action in LIVE_UI_ACTIONS:
+    # "check" is dual-homed: live with --app above, offline project review without it.
+    # Only live-only verbs demand a running instance here.
+    if action in LIVE_UI_ACTIONS and action not in OFFLINE_UI_ACTIONS:
         offline=(f"corig ui {action} {target}" if action in ("check",) and target else f"corig ui review {target} --quick" if target else "corig ui review PROJECT_PATH --quick")
         message=f"ui {action} is a live-instance action and requires --app ID; no instance was addressed and nothing ran."
         if target:message+=f" To check project {target!r} offline use {offline}."
@@ -1164,14 +1212,14 @@ def preview_ui(o,exe,start,request):
                            details={"app":o.app,"action":o.action}) from error
         if o.action=="check":
             return dict(ok=not report["issues"],issues=report["issues"],warnings=report.get("warnings",[]),
-                        advice=report.get("advice",[]),unverified=report.get("unverified",[]),
+                        unverified=report.get("unverified",[]),
                         unverified_reasons=report.get("unverified_reasons",[]),not_active=report.get("not_active",[]),
                         inactive_tabs=report.get("inactive_tabs",[]),panel_states=report.get("panel_states",{}),
-                        **{key:report[key] for key in ("usability","panel_diagnostics") if key in report})
+                        **{key:report[key] for key in ("measurements","panel_diagnostics") if key in report})
         return report
-    if o.op=="ui" and getattr(o,"pages",None) is not None:
+    if o.op=="ui" and (getattr(o,"pages",None) is not None or getattr(o,"all_pages",False) or getattr(o,"traverse_all",False)):
         traversal.validate_options(o,ui=True)
-        if o.action=="review":
+        if o.action in ("review","capture","check"):
             traversal.configure_review(o,catalog.project_entry(Path(o.target)))
     preview_replay=getattr(o,"replay",None); preview_scenario=getattr(o,"scenario",None)
     if preview_replay and preview_scenario:

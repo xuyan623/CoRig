@@ -268,13 +268,15 @@ class LiveProjectionTests(unittest.TestCase):
             self.assertEqual(part[key], full[key])
         self.assertEqual(part["size"], full["size"])
         self.assertIsInstance(part["size"], list)
-        readability = part["usability"]
+        readability = part["measurements"]
         self.assertIsInstance(readability, dict)
-        self.assertEqual((readability["version"], readability["summary"]), (full["usability"]["version"], full["usability"]["summary"]))
-        self.assertIn("checks_detail", readability)
-        self.assertEqual(len(readability["checks"]), len(full["usability"]["checks"]))
-        for compact, original in zip(readability["checks"], full["usability"]["checks"]):
-            for key in ("id", "component", "region", "grade", "code", "reason_code", "recoverable", "blocking"):
+        self.assertEqual(readability["version"], full["measurements"]["version"])
+        self.assertIn("items_detail", readability)
+        self.assertEqual(len(readability["items"]), len(full["measurements"]["items"]))
+        self.assertNotIn("usability", full)
+        self.assertNotIn("advice", full)
+        for compact, original in zip(readability["items"], full["measurements"]["items"]):
+            for key in ("id", "component", "region", "code", "reason_code", "recoverable"):
                 self.assertEqual(compact[key], original[key])
             self.assertNotIn("effective", compact)
             self.assertIn("effective", compact["omitted_fields"])
@@ -286,7 +288,7 @@ class LiveProjectionTests(unittest.TestCase):
             self.assertEqual(first[key], full["controls"][0][key])
         self.assertNotIn("computed_style", first)
         self.assertIn("computed_style", first["omitted_fields"])
-        for key in ("warnings", "unverified", "unverified_reasons", "not_active", "inactive_tabs", "active_tabs", "tabs", "issues", "advice", "composites"):
+        for key in ("warnings", "unverified", "unverified_reasons", "not_active", "inactive_tabs", "active_tabs", "tabs", "issues", "composites"):
             self.assertEqual(part[key]["total"], len(full[key]))
             self.assertEqual(part[key]["items"], full[key][:1])
         self.assertEqual(part["controls"]["total"], len(full["controls"]))
@@ -296,7 +298,7 @@ class LiveProjectionTests(unittest.TestCase):
         self.assertEqual(default_summary["controls"]["remaining"], max(0, len(full["controls"]) - 20))
         _, raw_slice = self.query("ui", "tree", "--app", self.app, "--slice", "1", "2")
         self.assertEqual(raw_slice["controls"]["items"], full["controls"][1:3])
-        self.assertEqual(raw_slice["usability"], full["usability"])
+        self.assertEqual(raw_slice["measurements"], full["measurements"])
         self.assertEqual(raw_slice["size"], full["size"])
 
     def test_live_inspect_and_check_preserve_maps_and_errors(self):
@@ -330,9 +332,11 @@ class LiveProjectionTests(unittest.TestCase):
         save("live/ui-check-summary.json", p)
         self.assertTrue(checked["ok"])
         self.assertEqual(checked["panel_states"], {})
-        self.assertEqual(set(checked["usability"]), {"version", "summary", "checks", "checks_detail"})
+        self.assertEqual(set(checked["measurements"]), {"version", "items", "items_detail"})
+        self.assertNotIn("usability", checked)
+        self.assertNotIn("advice", checked)
         self.assertEqual(checked["issues"]["total"], 0)
-        for key in ("warnings", "advice", "unverified", "unverified_reasons", "not_active", "inactive_tabs"):
+        for key in ("warnings", "unverified", "unverified_reasons", "not_active", "inactive_tabs"):
             self.assertEqual(set(checked[key]), {"total", "start", "returned", "remaining", "items"})
 
     def test_projection_rejected_before_live_action(self):
@@ -704,7 +708,9 @@ class RealProjectReceiptTests(unittest.TestCase):
                 for projected, full in zip(default["reports"], full_rows):
                     for field in ("asserted", "unverified", "capture_stable", "capture_retries", "layers"):
                         self.assertEqual(projected[field], full[field], (name, field))
-                    for field in ("warnings", "advice"):
+                    self.assertNotIn("advice", projected)
+                    self.assertNotIn("advice", full)
+                    for field in ("warnings",):
                         if full.get(field):
                             self.assertIsInstance(projected.get(field), list, (name, field))
                         self.assertEqual(_diagnostic_rows(projected.get(field)),
@@ -731,11 +737,24 @@ class RealProjectReceiptTests(unittest.TestCase):
                     for key in self.COMPARE:
                         self.assertEqual(detailed.get(key), first_mode.get(key), (name, "details", key))
                     self.assertEqual(detailed["reports"][0]["warnings"], full_rows[0].get("warnings"))
-                    self.assertEqual(detailed["reports"][0]["advice"], full_rows[0].get("advice"))
+                    self.assertNotIn("advice", detailed["reports"][0])
+                    self.assertEqual(detailed["reports"][0].get("measurements"), full_rows[0].get("measurements"))
                 if name == "hy3":
                     self.assertTrue(default["not_covered"] and default["not_covered_count"] > 0)
                 if name == "muse6":
-                    self.assertGreater(len(default["reports"][0]["warnings"]), 0)
+                    # Preferred shortfalls are objective measurements only; they must not
+                    # reappear as warnings, while the detailed row keeps the measured facts.
+                    measured = detailed["reports"][0]["measurements"]["items"]
+                    preferred = [item for item in measured if item.get("reason_code") == "below_preferred"]
+                    self.assertGreater(len(preferred), 0)
+                    self.assertTrue(all(item.get("code", "").endswith("_below_preferred") for item in preferred))
+                    codes = {item["code"] for item in preferred}
+                    self.assertIn("workspace_center_below_preferred", codes)
+                    self.assertIn("table_area_below_preferred", codes)
+                    self.assertTrue(any(code.startswith("plot_area_below_preferred") for code in codes))
+                    self.assertFalse(full_rows[0].get("warnings"))
+                    self.assertFalse(default["reports"][0].get("warnings"))
+                    self.assertFalse(full_rows[0].get("issues"))
 
 
 

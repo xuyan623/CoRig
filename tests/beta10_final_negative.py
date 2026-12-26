@@ -722,14 +722,14 @@ def f1_instances_same_name(r):
 
 
 def load_result_module(r):
-    path = r.kit_dir / "sdk/verification/result.py"
-    if not path.is_file():
-        raise AssertionError("Missing result.py in kit: " + str(path))
-    sys.path.insert(0, str(r.kit_dir / "sdk"))
-    spec = importlib.util.spec_from_file_location("final_negative_result_" + str(os.getpid()), path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    # Import through the real verification package so result.py uses its
+    # normal package-relative sibling import. Putting kit/sdk first also
+    # keeps this checkout's own tests/evidence.py from shadowing anything.
+    sdk = r.kit_dir / "sdk"
+    if not (sdk / "verification" / "result.py").is_file():
+        raise AssertionError("Missing result.py in kit: " + str(sdk / "verification" / "result.py"))
+    sys.path.insert(0, str(sdk))
+    return importlib.import_module("verification.result")
 
 
 def issue(code, control):
@@ -741,7 +741,7 @@ def page_row(index, issues, *, page_id=None, file_name=None, scenario=None, busi
     row = dict(requested_size="900x620", revision=1, size=[900, 620], theme="dark",
                language="zh-CN", locale="zh-CN", resolved_theme=None, resolved_language=None,
                pixel_ratio=1.0, tabs=[], tab_labels=[], layout_version=1,
-               issues=issues, advice=[], warnings=[], unverified=[], unverified_reasons=[],
+               issues=issues, measurements={"version": 1, "items": []}, warnings=[], unverified=[], unverified_reasons=[],
                not_active=[], inactive_tabs=[], active_tabs=[], panel_states={}, capture=None,
                page=dict(id=pid, kind="tab", label=pid, via="builtin", parent="main"),
                file=file_name or ("%03d.png" % index))

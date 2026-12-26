@@ -237,6 +237,7 @@ class CliErrors(unittest.TestCase):
             self.assertNotIn("Unknown ui action",json.dumps(result));self.assertFalse(result.get("unverified"),(label,result.get("unverified_reasons")))
             self.assertLess(len(p.stdout),4096)
             self.assertNotIn("usability",result)
+            self.assertNotIn("advice",result)
             for child in result["reports"]:
                 self.assertNotIn("panel_diagnostics",child)
             detail=subprocess.run([str(self.exe),"verify",str(entry),"--evidence",str(output),"--details"],
@@ -244,7 +245,10 @@ class CliErrors(unittest.TestCase):
             self.assertEqual(detail.returncode,0,detail.stdout[:400])
             full=json.loads(detail.stdout)
             self.assertEqual(full["executed"],0)
-            self.assertIn("usability",full)
+            self.assertIn("measurements",full)
+            self.assertNotIn("usability",full)
+            self.assertNotIn("advice",full)
+            self.assertNotIn("business_complete",full.get("coverage_layers",{}))
             short=subprocess.run([str(self.exe),"verify",str(entry),"--evidence",str(output),"--summary-only"],
                                  capture_output=True,env=env,cwd=self.home,timeout=30)
             self.assertEqual(short.returncode,0,short.stdout[:400])

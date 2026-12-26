@@ -51,7 +51,7 @@ def pure_checks():
     reasons = [{"panel": "chart", "reason": "obscured", "detail": "covered by banner"}]
     def row(**kw):
         base = dict(requested_size="960x540", size=[960, 540], pixel_ratio=1.0, theme=None, language=None, locale="en-US",
-                    tabs=[], issues=[], advice=[], warnings=[], unverified=[], unverified_reasons=[], not_active=[],
+                    tabs=[], issues=[], warnings=[], unverified=[], unverified_reasons=[], not_active=[],
                     inactive_tabs=[], active_tabs=[], panel_states={}, capture=None,
                     page={"id": "main", "kind": "root", "label": "main", "via": "builtin", "parent": None})
         base.update(kw); return base
@@ -109,7 +109,7 @@ def pure_checks():
                           resolved_theme="dark", resolved_language="en-US", locale="en-US",
                           page={"id": f"tab:0.{i + 1}", "kind": "tab", "label": f"B{i + 1}", "via": "builtin", "parent": "main"},
                           business_path=["main", "view:parent", f"tab:0.{i + 1}"], capture={"app": "app-1"},
-                          issues=[issue("action_offscreen", f"control{i}")], advice=[], warnings=[]))
+                          issues=[issue("action_offscreen", f"control{i}")], warnings=[]))
     report = result_mod.render_result(pages, pages, None)
     assert report["failed"] == 5 and report["failed_pages"] == 5 and report["issue_count"] == 5 and report["errors_count"] == 0, report
     assert report["issue_types"] == {"action_offscreen": 5} and report["failed_stages"] == 0 and report["failed_reports"] == 1, report
@@ -128,10 +128,10 @@ def pure_checks():
 
     # Duplicate issues for the same control/role/clips on one page dedupe; same id on another page stays separate.
     one = dict(file="000.png", size=[900, 700], requested_size="900x700", page={"id": "view:x", "kind": "view", "label": "x", "via": "declared", "parent": "main"},
-               business_path=["main", "view:x"], capture={"app": "app-1"}, advice=[], warnings=[],
+               business_path=["main", "view:x"], capture={"app": "app-1"}, warnings=[],
                issues=[issue("action_offscreen", "same"), issue("action_offscreen", "same")])
     two = dict(file="001.png", size=[900, 700], requested_size="900x700", page={"id": "view:y", "kind": "view", "label": "y", "via": "declared", "parent": "main"},
-               business_path=["main", "view:y"], capture={"app": "app-1"}, advice=[], warnings=[], issues=[issue("action_offscreen", "same")])
+               business_path=["main", "view:y"], capture={"app": "app-1"}, warnings=[], issues=[issue("action_offscreen", "same")])
     dedup_report = result_mod.render_result([one, two], [one, two], None)
     dedup = result_mod.summarize([dedup_report], None, Namespace(issues=False, evidence=None))
     assert dedup["failed"] == 2 and dedup["failed_pages"] == 2 and dedup["issue_count"] == 3, dedup
@@ -143,7 +143,7 @@ def pure_checks():
 
     # Mixed layout + structured error: failed == failed_pages + errors_count + failed_stages and every unit is listed.
     mixed_page = [dict(file="000.png", size=[900, 700], page={"id": "view:r", "kind": "view", "label": "r", "via": "declared", "parent": "main"},
-                       business_path=["main", "view:r"], capture={"app": "app-1"}, advice=[], warnings=[], issues=[issue("visibility_mismatch", "broken")])]
+                       business_path=["main", "view:r"], capture={"app": "app-1"}, warnings=[], issues=[issue("visibility_mismatch", "broken")])]
     error = dict(id="view:r", page="view:r", phase="restore", detail="missing_restore", scope={"size": "900x700", "theme": None, "language": None, "page": "view:r"}, untrusted=True)
     mixed = result_mod.render_result(mixed_page, mixed_page + [dict(page="view:r", phase="restore", error="missing_restore")], None)
     assert mixed["failed"] == 2 and mixed["failed_pages"] == 1 and mixed["errors_count"] == 1 and mixed["issue_count"] == 1, mixed

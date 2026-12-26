@@ -169,6 +169,7 @@ assert props["arguments"] == subprocess.list2cmdline(["run", str(app.resolve())]
 assert os.path.samefile(props["workdir"], app), props
 icon_path, _, icon_index = props["icon"].rpartition(",")
 assert icon_index == "0" and Path(icon_path).is_file() and Path(icon_path).suffix.lower() == ".ico", props
+assert not Path(icon_path).resolve().is_relative_to((out / "data" / "cache").resolve()), props
 
 # Checking an existing .lnk is read-only, verifies actual properties and rejects edited copies.
 def edit_link(path, prop, value):
@@ -209,10 +210,18 @@ assert os.path.samefile(checked["entry"], app / "main.py"), checked
 assert os.path.samefile(checked["working_directory"], app), checked
 assert checked["arguments"] == props["arguments"], checked
 assert os.path.samefile(checked["runtime"], exe), checked
+assert checked["icon_index"] == 0 and checked["icon_extracted"] is True, checked
+assert os.path.samefile(checked["icon"], icon_path), checked
 assert link.read_bytes() == link_bytes and link.stat().st_mtime_ns == link_mtime
 assert project_snapshot == {p.relative_to(app).as_posix(): p.read_bytes() for p in app.rglob("*") if p.is_file()}
 alternate = cli("shortcut", app / "main.py", "--check", "--output", link)
 assert alternate["ok"] and os.path.samefile(alternate["entry"], app / "main.py")
+assert link.read_bytes() == link_bytes
+
+# The persistent shortcut icon is not a cleanable cache file.
+cli("storage", "clean")
+assert Path(icon_path).is_file()
+assert cli("shortcut", app, "--check", "--output", link)["ok"]
 assert link.read_bytes() == link_bytes
 
 check_fails(link_copy("bad-target", "TargetPath", shell), "target mismatch")
@@ -222,6 +231,9 @@ check_fails(link_copy("bad-arguments", "Arguments", f'run "{app / "main.py"}" --
 check_fails(link_copy("missing-argument", "Arguments", f'run "{out / "missing-entry.py"}"'),
             "argument target not found")
 check_fails(link_copy("bad-workdir", "WorkingDirectory", out), "working directory mismatch")
+check_fails(link_copy("missing-icon", "IconLocation", f"{out / 'missing.ico'},0"), "icon not found")
+check_fails(link_copy("other-icon", "IconLocation", f"{exe},0"), "icon mismatch")
+check_fails(link_copy("bad-icon-index", "IconLocation", f"{icon_path},999"), "cannot be extracted")
 check_fails(out / "missing-check.lnk", "shortcut not found")
 assert not (out / "missing-check.lnk").exists()
 status, body = failed("shortcut", app, "--check", "--output", out / "not-a-link.txt")

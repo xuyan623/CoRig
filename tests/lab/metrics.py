@@ -210,7 +210,7 @@ def _sdk_coverage_vocab():
         return COVERAGE_POSITIVE,COVERAGE_ASSERTED
     except (ImportError,OSError):
         # Fallback mirrors sdk/verification/result.py: _COVERAGE_POSITIVE and
-        # the asserted|verified covered set used by _finalize_overlay. The
+        # the asserted|verified covered set for the business/data layers. The
         # closeout vocab test pins both sides equal whenever the SDK is present.
         return {"verified","inspected","captured","asserted","executed"},("asserted","verified")
 

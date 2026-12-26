@@ -99,8 +99,9 @@ def main():
     ):
         check("interface-skill", rule in interface, rule)
     review = markdown["corig-review/SKILL.md"]
-    for rule in ("coverage_layers", "project_completion=not_evaluated", "business_complete", "--evidence DIR --details", "请求范围 complete 不代表", "warnings/advice 始终为 list[dict]", "不改成按 code 索引的对象", "steps/asserted 达到 8 项起各只预览前 3 项", "steps_count/asserted_count 给总数", "完整数组用 --details 或 manifest", "reports[].registered 保留 scenarios/exercises", "reports[].exercise/asserted/steps/layers", "executed/reused", "不再附 not_applicable/uncovered/failed 派生数组", "直接读对应层状态值"):
+    for rule in ("coverage_layers", "project_completion=not_evaluated", "也不派生业务完成标记", "--evidence DIR --details", "请求范围 complete 不代表", "`warnings` 始终为 list[dict]", "不改成按 code 索引的对象", "`measurements`（每项 id/component/region/code/reason_code/reason/recoverable/size/effective/required）", "镜像到 `issues`", "不按等级或建议判读", "steps/asserted 达到 8 项起各只预览前 3 项", "steps_count/asserted_count 给总数", "完整数组用 --details 或 manifest", "reports[].registered 保留 scenarios/exercises", "reports[].exercise/asserted/steps/layers", "executed/reused", "不再附 not_applicable/uncovered/failed 派生数组", "直接读对应层状态值"):
         check("review-skill", rule in review, rule)
+    check("review-skill", "business_complete" not in review and "warnings/advice" not in review and "usability" not in review, "no legacy receipt fields")
     # Docs are the long-form contract; skills stay compact and point to them where appropriate.
     for rel in ("docs/USAGE.md", "docs/DESIGN.md", "docs/design/RESOURCES.md", "docs/design/UI.md"):
         check("docs-present", (REPO / rel).is_file() and (REPO / rel).stat().st_size > 500, rel)
@@ -108,12 +109,14 @@ def main():
     resources = (REPO / "docs/design/RESOURCES.md").read_text("utf8")
     design = (REPO / "docs/DESIGN.md").read_text("utf8")
     ui_design = (REPO / "docs/design/UI.md").read_text("utf8")
-    for term in ("--summary-only", "--issues", "--details", "--evidence", "coverage_layers", "project_completion", "request_complete", "business_complete", "--failure-page", "steps_detail", "冻结", "not_sent", "selection=lambda", "commit(retry=True)", "外层 row", "内部 flex 编辑区", "任一层", "空工具栏", "warnings/advice 始终为 list[dict]", "不改成按 code 索引的对象", "steps 或 asserted 达到 8 项时", "asserted_count", "不足 8 项保持原列表", "manifest.json 与 --details 始终完整", "reports[].registered", "`exercise`、`asserted`、`steps` 与 `layers`", "executed", "reused", "不再附 not_applicable/uncovered/failed 派生数组", "直接读各层状态值"):
+    for term in ("--summary-only", "--issues", "--details", "--evidence", "coverage_layers", "project_completion", "request_complete", "`measurement:true`", "--failure-page", "steps_detail", "冻结", "not_sent", "selection=lambda", "commit(retry=True)", "外层 row", "内部 flex 编辑区", "任一层", "空工具栏", "`warnings` 始终为 list[dict]", "不改成按 code 索引的对象", "Beta 11 回执契约", "steps 或 asserted 达到 8 项时", "asserted_count", "不足 8 项保持原列表", "manifest.json 与 --details 始终完整", "reports[].registered", "`exercise`、`asserted`、`steps` 与 `layers`", "executed", "reused", "不再附 not_applicable/uncovered/failed 派生数组", "直接读各层状态值"):
         check("usage-contract", term in usage, term)
+    check("usage-contract", "business_complete" not in usage and "inspection.usability" not in usage and "warnings/advice" not in usage, "no legacy receipt fields")
     for term in ("冻结计划", "对象身份", "字段类型集合", "stale", "not_sent", "Preview cancelled", "commit(retry=True)", "callable 求值", "ticket=None", "confirmed", "Series.trim(before)", "冻结段不变"):
         check("resource-contract", term in resources, term)
-    for term in ("冻结预览", "coverage_layers", "project_completion=not_evaluated", "request_complete", "ui.custom", "自定义", "steps/asserted 各保留前 3 项预览", "steps_count/asserted_count 给总数", "warnings/advice 仍为 list[dict]", "reports[].registered", "reports[].exercise/asserted/steps/layers", "executed/reused", "不再附 not_applicable/uncovered/failed 派生数组", "直接读各层状态值"):
+    for term in ("冻结预览", "coverage_layers", "project_completion=not_evaluated", "request_complete", "`measurement:true`", "items_detail", "ui.custom", "自定义", "steps/asserted 各保留前 3 项预览", "steps_count/asserted_count 给总数", "`warnings` 仍为 list[dict]", "reports[].registered", "reports[].exercise/asserted/steps/layers", "executed/reused", "不再附 not_applicable/uncovered/failed 派生数组", "直接读各层状态值"):
         check("design-contract", term in design, term)
+    check("design-contract", "business_complete" not in design and "inspection.usability" not in design and "warnings/advice" not in design, "no legacy receipt fields")
     for term in ("ui.select", "外层", "原生 select", "flex:none", "最小可读宽度", "selection_clipped", "同一控件对象", "空工具栏", "优先级"):
         check("ui-contract", term in ui_design, term)
     # All Markdown links/anchors resolve inside the skill tree.

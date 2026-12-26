@@ -811,8 +811,9 @@ def check_schema_contracts():
     assert set(schema._BATCH["state"]) == set(actual["batch"])
     assert "simulated" in schema.RESOURCE_SPECS["serial"]["state"]
     assert "simulated" in schema._TERMINAL["state"]
-    # Shared B3 usability provenance vocabulary is published in schema for G/evidence parity.
-    conditions = schema.PUBLIC_DETAILS["inspection.usability"]["conditions"]["required.source"]
+    # Shared B3 measurement provenance vocabulary is published in schema for G/evidence parity.
+    conditions = schema.PUBLIC_DETAILS["inspection.measurements"]["conditions"]["required.source"]
+    assert "inspection.usability" not in schema.PUBLIC_DETAILS
     for value in ("declared", "derived", "explicit", "content", "default", "unknown"):
         assert value in conditions, value
     # Resource metadata example and schema examples still compile/load.

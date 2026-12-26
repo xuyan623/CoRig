@@ -22,9 +22,9 @@ Curves 无数据源时绑定原包，Station 负责接线、采样、视口查�
 
 ### 绘图区的公开测量
 
-内置 `corig-plot` 元素（单图与 `ui.custom` 内嵌图共用）以只读 `plotMetrics` 实时发布几何：`coordinateSpace:"svg-css-px"`、`svg`/`bar`/`output` 各自的 `{width,height}`、`hasAxis`、`area:{x,y,width,height}|null`（保留原绘制区域的坐标与大小）以及 `groups:[{unit,x,y,width,height}]`；当前真实绘制带另以只读 `plotArea` 暴露（尚未绘制时为 `null`）。`plotMetrics` 每次访问按当前 DOM 采样，重排后的工具栏或输出行不会留下旧尺寸；可用性检查据此排除工具栏、输出行和轴区后比较真实绘制面积，复合面板再向宿主上报每个绘图区域的尺寸、svg、工具栏/输出高度、轴标记、分组和实际 effective 区间。
+内置 `corig-plot` 元素（单图与 `ui.custom` 内嵌图共用）以只读 `plotMetrics` 实时发布几何：`coordinateSpace:"svg-css-px"`、`svg`/`bar`/`output` 各自的 `{width,height}`、`hasAxis`、`area:{x,y,width,height}|null`（保留原绘制区域的坐标与大小）以及 `groups:[{unit,x,y,width,height}]`；当前真实绘制带另以只读 `plotArea` 暴露（尚未绘制时为 `null`）。`plotMetrics` 每次访问按当前 DOM 采样，重排后的工具栏或输出行不会留下旧尺寸；测量据此排除工具栏、输出行和轴区后比较真实绘制面积，复合面板再向宿主上报每个绘图区域的尺寸、svg、工具栏/输出高度、轴标记、分组和实际 effective 区间。
 
-这些测量只作布局/可用性证据，不替代业务状态、数据断言或设备确认。空数据时若保留的 SVG 渲染面仍不小于 80×50 CSS 像素，按正常空数据（`empty_data`）保留其空间，不误判为绘图区不可用；未绘制且渲染面低于该下限、或真实绘制区塌缩时，才判绘图区不可用并给出实测 SVG/有效尺寸与建议。数值随主题、Dock 宽度、字体与浏览器重排实时变化，不是固定像素契约。
+这些测量只作布局与内容事实证据，不替代业务状态、数据断言或设备确认。空数据时若保留的 SVG 渲染面仍不小于 80×50 CSS 像素，只记 `plot_area_empty_data/empty_data` 测量并保留其空间，不进入 `issues`/`warnings`；未绘制且渲染面低于该下限、或真实绘制区塌缩时，才作为确定不可用事实进入 `issues`，并给出实测 SVG/有效尺寸（`reason` 与 `effective`）。数值随主题、Dock 宽度、字体与浏览器重排实时变化，不是固定像素契约。
 
 ## 资源的图标和语言包
 
