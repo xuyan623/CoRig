@@ -36,9 +36,10 @@ if os.getenv("CORIG_PREVIEW")=="1" or os.getenv("CORIG_DEMO")=="1":
     sys.addaudithook(offline)
 sys.argv = [str(script)]
 sys.path.insert(1, str(script.parent))
-from catalog import shared_python
+from catalog import shared_assets, shared_python
 from corig.instruments import Package
 Package.project_modules=shared_python(script.parent)
+Package.project_assets=shared_assets(script.parent)
 for name,path in Package.project_modules.items():
     folder=str(path.parents[name.count("/")])
     if folder not in sys.path:

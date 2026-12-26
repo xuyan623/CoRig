@@ -11,6 +11,39 @@ import cbor2
 class UsageError(ValueError):
     """Preserve argparse exit status 2 with a machine-readable explanation."""
 
+    exit_code=2
+
+
+class CliError(ValueError):
+    """Actionable client error projected by failure() without changing hints.
+
+    code is a stable semantic identifier; object/allowed/missing/correction are
+    additive protocol fields. Old error text remains the authoritative message.
+    """
+
+    exit_code=1
+
+    def __init__(self, code, message, *, target=None, allowed=None, missing=None,
+                 correction=None, hint=None, option="", operation=None, details=None):
+        super().__init__(message)
+        self.code=code
+        self.target=target
+        self.allowed=list(allowed) if allowed is not None else None
+        self.missing=list(missing) if missing is not None else None
+        self.correction=correction
+        self.hint=hint
+        self.option=option
+        self.operation=operation
+        self.details=dict(details or {})
+
+
+# UI verbs wired through the native instance channel. Kept here because packaged
+# live commands are parsed inside the app worker before runtime_ops dispatch.
+# Public verbs are advertised in errors and advice. __* names are internal
+# transport/review operations (navigation inventory and disclosure), never user verbs.
+UI_ACTIONS=("tree","check","click","set","select","hover","focus","key","drag","scroll","reveal","explain")
+INTERNAL_UI_ACTIONS=("__navigation","__navigate")
+
 
 class Parser(argparse.ArgumentParser):
     def error(self,message):
@@ -78,7 +111,11 @@ def parser():
     subs=root.add_subparsers(dest="op",required=True)
     for op in ("list","status","read","call","batch","inspect","capture","ui","observe"):
         p=subs.add_parser(op,add_help=False,allow_abbrev=False)
-        if op in ("status","call","inspect","capture"):
+        if op=="inspect":
+            state=p.add_mutually_exclusive_group()
+            state.add_argument("--full",action="store_true")
+            state.add_argument("--fields")
+        elif op in ("status","call","capture"):
             p.add_argument("--full",action="store_true")
         if op=="status":
             p.add_argument("target",nargs="?")
@@ -92,7 +129,7 @@ def parser():
         if op=="batch":
             p.add_argument("steps",nargs="+")
         if op=="ui":
-            p.add_argument("action",choices=("tree","check","click","set","select","hover","focus","key","drag","scroll","reveal","explain"))
+            p.add_argument("action")
             p.add_argument("target",nargs="?")
             p.add_argument("value",nargs="?")
             p.add_argument("--include-hidden",action="store_true")
@@ -107,6 +144,10 @@ def parser():
 
 def parse(args):
     cmd=vars(PARSER.parse_args(args))
+    if cmd.get("op")=="ui" and isinstance(cmd.get("action"),str) and cmd["action"].startswith("__") and cmd["action"] not in INTERNAL_UI_ACTIONS:
+        raise CliError("unknown_ui_action",f"Unknown internal ui transport action {cmd['action']!r}; nothing was executed.",
+                       target=str(cmd.get("target") or cmd["action"]),allowed=list(UI_ACTIONS),missing=[],option="action",
+                       correction="corig ui tree --app INSTANCE_ID",details={"action":cmd["action"]})
     if cmd.get("output_dir") or cmd.get("overwrite"):
         raise ValueError("File options must be handled by the client")
     if cmd.get("op") in ("capture","observe"):
@@ -138,6 +179,67 @@ def bound_error_value(value, path):
     return project(value, path, omitted), omitted
 
 
+def _worker_instance_id():
+    """Current worker's validated 16-hex app id, when serializing inside a host."""
+    import re
+    try:
+        import runtime
+        app=getattr(runtime,"launcher_id",None)
+        return app if isinstance(app,str) and re.fullmatch("[0-9a-f]{16}",app) else None
+    except Exception:
+        return None
+
+
+def normalize_native_error(message):
+    """Remove transport/exception wrappers before classifying a worker error."""
+    text=str(message).strip()
+    prefixes=("error:","exception:","runtimeerror:","valueerror:")
+    while True:
+        lowered=text.casefold()
+        for prefix in prefixes:
+            if lowered.startswith(prefix):
+                text=text[len(prefix):].strip();break
+        else:return text
+
+
+def composite_cli_error(message, *, target=None, app=None, action=None, allowed=None, missing=None, details=None):
+    """Project native composite.<code> failures, optionally wrapped as Error: ... .
+
+    Returns None for non-composite messages. The nested dotted code is retained
+    as composite_<code>; command target stays the object identity. Never replace
+    a composite verb/input diagnostic with the generic ui_action_failed envelope.
+    """
+    import re
+    text=normalize_native_error(message)
+    if not text.startswith("composite."):return None
+    head,_,rest=text.partition(":")
+    raw_kind=head[len("composite."):].strip()
+    kind=re.sub(r"[^a-z0-9_]+","_",raw_kind.casefold()).strip("_") or "target_error"
+    if target is None:
+        match=re.match(r"(composite:\S+?):\s",rest)
+        target=match.group(1) if match else "composite"
+    accepted=list(allowed) if isinstance(allowed,(list,tuple)) else []
+    if set(accepted)==set(UI_ACTIONS):accepted=[]
+    if not accepted and kind=="unsupported_action":
+        match=re.search(r"(?:supported|available):\s*([^;]+)",rest)
+        if match:
+            accepted=[item.strip() for item in match.group(1).split(",") if item.strip()]
+            accepted.extend(name for name in ("explain","reveal") if name not in accepted)
+    if not accepted:
+        accepted=[f"corig ui tree --app {app}" if app else "corig ui tree --app INSTANCE_ID"]
+    combined=dict(details or {})
+    combined.update(action=action or combined.get("action"),composite_error=kind)
+    if app:combined["app"]=app
+    needed=missing or {
+        "invalid_arguments":"a valid input value for this composite action",
+        "unsupported_action":"a supported verb for this composite target",
+        "unregistered_target":"a registered composite target",
+    }.get(kind,"an existing operable composite target accepting this action")
+    correction=(f"corig ui explain {target} --app {app}" if app else f"corig ui explain {target} --app INSTANCE_ID")
+    return CliError("composite_"+kind,text,target=str(target),allowed=accepted,missing=list(needed) if not isinstance(needed,str) else [needed],
+                    correction=correction,option="target",details={k:v for k,v in combined.items() if v is not None})
+
+
 def serialize(cmd,result):
     """Metadata and bulk bytes are separate pipe messages."""
     data=None
@@ -155,7 +257,39 @@ def serialize(cmd,result):
         if data is not None:
             result["path"]=path
     if "error" in result:
-        meta="!"+json.dumps(failure([cmd["op"]],ValueError(result["error"])))
+        error=ValueError(result["error"])
+        if cmd.get("op")=="ui":
+            target=cmd.get("target")
+            raw_native=str(error)
+            # Unified worker-side validation (unknown verb for the actual control,
+            # unknown id, etc.) returns structured facts alongside "error". Keep
+            # those facts; older native failures still get the generic envelope.
+            envelope=result.get("details") if isinstance(result.get("details"),dict) else result
+            structured=bool(result.get("code") or result.get("allowed") is not None)
+            details={}
+            if structured:
+                reserved={"error","details","option","hint","operation","object","target","allowed","missing","correction","code"}
+                details={key:value for key,value in envelope.items() if key not in reserved and value is not None}
+                if not details and result.get("details") is not result:details={"action":cmd.get("action")}
+            worker_app=envelope.get("app") or _worker_instance_id()
+            diagnosed=composite_cli_error(raw_native,target=envelope.get("object",envelope.get("target",target)),
+                                          app=worker_app,action=envelope.get("action") or cmd.get("action"),
+                                          allowed=envelope.get("allowed"),details=details)
+            if diagnosed is not None:
+                error=diagnosed
+            elif structured:
+                error=CliError(str(result.get("code") or "ui_action_failed"),raw_native,
+                               target=result.get("object",result.get("target",target)),
+                               allowed=result.get("allowed"),missing=result.get("missing"),
+                               correction=result.get("correction"),hint=result.get("hint"),
+                               option=result.get("option","target"),details=details)
+            else:
+                native=normalize_native_error(raw_native)
+                error=CliError("ui_action_failed",native,target=str(target) if target else "ui",
+                               allowed=list(UI_ACTIONS),missing=["an existing operable control accepting this verb"],
+                               correction=(f"corig ui explain {target} --app {worker_app or 'INSTANCE_ID'}" if target else "corig list"),option="target",
+                               details={"action":cmd.get("action"),**({"app":worker_app} if worker_app else {})})
+        meta="!"+json.dumps(failure([cmd["op"]],error))
     else:
         meta=json.dumps(result,default=external)
     return meta.encode(),data
@@ -203,13 +337,15 @@ def execute(exe,args):
     import sys,time
     from common import SESSIONS,endpoint
     import re
-    parser=argparse.ArgumentParser(prog="corig "+args[0])
+    parser=Parser(prog="corig "+args[0],allow_abbrev=False)
     parser.add_argument("--app",required=True)
     if args[0]=="exec":
         parser.add_argument("--file",type=Path,required=True)
     o=parser.parse_args(args[1:])
     if not re.fullmatch("[0-9a-f]{16}",o.app):
-        raise ValueError("Expected an application id")
+        raise CliError("invalid_instance_id","Expected an application id: 16 lowercase hexadecimal characters",
+                       target=o.app,allowed=["corig list"],missing=["running instance id"],
+                       correction="corig list",option="--app")
     def request(cmd):
         command=dict(cmd)
         op=command["op"]
@@ -292,10 +428,19 @@ def execute(exe,args):
 def failure(args,error):
     """Keep readable detail alongside machine fields for non-interactive clients."""
     text=str(error) or type(error).__name__
-    operation=next(iter(args),"")
-    option=next((word.rstrip(":,") for word in text.split() if word.startswith("--")),"")
-    code=text.split(":")[0]
-    if code not in ("busy","disabled","expired","target_changed","confirm"):
-        code="exists" if isinstance(error,FileExistsError) else type(error).__name__
-    hint="Choose a new file or --overwrite" if code=="exists" else "corig "+operation+" --help"
-    return dict(error=text,operation=operation,option=option,code=code,hint=hint)
+    operation=getattr(error,"operation",None) or next(iter(args),"")
+    option=getattr(error,"option","") or next((word.rstrip(":,") for word in text.split() if word.startswith("--")),"")
+    code=getattr(error,"code",None)
+    if not isinstance(code,str) or not code:
+        code=text.split(":")[0]
+        if code not in ("busy","disabled","expired","target_changed","confirm"):
+            code="exists" if isinstance(error,FileExistsError) else type(error).__name__
+    hint=getattr(error,"hint",None) or ("Choose a new file or --overwrite" if code=="exists" else "corig "+operation+" --help")
+    result=dict(error=text,operation=operation,option=option,code=code,hint=hint)
+    if isinstance(error,CliError):
+        if error.target is not None:result["object"]=error.target
+        if error.allowed is not None:result["allowed"]=error.allowed
+        if error.missing is not None:result["missing"]=error.missing
+        if error.correction is not None:result["correction"]=error.correction
+        result.update({key:value for key,value in error.details.items() if key not in result and value is not None})
+    return result

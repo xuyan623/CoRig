@@ -95,6 +95,20 @@ def _raw_state(app, errors, name):
     return None
 
 
+def _state_field_parts(path):
+    """Split a resource state path; resources. is an optional response prefix."""
+    normalized = path[len("resources."):] if path.startswith("resources.") else path
+    name, dot, rest = normalized.partition(".")
+    return name, rest.split(".") if dot else []
+
+
+def _state_path_parts(target):
+    """Split a read target while keeping the caller's spelling for responses."""
+    normalized = target[len("resources."):] if target.startswith("resources.") else target
+    name, _, field = normalized.partition(".")
+    return name, field
+
+
 def snapshot(app, errors, *, detail="full", fields=None, omitted=None) -> dict:
     """Build resource state for full, summary or explicit-field observation.
 
@@ -146,7 +160,7 @@ def snapshot(app, errors, *, detail="full", fields=None, omitted=None) -> dict:
         raise ValueError("Supply one or more nonempty state field paths")
     states = {}
     for path in fields:
-        name = path.partition(".")[0]
+        name, _ = _state_field_parts(path)
         if not name or name in states:
             continue
         raw = _raw_state(app, errors, name)
@@ -164,23 +178,22 @@ def select_fields(states, fields):
     for path in fields:
         if not isinstance(path, str) or not path or path.strip() != path:
             raise ValueError("Expected a nonempty state field path")
-        name, dot, rest = path.partition(".")
-        if name not in states:
+        name, parts = _state_field_parts(path)
+        if not name or name not in states:
             raise ValueError("Unknown state field: " + path)
         value = states[name]
-        if dot:
-            for part in rest.split("."):
-                if isinstance(value, dict):
-                    if part not in value:
-                        raise ValueError("Unknown state field: " + path)
-                    value = value[part]
-                elif isinstance(value, (list, tuple)) and part.isdecimal():
-                    index = int(part)
-                    if index >= len(value):
-                        raise ValueError("Unknown state field: " + path)
-                    value = value[index]
-                else:
+        for part in parts:
+            if isinstance(value, dict):
+                if part not in value:
                     raise ValueError("Unknown state field: " + path)
+                value = value[part]
+            elif isinstance(value, (list, tuple)) and part.isdecimal():
+                index = int(part)
+                if index >= len(value):
+                    raise ValueError("Unknown state field: " + path)
+                value = value[index]
+            else:
+                raise ValueError("Unknown state field: " + path)
         result[path] = value
     return result
 
@@ -239,7 +252,7 @@ def read_resource(app, embedded, station, target, since, limit):
     """Cursors are byte offsets for ports and consoles, retained indices for plots."""
     if not 1 <= limit <= 10000 or since < 0:
         raise ValueError("Expected since >= 0 and limit in 1..10000")
-    name, _, field = target.partition(".")
+    name, field = _state_path_parts(target)
     source = station
     if name in embedded:
         source = embedded[name]
@@ -304,7 +317,8 @@ def read_resource(app, embedded, station, target, since, limit):
 
 
 def read_target(app,embedded,station,target,full,app_id=""):
-    name, *parts = target.split(".")
+    normalized = target[len("resources."):] if target.startswith("resources.") else target
+    name, *parts = normalized.split(".")
     sentinel = object()
     state = sentinel
     embedded_node = name in embedded and bool(parts) and parts[0] in embedded[name].devices

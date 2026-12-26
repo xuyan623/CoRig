@@ -17,10 +17,48 @@ def observe_command(dispatch, cmd):
         raise ValueError("Cannot resize a visible window")
     if cmd.get("view", "dashboard") != "dashboard":
         raise ValueError("Use capture --view for secondary views")
-    report = dispatch(dict(op="ui", action="tree", size=cmd.get("size"),
-                           capture=bool(cmd.get("output")), include_hidden=True))
-    if cmd.get("output"):
-        report.update(dispatch(dict(cmd, op="capture", view="dashboard"), observed=report))
+    private=os.getenv("CORIG_HIDDEN")=="1"
+    target=cmd.get("review_target") if private else None
+    restore_error=None
+    report=None
+    restore_report=None
+    reveal_info=None
+    try:
+        report = dispatch(dict(op="ui", action="tree", size=cmd.get("size"),
+                               capture=bool(cmd.get("output")), include_hidden=True,
+                               review_target=target,review_panels=bool(cmd.get("review_panels") and private)))
+        if target and isinstance(report,dict):
+            reveal_info=report.get("review_restore") if isinstance(report.get("review_restore"),dict) else None
+        if cmd.get("output"):
+            if target:
+                try:
+                    report.update(dispatch(dict(cmd, op="capture", view="dashboard"), observed=report))
+                except Exception as error:
+                    # A targeted supplemental view keeps the real tree observation on paint failure;
+                    # verification reports paint_incomplete instead of losing the primary evidence.
+                    report["capture_error"]=str(error) or type(error).__name__
+            else:
+                report.update(dispatch(dict(cmd, op="capture", view="dashboard"), observed=report))
+    finally:
+        if target:
+            try:
+                restore_report=dispatch(dict(op="ui",action="tree",review_restore=True,probe=False))
+            except Exception as error:
+                restore_error=str(error) or type(error).__name__
+    if target and isinstance(report,dict):
+        if reveal_info is not None:report["review_reveal"]=reveal_info
+        restore_info=(restore_report.get("review_restore") if isinstance(restore_report,dict)
+                      and isinstance(restore_report.get("review_restore"),dict) else None)
+        if restore_error is not None:
+            restore_info=dict(ok=False,target=target,restored=False,error=restore_error,code=restore_error,phase="restore")
+        elif isinstance(reveal_info,dict) and reveal_info.get("ok") is False:
+            # A rejected target never revealed anything; the skipped restore must not hide that.
+            restore_info=reveal_info
+        elif restore_info is None:
+            restore_info=dict(ok=True,target=target,restored=True,phase="restore")
+        report["review_restore"]=restore_info
+    elif restore_error is not None:
+        raise ValueError("review restore failed: "+restore_error)
     if cmd.get("summary"):
         report["count"] = len(report.pop("controls", []))
         report.pop("tabs", None)
@@ -78,6 +116,7 @@ def _add_station_info(info, station, op, full, detail="full", fields=None, omitt
         info["resources"] = raw
     if invalid:
         info["invalid"] = invalid
+    if detail=="fields":return
     info["actions"] = [f"{k}.{a}" for k, d in station.devices.items()
                        for a in d.schema.get("actions", {})]
     if op == "inspect":
@@ -90,8 +129,8 @@ def _add_station_info(info, station, op, full, detail="full", fields=None, omitt
 
 def _add_web_info(info, app, *, windows, view, embedded, snapshot, op, detail="full", fields=None, omitted=None):
     if detail == "fields":
-        info.update(fields=snapshot(detail="fields", fields=fields),
-                    actions=list(app.actions), mode=app.mode, elapsed_ms=app.elapsed_ms)
+        info.update(fields=snapshot(detail="fields", fields=fields),mode=app.mode,elapsed_ms=app.elapsed_ms)
+        return
     else:
         info.update(resources=snapshot(detail=detail, omitted=omitted if detail == "summary" else None),
                     actions=list(app.actions), mode=app.mode, elapsed_ms=app.elapsed_ms)

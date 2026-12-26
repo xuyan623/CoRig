@@ -7,10 +7,11 @@ import copy
 import math
 import hashlib
 from struct import unpack
-from urllib.parse import quote
+from urllib.parse import quote, parse_qsl
 
 
 INTERACTIONS = ("click", "set", "select", "hover", "focus", "key", "drag", "scroll")
+COMPOSITE_PREFIX = "composite:"
 CONTROL_STATES = ("visible", "hidden", "locked", "enabled")
 STYLE_PROPERTIES = frozenset(("color", "backgroundColor", "fontSize", "fontWeight", "borderColor"))
 WAIT_CONTROL_ACTIONS = {
@@ -213,7 +214,9 @@ def _checkpoint_step(index,target,values,dispatch):
         raise ValueError(f"Exercise step {index}: checkpoint {target}: capture returned no PNG")
     width,height=unpack(">II",bytes(png)[16:24])
     return dict(step=index,action="checkpoint",target=target,label=target,
-                revision=shot.get("revision"),size=[width,height],png=bytes(png))
+                revision=shot.get("revision"),size=[width,height],png=bytes(png),
+                layout_version=shot.get("layoutVersion"),capture=shot.get("capture"),
+                stream_frames=shot.get("stream_frames"))
 
 
 def _file_step(index,target,values):
@@ -407,6 +410,21 @@ def _control_matches(dispatch,target):
 
 
 def _check_control(dispatch,action,target,expected):
+    if isinstance(target,str) and target.startswith(COMPOSITE_PREFIX):
+        model=dispatch(dict(op="ui",action="tree"))
+        row=_composite_target(model,target)
+        if action in ("visible","hidden"):
+            shown=bool(row.get("visible"))
+            actual=shown if action=="visible" else not shown
+            return actual==expected,actual
+        if action in ("locked","enabled"):
+            locked=not bool(row.get("available"))
+            actual=locked if action=="locked" else not locked
+            return actual==expected,actual
+        if action=="value":
+            actual=_composite_value(row)
+            return str(actual)==str(expected),actual
+        return False,"composite target does not expose computed style "+str(expected[0])
     matches=_control_matches(dispatch,target)
     if action in ("visible","hidden"):
         if len(matches)>1:
@@ -487,6 +505,18 @@ def _wait_control_step(index,step,action,target,values,dispatch,wait_deadlines,p
 def interact(station,app,exchange,frame,snapshot,perform,cmd,exercise):
     if station or not app.heading or app.page.name!="controls.html":
         raise ValueError("Requires a Web form. Use runtime.tab for Station.")
+    if cmd.get("action") in ("__navigation","__navigate"):
+        if os.getenv("CORIG_HIDDEN")!="1" or os.getenv("CORIG_PREVIEW")!="1":
+            raise ValueError("Navigation requires a hidden offline review")
+        if cmd["action"]=="__navigation":
+            return _navigation_inventory(app)
+        if "steps" in cmd:
+            return _run_navigation_route(app,exchange,frame,snapshot,perform,cmd.get("steps"))
+        return _navigate_mode(app,cmd.get("target"),cmd.get("value"))
+    return _web_command(app,exchange,frame,snapshot,perform,cmd,exercise)
+
+
+def _web_command(app,exchange,frame,snapshot,perform,cmd,exercise):
     if cmd.get("size"):
         if os.environ["CORIG_HIDDEN"]!="1":
             raise ValueError("Only hidden windows can be resized")
@@ -495,15 +525,315 @@ def interact(station,app,exchange,frame,snapshot,perform,cmd,exercise):
             raise ValueError(f"Requested {width}x{height} CSS px. Hidden viewport supports 320..4096 x 200..2400")
         exchange(f"viewport {width} {height}", "viewport")
     frame(str(app.value()),snapshot(),"dashboard")
+    composite_row = composite_action = None
+    target = cmd.get("target")
+    if (isinstance(target,str) and target.startswith(COMPOSITE_PREFIX)
+            and cmd.get("action") in INTERACTIONS):
+        tree = _read_web_model(app,exchange,frame,snapshot)
+        composite_row = _composite_target(tree,target)
+        composite_action = _validate_composite(composite_row,cmd)
     payload = quote(json.dumps(dict(cmd,action="tree") if cmd["action"]=="check" else cmd),safe="")
     report = json.loads(exchange("frame @ui:"+payload,"ui")[3:])
     if report.get("failure"):
         raise ValueError(report["failure"])
+    resolved = None
+    if composite_row is not None:
+        resolved = _composite_resolution(composite_row,composite_action,cmd)
     if "dispatch" in report:
         name,values = report.pop("dispatch")
         perform(name,values,exercise=exercise)
+    if composite_row is not None:
+        # Report what the same UI model actually says after the action instead
+        # of assuming a DOM click changed device or business state.
+        confirm = composite_action.get("confirm")
+        timeout = 0
+        if confirm is not None:
+            if not isinstance(confirm,dict) or confirm.get("source","ui-model")!="ui-model":
+                raise CompositeTargetError("invalid_model",target,"confirm must describe a ui-model expectation")
+            timeout = max(0,min(int(confirm.get("timeout_ms",0)),5000))
+        deadline = time.monotonic() + timeout / 1000
+        while True:
+            after = _read_web_model(app,exchange,frame,snapshot)
+            matches = [row for row in _composite_rows(after) if row.get("id")==target]
+            after_row = matches[0] if len(matches)==1 else None
+            confirmed = None if confirm is None else _confirmation_matches(confirm,composite_row,after_row)
+            if confirmed is not False or time.monotonic()>=deadline:
+                break
+            time.sleep(0.04)
+        resolved["confirmation"] = {
+            "source": "ui-model",
+            "declared": confirm,
+            "confirmed": confirmed,
+            "after": _composite_observation(after_row) if after_row is not None else None,
+        }
+        if confirmed is False:
+            actual = _lookup_composite(after_row,confirm.get("path","")) if after_row is not None else None
+            raise CompositeTargetError("confirmation_failed",target,
+                f"expected {confirm.get('path')} {('equals '+repr(confirm['equals'])) if 'equals' in confirm else ''}; actual {actual!r}",
+                expected=confirm,actual=None if actual is _MISSING else actual)
+        report["ok"] = True
+        report["resolved"] = resolved
     if cmd["action"]=="check":
         return dict(ok=not report["issues"],issues=report["issues"],warnings=report.get("warnings",[]),
                     advice=report.get("advice",[]),unverified=report.get("unverified",[]),
-                    unverified_reasons=report.get("unverified_reasons",[]))
+                    unverified_reasons=report.get("unverified_reasons",[]),
+                    not_active=report.get("not_active",[]),inactive_tabs=report.get("inactive_tabs",[]),
+                    panel_states=report.get("panel_states",{}),
+                    usability=report.get("usability",{}),
+                    panel_diagnostics=report.get("panel_diagnostics",{}),
+                    composites=report.get("composites",[]))
     return report
+
+
+class CompositeTargetError(ValueError):
+    """Stable, actionable failure for an unavailable composite subgoal."""
+
+    def __init__(self, code, target, message, **details):
+        self.code, self.target, self.details = code, target, details
+        suffix = ""
+        if details.get("available"):
+            suffix = "; available: " + ", ".join(details["available"][:12])
+        super().__init__(f"composite.{code}: {target}: {message}{suffix}")
+
+
+def _read_web_model(app,exchange,frame,snapshot):
+    frame(str(app.value()),snapshot(),"dashboard")
+    payload = quote(json.dumps(dict(action="tree")),safe="")
+    report = json.loads(exchange("frame @ui:"+payload,"ui")[3:])
+    if not isinstance(report,dict) or report.get("failure"):
+        raise ValueError("UI model unavailable: "+str(report.get("failure") if isinstance(report,dict) else report)[:200])
+    return report
+
+
+def _composite_rows(model):
+    rows = model.get("composites",[]) if isinstance(model,dict) else []
+    if not isinstance(rows,list):
+        raise CompositeTargetError("invalid_model","*","composites must be a list")
+    return [row for row in rows if isinstance(row,dict) and isinstance(row.get("id"),str)]
+
+
+def _composite_target(model,target):
+    rows = _composite_rows(model)
+    matches = [row for row in rows if row.get("id")==target]
+    if len(matches)!=1:
+        available = sorted(row["id"] for row in rows)
+        code = "unregistered_target" if not matches else "ambiguous_target"
+        raise CompositeTargetError(code,target,
+            "no registered composite target" if not matches else "more than one DOM target claims this id",
+            available=available)
+    row = dict(matches[0])
+    row.setdefault("available",bool(row.get("visible")) and not bool(row.get("locked")))
+    return row
+
+
+def _composite_actions(row):
+    actions = row.get("actions",[])
+    if not isinstance(actions,list):
+        raise CompositeTargetError("invalid_model",row.get("id","*"),"actions must be a list")
+    result = []
+    for item in actions:
+        action = {"name":item} if isinstance(item,str) else item
+        if not isinstance(action,dict) or not isinstance(action.get("name"),str):
+            raise CompositeTargetError("invalid_model",row.get("id","*"),"action needs a string name")
+        result.append(action)
+    return result
+
+
+def _validate_composite(row,cmd):
+    target, name = cmd.get("target",row.get("id")), cmd["action"]
+    if not row.get("visible") and not row.get("reachable",False):
+        reason = row.get("hidden_reason") or row.get("disabled_reason") or "target is not visible or reachable"
+        raise CompositeTargetError("hidden_target",target,reason)
+    if not row.get("available"):
+        reason = row.get("disabled_reason") or "composite target is unavailable"
+        raise CompositeTargetError("disabled_target",target,reason,
+                                   disabled_reason=reason)
+    actions = _composite_actions(row)
+    matches = [action for action in actions if action.get("name")==name]
+    if not matches:
+        supported = sorted({str(action.get("name")) for action in actions})
+        raise CompositeTargetError("unsupported_action",target,
+            f"does not support {name}; supported: {', '.join(supported) or 'none'}",
+            supported=supported)
+    if len(matches)!=1:
+        raise CompositeTargetError("ambiguous_action",target,f"more than one {name} action is registered")
+    action = matches[0]
+    effect = action.get("effect")
+    if effect not in ("ui","device"):
+        raise CompositeTargetError("invalid_model",target,"action must declare effect ui or device")
+    return action
+
+
+def _composite_value(row):
+    if "value" in row and row.get("value") is not None:
+        return row.get("value")
+    state = row.get("state")
+    return state.get("value") if isinstance(state,dict) else None
+
+
+def _composite_observation(row):
+    return {"visible":bool(row.get("visible")),"available":bool(row.get("available")),
+            "state":row.get("state"),"value":_composite_value(row),
+            "disabled_reason":row.get("disabled_reason","")}
+
+
+_MISSING = object()
+
+
+def _lookup_composite(row,path):
+    current = row
+    if not isinstance(path,str) or not path:
+        return _MISSING
+    for part in path.split("."):
+        if not isinstance(current,dict) or part not in current:
+            return _MISSING
+        current = current[part]
+    return current
+
+
+def _confirmation_matches(confirm,before,after):
+    if after is None:
+        return False
+    path = confirm.get("path")
+    if not isinstance(path,str) or not path:
+        raise CompositeTargetError("invalid_model",before.get("id","*"),"confirm.path must be a nonempty string")
+    actual = _lookup_composite(after,path)
+    if actual is _MISSING:
+        return False
+    if "equals" in confirm and actual != confirm["equals"]:
+        return False
+    if "not_equals" in confirm and actual == confirm["not_equals"]:
+        return False
+    if confirm.get("changed"):
+        previous = _lookup_composite(before,path)
+        if previous is _MISSING or previous == actual:
+            return False
+    return any(key in confirm for key in ("equals","not_equals","changed"))
+
+
+def _composite_resolution(row,action,cmd):
+    effect = action["effect"]
+    return {"id":row["id"],"component":row.get("component"),"kind":row.get("kind"),
+            "owner":row.get("owner"),"slot":row.get("slot"),
+            "action":cmd["action"],"operation":action.get("operation",action.get("name")),
+            "effect":effect,"ui_only":effect=="ui","confirmed_by":action.get("confirm"),
+            "before":_composite_observation(row)}
+
+
+def _pure_mode_control(control):
+    """Only a presentational select/segmented with no change callbacks may be driven."""
+    return (type(control).__name__ in ("select","segmented")
+            and not getattr(control,"_handlers",None) and not hasattr(control,"_on_change")
+            and not hasattr(control,"_read") and hasattr(control,"value")
+            and callable(getattr(control,"options",None)))
+
+
+def _mode_records(view):
+    """Describe declared ui.modes groups and the active page selected by each."""
+    records=getattr(view,"records",None);conditions=getattr(view,"conditions",None)
+    if not isinstance(records,dict) or not isinstance(conditions,dict):return []
+    devices=getattr(view,"devices",{}) or {}
+    controls={name:control for name,control in devices.items() if _pure_mode_control(control)}
+    groups=[]
+    for window,rows in records.items():
+        if not isinstance(rows,(list,tuple)):continue
+        try:parsed=[dict(parse_qsl(row[0])) for row in rows]
+        except (TypeError,ValueError,IndexError):continue
+        for index,params in enumerate(parsed):
+            if params.get("kind")!="modes":continue
+            children=[j for j,row in enumerate(parsed)
+                      if row.get("parent")==str(index) and row.get("kind")=="mode"]
+            keys=[];tests=[]
+            for child in children:
+                fn=conditions.get((window,child),{}).get("visible")
+                defaults=getattr(fn,"__defaults__",None)
+                key=defaults[0] if isinstance(defaults,(list,tuple)) and len(defaults)==1 else None
+                keys.append(key);tests.append(fn)
+            group=dict(id=f"mode:{window}:{index}",window=window,index=index,
+                       keys=keys,current=None,driver=None,auto=False,reason=None)
+            groups.append(group)
+            if not keys:
+                group["reason"]="empty_modes";continue
+            if any(not isinstance(key,str) or not key for key in keys) or len(set(keys))!=len(keys):
+                group["reason"]="unsupported_keys";continue
+            try:active=[key for key,fn in zip(keys,tests) if callable(fn) and fn()]
+            except Exception:
+                group["reason"]="mode_state_error";continue
+            if len(active)!=1:
+                group["reason"]="no_active_mode";continue
+            group["current"]=active[0]
+            matches=[]
+            for name,control in controls.items():
+                try:
+                    choices,_captions=control.options()
+                    if not set(keys)<=set(map(str,choices)):continue
+                    original=control.value;ok=True
+                    try:
+                        for key in keys:
+                            control.value=key
+                            if [candidate for candidate,fn in zip(keys,tests) if fn()]!=[key]:
+                                ok=False;break
+                    except Exception:ok=False
+                    finally:control.value=original
+                    if ok:
+                        try:restored=[key for key,fn in zip(keys,tests) if fn()]
+                        except Exception:restored=[]
+                        if restored==active:matches.append(name)
+                except Exception:
+                    continue
+            if len(matches)==1:
+                group["driver"]=matches[0];group["auto"]=True
+            elif len(matches)>1:group["reason"]="ambiguous_mode_control"
+            else:group["reason"]="no_pure_mode_control"
+    return groups
+
+
+def _navigation_inventory(app):
+    """Return declared modes and safe presentational drivers without acting on the app."""
+    groups=_mode_records(getattr(app,"view",None))
+    drivers={}
+    for group in groups:
+        keys=group.get("keys") or []
+        if not group["auto"]:continue
+        name=group["driver"]
+        entry=drivers.get(name)
+        if entry is None:
+            entry=drivers[name]=dict(id="mode:"+name,control=name,keys=[],current=group["current"],groups=[])
+        if entry["current"]!=group["current"]:
+            group["auto"]=False;group["reason"]="inconsistent_mode_state";continue
+        for key in keys:
+            if key not in entry["keys"]:entry["keys"].append(key)
+        entry["groups"].append(group["id"])
+    return dict(groups=groups,drivers=list(drivers.values()))
+
+
+def _navigate_mode(app,target,value):
+    inventory=_navigation_inventory(app)
+    driver=next((row for row in inventory["drivers"] if row["id"]==target),None)
+    if driver is None:
+        raise ValueError("Unknown or non-navigable mode driver: "+str(target))
+    if not isinstance(value,str) or value not in driver["keys"]:
+        raise ValueError("Expected declared mode key for "+str(target)+": "+str(value))
+    control=getattr(getattr(app,"view",None),"devices",{}).get(driver["control"])
+    if not _pure_mode_control(control):
+        raise ValueError("Mode driver is not purely presentational: "+driver["control"])
+    control.value=value
+    return dict(ok=True,driver=driver["id"],value=value,via="presentation_control")
+
+
+def _run_navigation_route(app,exchange,frame,snapshot,perform,steps):
+    """Execute explicitly declared navigation input steps inside a hidden preview."""
+    if not isinstance(steps,(list,tuple)) or not steps:
+        raise ValueError("Page navigation steps must be a nonempty list")
+    for number,step in enumerate(steps,1):
+        if not isinstance(step,(list,tuple)) or not 2<=len(step)<=3:
+            raise ValueError(f"Page navigation step {number}: expected [action, target] or [action, target, value]")
+        action,target=step[:2]
+        if not isinstance(action,str) or action not in INTERACTIONS:
+            raise ValueError(f"Page navigation step {number}: unsupported navigation action {action!r}")
+        if not isinstance(target,str) or not target:
+            raise ValueError(f"Page navigation step {number}: expected nonempty control target")
+        if len(step)==3:_check_json_value(step[2],"page navigation",number)
+        command=dict(op="ui",action=action,target=target,value=step[2] if len(step)==3 else None)
+        _web_command(app,exchange,frame,snapshot,perform,command,True)
+    return dict(ok=True,steps=len(steps))

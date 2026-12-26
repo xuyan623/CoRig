@@ -156,6 +156,12 @@ def publish(output: Path, entry: Path | None, archive: bool = False) -> dict:
                 f"Windows x64. Keep this directory together and launch {filename}.\n"
                 "Views require Microsoft Edge WebView2 Runtime. Use --hidden for background mode.\n"
                 f"Use {filename} list, inspect, call, capture or stop to control running applications.\n"
+                "Identity: an instance id (app) is stable for one run; pid is its Python worker; "
+                "host is the actual native host process PID. role is launcher for CoRig's own "
+                "launcher and worker for an application; a launcher-started worker also reports "
+                "launcher.app and launcher.pid. Window status additionally reports "
+                "host.running, requested_visible, actual visible, environment and closed for that surface. "
+                "These are process/UI identities, not device targets or device actions.\n"
                 "Dependency versions are in environment.toml and app/corig.lock. "
                 "Third-party notices are in web/ and runtime/ (including dist-info directories).\n", encoding="utf8")
         packages = stage / ("resources" if entry is None else "app/resources")

@@ -13,6 +13,7 @@ from urllib.parse import parse_qsl
 
 import cbor2
 import view_settings
+import window_sizing
 from common import SESSIONS, endpoint
 from corig import App
 from runtime_ops import lifecycle
@@ -110,6 +111,10 @@ def initialize_window(app,exchange):
             bounds = " ".join(str(int(app.window[k])) for k in
                               ("width","height","min_width","min_height","maximized","fullscreen"))
             exchange("bounds "+bounds,"configured")
+        else:
+            # No explicit window: the host keeps its default size until the SDK
+            # measures the first complete frame and asks for a content-fit size.
+            exchange("natural 320 200","natural")
         if app.window.get("remember",True) and not app.window.get("fullscreen"):
             placement = view_settings.Placement(int(exchange("state","state").split()[1]))
     exchange("init " + str(app.page), "ready")
@@ -216,6 +221,7 @@ def serve(app: App, cleanup: ExitStack) -> None:
         lifecycle.attach_displays(app,windows,exchange,output,displays,cleanup)
         presentation.apply_theme()
         presentation.frame(str(app.value()), snapshot())
+        window_sizing.fit_initial_window(app,exchange,placement)
         output.write(b"show\n")
         for key in windows:
             output.write(f"to {key} show\n".encode())
