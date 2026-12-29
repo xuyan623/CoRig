@@ -25,7 +25,7 @@ def observed_skills(folder,env,arm):
               creationflags=subprocess.CREATE_NO_WINDOW)
     proc=candidate.launch(spec)
     try:
-        rows=settled_inventory(proc,folder,query)
+        rows=settled_inventory(proc,folder,query,arm)
     finally:
         proc.job.Close()
         proc.wait(timeout=5)
@@ -38,8 +38,8 @@ def observed_skills(folder,env,arm):
                 sha256=candidate.baseline(local,content_only=True) if actual else None)
 
 
-def settled_inventory(proc,folder,query):
-    """An initial empty list means discovery is pending. Require a loaded, stable inventory."""
+def settled_inventory(proc,folder,query,arm):
+    """Built-ins can settle before project discovery. Do not accept that intermediate result."""
     client=build_opener(ProxyHandler({}))
     previous=None
     since=time.monotonic()
@@ -55,10 +55,12 @@ def settled_inventory(proc,folder,query):
             raise ValueError("OpenCode 工作区不符")
         rows=snapshot["data"]
         stamp=sorted((s["name"],s["path"]) for s in rows)
-        if stamp and stamp==previous:
-            if time.monotonic()-since>=1:
-                return rows
-        else:
+        if stamp!=previous:
             previous=stamp
             since=time.monotonic()
+        # A and B require all nine skills; C must stay clean for the full observation window.
+        if sum(name.startswith("corig-") for name,_ in stamp)>=9 and time.monotonic()-since>=1:
+            return rows
+    if arm=="C" and proc.poll() is None and previous and time.monotonic()-since>=1:
+        return rows
     raise OSError("无法确认 OpenCode 技能清单")

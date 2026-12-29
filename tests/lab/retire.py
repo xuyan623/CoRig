@@ -1,4 +1,4 @@
-"""Retire one explicitly reviewed Lab archive. Never run as part of a new batch."""
+"""Reclaim disposable Lab caches or explicitly compact a reviewed archive."""
 import argparse
 import hashlib
 import json
@@ -7,7 +7,50 @@ import re
 import shutil
 from zipfile import ZipFile, ZIP_DEFLATED
 
-from run import acquire
+import tempctl
+
+
+def runtime_cache(batch, *, apply=False):
+    """With the batch lock held, reclaim only generated files from registered runtimes."""
+    if not re.fullmatch(r"lab-[0-9]{8}-[0-9]{6}(?:-[0-9]+)?",batch.name) or batch.resolve()!=batch:
+        raise ValueError("Expected a physical Lab batch")
+    if (batch/".keep").exists() or tempctl._link(batch/".keep"):
+        raise ValueError("Protected batch")
+    snapshot=tempctl._member(batch,"tasks.json")
+    state=json.loads(snapshot.read_bytes())
+    tasks=state["tasks"]
+    if state.get("started") or not tasks or any(t["status"] not in ("exited","error","timeout","interrupted") for t in tasks):
+        raise ValueError("Unfinished batch")
+    names={t["id"] for t in tasks}
+    if len(names)!=len(tasks) or not all(re.fullmatch(r"[0-9]{3,}-[a-z0-9_-]+",n) for n in names):
+        raise ValueError("Unknown task identity")
+    files=[]
+    for name in sorted(names):
+        root=tempctl._member(batch,".runtime/"+name)
+        if not root.is_dir():continue
+        entries,_=tempctl._walk(root)
+        marker=root/"data/cache/browser/.corig-cache"
+        marked=marker.is_file() and marker.read_bytes()==b"CoRig"
+        for path in entries:
+            rel=path.relative_to(root).as_posix()
+            if ((marked and rel.startswith("data/cache/browser/") and path!=marker)
+                    or re.fullmatch(r"tmp/[.]bun-[0-9]+-[0-9a-f]+[.](?:dll|node)",rel)
+                    or re.fullmatch(r"cache/opencode/bin/(?:opencode-pty/[^/]+/opencode-pty|ripgrep/[^/]+/rg)[.]exe",rel)):
+                files.append(path)
+    size=sum(p.stat().st_size for p in files)
+    if apply:
+        for path in files:
+            tempctl._member(batch,path.relative_to(batch).as_posix()).unlink()
+    return dict(batch=batch.name,files=len(files),bytes=size,applied=apply)
+
+
+def clean_cache(batch,apply=False):
+    """Standalone maintenance uses the same exclusive lock as execution and retirement."""
+    from run import acquire
+    batch=tempctl._canonical(batch)
+    with tempctl._member(batch,".lock").open("r+b") as lock:
+        if not acquire(lock):raise ValueError("Batch locked")
+        return runtime_cache(batch,apply=apply)
 
 
 def checked_tasks(batch):
@@ -57,6 +100,7 @@ def inventory(folders):
 
 def retire(batch,apply=False):
     """Verify a lossless source snapshot before removing the expanded task trees."""
+    from run import acquire
     folders=checked_tasks(batch)
     with (batch/".lock").open("r+b") as lock:
         if not acquire(lock):raise ValueError("Batch locked")
@@ -81,6 +125,8 @@ def retire(batch,apply=False):
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("batch",type=Path)
+    parser.add_argument("--cache-only",action="store_true",help="只回收已结束批次的可再生运行缓存")
     parser.add_argument("--apply",action="store_true")
     args=parser.parse_args()
-    print(retire(args.batch.absolute(),args.apply))
+    action=clean_cache if args.cache_only else retire
+    print(action(args.batch.absolute(),args.apply))

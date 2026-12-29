@@ -5,7 +5,7 @@ import shutil
 import subprocess
 
 
-def rules(kit=None, comparison=False, no_skill=False, folder=None):
+def rules(kit=None, comparison=False, no_skill=False, folder=None, *, black_box=False):
     """Order matters. OpenCode uses the last matching action and resource."""
     policy = [{"action": "*", "resource": "*", "effect": "deny"}]
 
@@ -38,7 +38,12 @@ def rules(kit=None, comparison=False, no_skill=False, folder=None):
         directories.extend(p for p in base.glob("corig-*") if p.is_dir())
     for directory in directories:
         path = directory.as_posix() + "/*"
-        grant("external_directory", path)
+        if black_box:
+            # Use the CLI via PATH. The task already has its own approved skill copy.
+            for action in ("external_directory","read","grep","glob"):
+                grant(action, path, "deny")
+        else:
+            grant("external_directory", path)
         grant("edit", path, "deny")
 
     if comparison:
@@ -51,8 +56,11 @@ def rules(kit=None, comparison=False, no_skill=False, folder=None):
     commands += ["runtime describe","demo advance","project inspect","doctor","diagnose","window","python *.py","python -m unittest","profile resolve", "profile list", "profile show", "ui"]
     # Help and read-only queries do not require granting the corresponding mutation.
     commands += ["theme list","theme get","language list","language get","storage status","skill path"]
-    if comparison:
+    if comparison or black_box:
         commands.remove("skill path")
+    if black_box:
+        for command in ("launcher","shortcut","bundle","build"):
+            commands.remove(command)
     for name in ("corig", "corig.exe"):
         for topic in ("runtime","project","demo","profile","python","theme","language","skill","storage"):
             grant("shell",f"{name} {topic} --help")
@@ -78,9 +86,9 @@ def rules(kit=None, comparison=False, no_skill=False, folder=None):
     return policy
 
 
-def configure(folder, kit=None, env=None, comparison=False, no_skill=False):
+def configure(folder, kit=None, env=None, comparison=False, no_skill=False, *, black_box=False):
     """Fail closed if a wider Git worktree or effective agent rules change the boundary."""
-    policy = rules(kit,comparison,no_skill,folder=folder)
+    policy = rules(kit,comparison,no_skill,folder=folder,black_box=black_box)
     config = {"permissions": policy}
     if kit:
         config["skills"] = {"paths": [str(folder/".opencode/skills")]}
@@ -94,6 +102,10 @@ def configure(folder, kit=None, env=None, comparison=False, no_skill=False):
         if actual[index:index + len(policy)] == policy and all(
                 r["effect"] == "deny" for r in actual[index + len(policy):]):
             return
-    except (ValueError, KeyError, StopIteration, TypeError, subprocess.SubprocessError):
-        pass
+    except subprocess.TimeoutExpired as exc:
+        raise OSError("OpenCode 任务权限预检超时，已取消启动") from exc
+    except subprocess.CalledProcessError as exc:
+        raise OSError(f"OpenCode 任务权限预检失败（退出码 {exc.returncode}），已取消启动") from exc
+    except (ValueError, KeyError, StopIteration, TypeError) as exc:
+        raise OSError("OpenCode 未返回有效的 build 权限，已取消启动") from exc
     raise OSError("OpenCode 未加载预期任务权限，已取消启动")

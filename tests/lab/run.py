@@ -154,6 +154,10 @@ def create(args):
                  session="ses_" + uuid.uuid4().hex[:26], sources=t["sources"], pauses=[])
             for i, t in enumerate(tasks * args.repeat, 1)]
     kit = candidate.fingerprint(args.kit) if getattr(args, "kit", None) else None
+    if getattr(args,"black_box",False):
+        if not kit:raise SystemExit("--black-box 需要 --kit")
+        template+="\n\n仅用公开 CLI、SDK 接口及本任务提供的资料，不读取或探查工具包实现、其他目录或历史会话（含通过程序间接读取）。"
+        for row in rows:row["black_box"]=True
     compare=getattr(args,"compare",None)
     if compare:
         if not kit:
@@ -240,7 +244,8 @@ def prepare(batch, task, instructions, kit=None, model=DEFAULT_MODEL, effort=DEF
     if task.get("arm")!="C":
         instructions += f"\n\n指定技能：{skill}。"
     (folder / "AGENTS.md").write_text(instructions + "\n", encoding="utf8")
-    configure(folder, Path(kit['root']) if kit else None, env, 'arm' in task, task.get("arm")=="C")
+    configure(folder, Path(kit["root"]) if kit else None, env, "arm" in task, task.get("arm")=="C",
+              black_box=task.get("black_box",False))
     if kit:
         from inventory import observed_skills
         arm=task.get("arm","B")
@@ -249,9 +254,10 @@ def prepare(batch, task, instructions, kit=None, model=DEFAULT_MODEL, effort=DEF
         expected=None if arm=="C" else candidate.baseline(source,content_only=True)
         if task["discovered"]["sha256"]!=expected:
             raise ValueError("OpenCode 工作区技能指纹不符")
-    # A shared background service could inherit another launcher's environment.
-    cmd = ["opencode", "run", "--standalone", "--agent", "build", "--model", selector, "--session", task["session"],
-           "--title", f'CoRig Lab {batch.name} {folder.name}', "--", task["prompt"]]
+    # A private process inherits the task PATH and permissions, using the local CLI login.
+    cmd = ["opencode", "run", "--standalone", "--agent", "build", "--model", selector, "--session", task["session"]]
+    if task.get("black_box"):cmd.extend(["--format","json"])
+    cmd.extend(["--title", f'CoRig Lab {batch.name} {folder.name}', "--", task["prompt"]])
     return dict(args=cmd, cwd=folder, env=env,
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
@@ -288,10 +294,11 @@ def mark_prepare_failure(task, error, started):
                 prepare_seconds=round(max(0, end-started), 1))
 
 
-def run(batch, state, args):
+def run(batch, state, args, *, fresh=False):
     """Only queued jobs can start. A lost client may still have a live server session."""
     rows = state["tasks"]
-    recover(batch, rows)
+    # Only a newly created batch has fresh UUIDs. Resuming must still check interrupted sessions.
+    if not fresh:recover(batch, rows)
     state.pop("error",None)
     state.update(started=None)
     state.pop("pid",None)
@@ -335,6 +342,8 @@ def run(batch, state, args):
                 task["end"] = time.time()
                 proc.job.Close()
                 del active[proc]
+                # Leave unstarted comparisons queued after a client failure, e.g. exhausted quota.
+                if task.get("black_box") and task["status"]=="error":pending.clear()
                 save(batch, state)
             while pending and len(active) < args.jobs and not pause_file.exists():
                 task = pending.pop(0)
@@ -344,10 +353,15 @@ def run(batch, state, args):
                 try:
                     spec=prepare(batch, task, state["instructions"], state.get("kit"),
                                  state["model"], state.get("effort"))
-                    active[candidate.launch(spec)] = task
+                    if task.get("black_box"):
+                        with (candidate.runtime(spec["cwd"])/"events.jsonl").open("xb") as events:
+                            active[candidate.launch(dict(spec,stdout=events))]=task
+                    else:
+                        active[candidate.launch(spec)] = task
                     task.update(status="running",start=time.time(),launched=True,pauses=task.get("pauses",[]))
                 except Exception as exc:
                     mark_prepare_failure(task, exc, started)
+                    if task.get("black_box"):pending.clear()
                 save(batch, state)
             if active:
                 if not args.worker and time.monotonic() >= next_display:
@@ -395,6 +409,7 @@ def main():
     parser.add_argument("--root", type=Path, default=Path(r"D:\Projects\Software\test\CoRigLab"))
     parser.add_argument("--kit",type=Path,help="固定候选工具包目录和技能，仅用于新批次")
     parser.add_argument("--compare",type=Path,help="旧版已安装技能目录，与随包和无技能交错比较")
+    parser.add_argument("--black-box", action="store_true", help="仅通过公开接口使用候选包，禁止工具读取候选源文件")
     parser.add_argument("--tasks", type=Path, default=HERE / "tasks.toml")
     parser.add_argument("--model", help=f"新批次模型 provider/model[#档位]，默认 {MODEL}")
     parser.add_argument("--effort", "--variant", dest="effort",
@@ -417,7 +432,7 @@ def main():
         parser.error("jobs、repeat、timeout 必须为正数")
     args.root = args.root.resolve()
     name = next((v for v in (args.resume, args.watch, args.status, args.pause, args.unpause) if v is not None), None)
-    if name is not None and (args.kit or args.compare):parser.error("批次工具包已固定")
+    if name is not None and (args.kit or args.compare or args.black_box):parser.error("批次工具包已固定")
     if name is not None and (args.model is not None or args.effort is not None):
         parser.error("批次模型和档位已固定")
     if name is not None and args.only is not None:
@@ -486,7 +501,15 @@ def main():
             parser.error("批次模型、档位或任务目录不匹配")
         if any(not re.fullmatch("[0-9]{3,}-[a-z0-9_-]+", t["id"]) for t in state["tasks"]):
             parser.error("批次模型、档位或任务目录不匹配")
-        return run(batch, state, args)
+        result=run(batch, state, args, fresh=name is None)
+        # Never let optional housekeeping change task outcomes or race a resuming worker.
+        if not (batch/".keep").exists() and (batch/".runtime").is_dir():
+            from retire import runtime_cache
+            try:
+                runtime_cache(batch,apply=True)
+            except (OSError,ValueError,KeyError,TypeError) as exc:
+                print(f"Lab 缓存未完全回收：{exc}",file=sys.stderr)
+        return result
 
 
 if __name__ == "__main__":

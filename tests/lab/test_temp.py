@@ -1,7 +1,7 @@
 """Offline B11 tests for per-task scratch isolation and bounded cleanup.
 
 Run: python -B tests/lab/test_temp.py
-All temporary trees live below build/verification/beta10-b12-r0/lab-evidence/.
+All temporary trees live below build/tmp/.
 No model request, device access or global OpenCode configuration is used.
 """
 from __future__ import annotations
@@ -25,7 +25,7 @@ import retire  # noqa: E402
 import run  # noqa: E402
 import tempctl  # noqa: E402
 
-EVIDENCE_TMP = ROOT / "build/verification/beta10-b12-r0/lab-evidence"
+EVIDENCE_TMP = ROOT / "build/tmp"
 EVIDENCE_TMP.mkdir(parents=True, exist_ok=True)
 
 
@@ -227,6 +227,45 @@ class ScratchSpaceTests(unittest.TestCase):
         self.assertEqual((code, refused["ok"]), (2, False))
         self.assertEqual(sentinel.read_text("utf8"), "safe")
         self.assertTrue(os.path.lexists(temp1 / "escape"))
+
+    def test_cache_cleanup_is_scoped_locked_and_repeatable(self):
+        batch = self.root / "lab-20261201-120000"
+        batch.mkdir()
+        (batch/".lock").touch()
+        task = {"id":"001-test", "status":"exited"}
+        run.save(batch, dict(tasks=[task]))
+        runtime = batch/".runtime"/task["id"]
+        removable = ["data/cache/browser/EBWebView/cache.bin", "tmp/.bun-123-abc.dll",
+                     "cache/opencode/bin/ripgrep/version/rg.exe"]
+        retained = ["data/cache/verification/a/manifest.json", "data/export.csv", "tmp/other.dll",
+                    "events.jsonl", "cache/opencode/bin/ripgrep/version/other.exe"]
+        for relative in removable + retained:
+            path = runtime/relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"payload")
+        self.assertEqual(retire.clean_cache(batch)["files"], 2)
+        (runtime/"data/cache/browser/.corig-cache").write_bytes(b"CoRig")
+        self.assertEqual(retire.clean_cache(batch)["bytes"], 21)
+        with (batch/".lock").open("r+b") as lock:
+            self.assertTrue(run.acquire(lock))
+            with self.assertRaisesRegex(ValueError, "locked"):retire.clean_cache(batch, True)
+        (batch/".keep").touch()
+        with self.assertRaisesRegex(ValueError, "Protected"):retire.clean_cache(batch, True)
+        (batch/".keep").unlink()
+        run.save(batch, dict(tasks=[dict(task,status="queued")]))
+        with self.assertRaisesRegex(ValueError, "Unfinished"):retire.clean_cache(batch, True)
+        run.save(batch, dict(tasks=[task]))
+        target = self.root/"outside"
+        target.mkdir()
+        link = runtime/"tmp/foreign"
+        make_junction(link,target)
+        with self.assertRaises(tempctl.UnsafeMaterial):retire.clean_cache(batch, True)
+        os.rmdir(link)
+        self.assertTrue(all((runtime/p).is_file() for p in removable))
+        self.assertEqual(retire.clean_cache(batch, True)["files"], 3)
+        self.assertTrue(all(not (runtime/p).exists() for p in removable))
+        self.assertTrue(all((runtime/p).read_bytes()==b"payload" for p in retained))
+        self.assertEqual(retire.clean_cache(batch, True)["files"], 0)
 
     def test_retire_excludes_only_designated_scratch_from_archive(self):
         archive = self.root / "archive"

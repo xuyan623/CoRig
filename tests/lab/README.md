@@ -41,7 +41,7 @@ python tests/lab/run.py --model opencode-go/other-model --effort high --only met
 
 每个任务使用独立 OpenCode 服务，子进程的 CORIG_SCOPE 设为会话 ID，分开查找 CoRig 实例。新任务启动时，[权限模板](permissions.py) 在该任务目录生成 opencode.json。Lab 通过 `opencode debug agents --standalone` 核对 build 智能体实际加载的规则，失败时在 tasks.json 记录错误，不发送任务。不会修改全局配置、写入永久审批或使用 --auto。旧任务目录保持原样。手动接续时使用原任务目录和 build 智能体，该目录中的其他会话也会读取本地规则。
 
-- 自动允许任务内常规读写（相对路径或任务工作区绝对路径）、CoRig 技能、指定 CoRig 命令、Python 脚本和测试。允许读取 CoRig 安装目录和用户的 CoRig 技能目录。编辑工具禁止改写这些外部目录及任务权限和指令文件。
+- 任务内允许常规读写、指定 CoRig 命令、Python 脚本和测试。普通模式按配置开放安装目录和技能目录的只读访问；候选对照限制技能来源，黑盒模式禁止工具读取候选安装目录。权限文件和任务指令不可编辑。
 - 其他操作默认拒绝，包括通过文件工具访问其他工程、Git 命令、系统管理命令、交互提问、子代理和 MCP 工具。遇到拒绝先检查会话和模板，不要修改全局审批。
 - [OpenCode 工具权限](https://opencode.ai/docs/permissions/) 不能隔离脚本进程。Python、CoRig 和工程代码仍继承本机账户权限，可能访问外部文件、网络、设备或其他 CoRig 实例。只跑可信离线任务，不接真实设备。不可信代码需要另行使用系统级隔离。
 
@@ -50,7 +50,7 @@ python tests/lab/run.py --model opencode-go/other-model --effort high --only met
 Windows 执行器使用 pywin32 的 Job Object，在独立进程退出、超时或执行器异常退出时回收任务子进程。例子如下。
 
 ```powershell
-python -B tests/lab/run.py --kit dist/CoRig --timeout 5400 --background
+python -B tests/lab/run.py --kit build/tmp/review/CoRig --timeout 5400 --background
 ```
 
 --kit 仅新建批次时指定。快照记录绝对路径、版本、程序与 SDK、界面和技能摘要。每个工作区启动前重新检查，并把候选包放到任务 PATH 首位。技能从该包安装到本任务 .opencode/skills。每个任务（包括不带 --kit 的默认路径）在批次 `.runtime/<任务ID>/` 隔离 HOME、HOMEDRIVE/HOMEPATH、APPDATA/LOCALAPPDATA、XDG_CONFIG_HOME、XDG_CACHE_HOME、XDG_STATE_HOME、TEMP/TMP 与 CORIG_DATA；OpenCode 运行缓存、配置、PowerShell/WebView2 用户数据、临时文件和 Corig 自动管理的 CLI 校验回执都写到该目录，不进入任务工作区。显式 `--output` 等业务验收证据仍由任务保存在工作区。批次运行中请保留候选目录不变。候选任务在任务配置里指定技能目录，防止全局 skills.paths 覆盖候选技能。任务保留本机提供方登录和会话库：启动、续跑核对和 metrics.py 共用同一套 XDG_DATA_HOME 解析（未设置或为空时回退到用户目录 `.local/share`），不另建数据库。用户的日常安装、技能和 OpenCode 全局配置不变。任务状态仅表示进程运行情况。
@@ -64,7 +64,7 @@ python .lab/tools/tempctl.py clean
 python .lab/tools/tempctl.py clean scratch/old.py
 ```
 
-清理前先检查所有目标，拒绝清理根目录自身、上级/绝对/盘符/UNC 穿越和任何符号链接、junction 或重解析点，不跟随链接，也不接受改指其他任务；发现不安全条目时整次拒绝。`.lab/tools` 受权限模板保护不可编辑，Shell 禁止 PowerShell/系统删除前缀及复合命令，默认仍拒绝未列出的命令。仅删除 `.lab/tmp` 内临时材料，不删项目文件、业务导出、证据、OpenCode 会话或 `CORIG_DATA`/验证回执。Python/CoRig 仍是本机进程，OpenCode 权限规则不是操作系统沙箱；回收旧批次时 `retire.py` 也不把 `.lab/tmp` 临时材料写入源码归档。
+清理前先检查所有目标，拒绝清理根目录自身、上级/绝对/盘符/UNC 穿越和任何符号链接、junction 或重解析点，不跟随链接，也不接受改指其他任务；发现不安全条目时整次拒绝。`.lab/tools` 受权限模板保护不可编辑，Shell 规则声明拒绝 PowerShell、系统删除前缀和复合命令，默认拒绝未列出的命令。规则加载成功不等于每条复合命令都被拦截；审计时逐条核实实际执行事件。仅删除 `.lab/tmp` 内临时材料，不删项目文件、业务导出、证据、OpenCode 会话或 `CORIG_DATA`/验证回执。Python/CoRig 仍是本机进程，OpenCode 权限规则不是操作系统沙箱；回收旧批次时 `retire.py` 也不把 `.lab/tmp` 临时材料写入源码归档。
 
 新建批次时自动将已结束且解锁的 Lab 批次整目录归入同盘 archive，保留工程、截图与快照，跳过未完成批次、链接、同名归档和无法确认的目录。--status 和 --watch 支持按原名查已归档的 tasks.json。不自动删除历史数据。
 
@@ -76,23 +76,41 @@ python .lab/tools/tempctl.py clean scratch/old.py
 
 ## 技能对照
 
+新批次指定 `--black-box --kit <隔离工具包>`，并按需配合 `--compare`。此模式写入各任务快照；禁止通过工具读取工具包目录，不给额外的外部目录权限，不提供启动器、系统快捷方式和打包命令。使用公开 CLI、SDK 接口与本组技能，不得通过脚本探查实现。其余规则不放宽；这不是操作系统沙箱，只运行可信离线需求。验收时须复核实际访问与最终源码，存在实现读取或无法确认隔离时不计作干净样本。
+
+本机 `opencode run` 使用已有登录，黑盒批次将 CLI 的 JSON 事件存到 `.runtime/<任务ID>/events.jsonl`，不另建认证库。事件可能包含提示、代码和工具输出，留在本机，不随业务工程分发。黑盒组准备失败或客户端报错时停止派发；已启动的任务保留，未启动项保持 queued。
+
+`provider_errors` 仅记录截止时刻前已完成消息中的错误类型、HTTP 状态和服务方提供的重试间隔（毫秒），不保存响应正文。错误发生过不等于任务最终失败，仍需结合 `status`、输出和实际业务验收判断。
+
 新批次的 --compare 参数指向含九个 corig-* 分支的已安装旧技能目录，必须同时给出 --kit。A 读取冻结的旧技能，B 使用候选技能，C 不安装专用技能。所有组使用相同的候选程序、任务、起始文件、非技能权限、冻结的模型与档位和时间限制。C 单独拒绝专用技能调用。工作区只在指定技能处有条件差异，显式 profile 三组一致。总并发统一受 --jobs 控制。每轮按解题位置和轮次轮换每道题的起始组别，两道题及以上重复时同样逐轮轮换。单次对照只能筛查问题，不能证明稳定优势。
 
-### Beta 9 精简测评
+### 四题三组复现
 
-首轮六项已完成，后续对照需确认。同一候选包、模型、并发和原始需求下，仅 meter 和 minimal 各一组 A/B/C。A 为本次返工前冻结的九个技能，B 为随包技能，C 禁用专用技能。可另行授权追加一道未见需求。复杂业务用经审查的离线工程副本复现。禁止向执行者提供评审指标或指导实现。
+先按[构建说明](../../docs/development/BUILD.md#本地构建)准备隔离副本，把 `--compare` 指向独立保存的旧版九个技能的父目录。下例会发起 12 项真实任务；检查额度和机器余量后再运行。
+
+```powershell
+python -B tests/lab/run.py --kit build/tmp/review/CoRig --black-box --compare D:/Lab/baselines/beta11/skills --only monitor,csv,repair,protocol --jobs 12 --model opencode-go/muse-ember-1.1 --effort max
+```
+
+并发仅用于生成任务，独立复验时串行运行重型 WebView 检查。按组对照事件、交付形态、源码摘要、正式回执与实际业务断言。协议组出现过由分号连接的公开查询，不能仅根据模板宣称执行权限完全相同。[实测与限制](../../docs/EVALUATION.md#ai-创建效率)
+
+### 统计与历史样本
 
 prepare 使用独立子进程环境与工作区配置，保留本机提供方登录和会话数据位置。候选包路径、版本和技能文件指纹先核验。用临时本机接口检查 build 的稳定技能清单和来源，C 组额外拒绝技能调用。发现不符则停止该项，不修改其他会话的权限。暂时的空列表不能当作隔离成功。Python 具有本地执行能力，权限策略不构成操作系统沙箱。
 
 状态 preparing 表示准备工作区，running 从启动客户端开始计时。准备失败的任务记录 end 和单独的 prepare_seconds，不把准备耗时算作模型运行 seconds。续跑遇到已分配目录或存疑会话不重发。归档只读。metrics.py 对会话数据库离线统计，包括实际技能来源、实现读取和契约返回字符、拒绝、Shell 错误、时间线、TTFT/工具墙钟、首个源码编辑、验证及其 Shell 时间。仅把工具和参数完全相同、失败后成功的调用记为恢复，改参重试不推断因果。校验目标按业务工程目录归一（`.` 与 `main.py` 归到所在目录）：同一目标相同源码摘要和相同参数记 `same_verify_command`，同一目标源码摘要变化记 `same_business_reverify`（修改后回归），同目标同源码仅参数变化记 `changed_verify_options`，首次出现的目标记 `different_business_verify`。正常退出、反馈存在与工程验收分开：`exit_normal`、`feedback_present` 只表达对应观察，`project_acceptance` 固定为 `not_assessed`，仍须另按工程与回执验收。失败只记录为意图未知，不从命令、路径或文件名猜测是否主动负测。`--summary` 排除实际污染或缺少技能加载证据的对照：只有技能来源明确不属于本任务对应组别时记为 contaminated；A/B 无来源或来源无法解析记为 skill_evidence_missing，不当作污染。未启动的准备失败任务不参与耗时和工具统计，C 组的状态仍计入汇总；`first_code_seconds` 等首编辑指标进入比较摘要，标记为 unverified 或未记录的指标不进入对应中位数，不按 0 补齐；已观测会话中没有校验、失败等事件时对应计数才显式为 0。计数是诊断线索，复杂脚本、异步任务和辅助文件名可能影响精度，首个有效业务入口和验收仍要看工程与回执。Shell 耗时包含宿主开销，字符量不等于计费 Token。`python -B tests/lab/test_lab.py` 在临时目录检查任务选择和权限，并用临时 SQLite 合成会话离线检查上述指标，不启动模型或窗口，不提交模型请求。
 
-上一轮两个 C 会话实际加载了全局技能，不能作为无技能基线。此前十项结果只作问题定位。
+Beta 9 的旧实验中有两个 C 组会话实际加载了全局技能，不能作为无技能基线。该轮结果只作历史问题定位。
 
 ## 归档与回收
 
 当前批次、最近一次有效批次和独立基线分开保存。对照基线指向独立的九个技能目录，用 candidate.baseline 校验并冻结。无需保留某个任务工作区作为长期依赖。新批次仅归档已结束的批次，不会自动清除原始数据。
 
-对已经审查、确认不再需要展开副本的旧批次，先用 `python -B tests/lab/retire.py 归档批次绝对路径` 预览，再显式加 --apply。仅处理 archive 下快照登记的任务目录。保留任务快照与统计依据；保留源码、记录、`.opencode/data/cache/verification` 的 CLI 校验回执和其他非运行时缓存内容并写入 sources.zip，逐文件校验后移除展开副本，只跳过可再生成的 WebView2 浏览器缓存、OpenCode home 缓存/状态和 pyc。批次级 `.runtime` 不在任务目录内，保持原样。最近批次、未结束、被锁定、含链接或已有 .keep 的批次均拒绝处理。需要持续保留的基线或有效旧批次在其根目录放置 .keep。未知目录和未登记的文件不处理。无需为每个候选版本重跑旧批次。
+维护边界见[测试目录维护](../../docs/development/BUILD.md#测试目录维护)。直接复用默认根（或同一指定根）；用批次 ID 区分实验，避免每轮另开父目录。每轮收尾检查当前、最近有效、冻结基线与未决失败；同一问题只保留必要复现与诊断，已审查的旧工作区按下文预览后压缩。明确取消但快照仍在运行或排队的批次先核实进程和恢复需求，不改写成成功。
+
+正常收尾在批次锁内只释放已登记任务 `.runtime/<任务ID>/` 中带 `CoRig` 标记的浏览器缓存、OpenCode 工具缓存中的 rg/PTY 二进制及临时 Bun 原生库。事件、校验回执、采集数据、工程、其余临时文件不动。未结束、受保护、链接或占用时不强行处理。对既有已结束批次用 `python -B tests/lab/retire.py 批次绝对路径 --cache-only` 预览文件数和字节数，核对后追加 `--apply`；不改变最新批次的工程与快照。
+
+对已经审查、确认不再需要展开副本的旧批次，先用 `python -B tests/lab/retire.py 归档批次绝对路径` 预览，再显式加 --apply。仅处理 archive 下快照登记的任务目录。保留任务快照与统计依据；保留源码、记录、`.opencode/data/cache/verification` 的 CLI 校验回执和其他非运行时缓存内容并写入 sources.zip，逐文件校验后移除展开副本，只跳过可再生成的 WebView2 浏览器缓存、OpenCode home 缓存/状态、pyc 和任务专用 `.lab/tmp` 草稿。批次级 `.runtime` 不在任务目录内，保持原样。最近批次、未结束、被锁定、含链接或已有 .keep 的批次均拒绝处理。需要持续保留的基线或有效旧批次在其根目录放置 .keep。未知目录和未登记的文件不处理。无需为每个候选版本重跑旧批次。
 
 逐项统计的 observed_models 和 tokens 来自实际助手消息，缺失的用量不估算。模型或指定档位不符、没有实际模型记录的已启动任务标为 model_unverified，排除在比较汇总外。
 

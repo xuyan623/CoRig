@@ -612,6 +612,7 @@ def skill_evidence_missing(task,sources):
 def assistant_samples(db,session,until,window_start=0):
     """Collect first-token intervals, usage and message presence within the cutoff."""
     intervals,models,tokens,messages=[],set(),Counter(),0
+    errors=[]
     for (raw,) in db.execute("SELECT data FROM session_message WHERE session_id=? AND type='assistant'",(session,)):
         message=json_object(raw)
         if not isinstance(message,dict):continue
@@ -625,6 +626,16 @@ def assistant_samples(db,session,until,window_start=0):
             models.add(name+("#"+str(model["variant"]) if model.get("variant") else ""))
         completed=timing.get("completed")
         if isinstance(completed,(int,float)) and completed<=until:
+            # Preserve machine-readable diagnoses, never response bodies, messages or credentials.
+            error=message.get("error")
+            if isinstance(error,dict) and error:
+                kind=error.get("type")
+                record={"type":kind if isinstance(kind,str) and re.fullmatch(r"[a-z][a-z0-9_.-]{0,79}",kind) else "unknown"}
+                status=error.get("status")
+                if type(status) is int and 100<=status<=599:record["status"]=status
+                retry=error.get("retryAfterMs")
+                if type(retry) is int and retry>=0:record["retry_after_ms"]=retry
+                errors.append(record)
             token_row=message.get("tokens") if isinstance(message.get("tokens"),dict) else {}
             for key in ("input","output","reasoning"):
                 value=token_row.get(key)
@@ -632,11 +643,11 @@ def assistant_samples(db,session,until,window_start=0):
         first_token=timing.get("firstToken")
         if isinstance(first_token,(int,float)) and created<=first_token<=until:
             intervals.append((max(created,window_start),first_token))
-    return intervals,sorted(models),dict(tokens),messages
+    return intervals,sorted(models),dict(tokens),messages,errors
 
 
 def assistant_usage(db,session,until):
-    intervals,models,tokens,_=assistant_samples(db,session,until)
+    intervals,models,tokens,_,_=assistant_samples(db,session,until)
     return union_ms(intervals),models,tokens
 
 
@@ -1150,7 +1161,7 @@ def measure(db,task,cutoff,batch=None):
                      ("last_complete_verify","last_complete_verify_seconds"),("last_capture","last_capture_seconds")):
         setattr(scan,attr,effective[key])
     before_scan=scan.last_tool_ms
-    intervals,models,tokens,messages=assistant_samples(db,session,until,window_start)
+    intervals,models,tokens,messages,errors=assistant_samples(db,session,until,window_start)
     text_rows=assistant_texts(db,session,until,window_start)
     feedback=feedback_state(task,text_rows,before_scan)
     session_evidence=bool(scan.tool_count or messages or text_rows)
@@ -1182,7 +1193,7 @@ def measure(db,task,cutoff,batch=None):
     effective_tool_ms=active_ms(scan.tool_intervals,pause_ms) if recorded else natural_tool_ms
     effective_ttft_ms=active_ms(intervals,pause_ms) if recorded else natural_ttft_ms
     exit_normal=task.get("status")=="exited"
-    return dict(observed_models=models,tokens=tokens,skill_sources=sorted(scan.sources),
+    return dict(observed_models=models,tokens=tokens,provider_errors=errors,skill_sources=sorted(scan.sources),
                 skill_reads=sorted(scan.skill_reads),skill_invoked=scan.skill_calls>0,
                 skill_file_read=bool(scan.skill_reads),skill_used=None,skill_usage="not_assessed",
                 wall_seconds=wall,

@@ -31,6 +31,7 @@ with TemporaryDirectory(prefix="corig-lab-",dir=Path(__file__).resolve().parents
     root = Path(tmp)
     args = SimpleNamespace(tasks=run.HERE/"tasks.toml", only=None, repeat=1, root=root/"all")
     all_rows = json.loads((run.create(args)/"tasks.json").read_text("utf8"))["tasks"]
+    rejected(SimpleNamespace(**vars(args),black_box=True))
     assert run.DEFAULT_JOBS == 8 and run.MAX_JOBS == 16
     assert len(all_rows) == 22 and sum(not t["profile"] for t in all_rows)==6
     assert {t["profile"] for t in all_rows} == {"","quick","tool","portable","product"}
@@ -281,6 +282,7 @@ with TemporaryDirectory(prefix="corig-lab-",dir=Path(__file__).resolve().parents
         else:
             raise AssertionError("Expected mismatched candidate rejection")
         args.only,args.repeat,args.compare="meter",3,spec["cwd"]/".opencode/skills"
+        args.black_box=True
         compare=run.create(args)
         snap=json.loads((compare/"tasks.json").read_bytes())
         rows=snap["tasks"]
@@ -292,7 +294,14 @@ with TemporaryDirectory(prefix="corig-lab-",dir=Path(__file__).resolve().parents
             child=run.prepare(compare,task,snap["instructions"],snap["kit"])
             folder=child["cwd"]
             folders.append(folder)
+            assert child["args"][child["args"].index("--format")+1]=="json"
             policies.append(json.loads((folder/"opencode.json").read_bytes())["permissions"])
+            assert task["black_box"] and "不读取或探查" in (folder/"AGENTS.md").read_text("utf8")
+            policy=policies[-1]
+            for action in ("external_directory","read","glob","grep"):
+                assert {"action":action,"resource":args.kit.resolve().as_posix()+"/*","effect":"deny"} in policy
+            assert not any(r["effect"]=="allow" and r["action"]=="external_directory" for r in policy)
+            assert not any("shortcut" in r["resource"] for r in policy if r["action"]=="shell")
             assert len(list((folder/".opencode/skills").glob("*/SKILL.md")))==(0 if task["arm"]=="C" else 9)
             task["status"]="preparing"
             assert len(task["discovered"]["paths"])==(0 if task["arm"]=="C" else 9)
@@ -363,6 +372,27 @@ with TemporaryDirectory(prefix="corig-lab-",dir=Path(__file__).resolve().parents
             metrics.verify_model(row,requested,effort)
             assert row["model_unverified"] is invalid and row["tokens"]["output"]==7
             assert bool(list(metrics.comparison([row])))==(not invalid)
+        # A rejected provider request is not a completed project or a latency sample.
+        refused=dict(model=dict(providerID="opencode-go",id="muse-ember-1.1",variant="max"),
+                     time=dict(created=1000,completed=1150),finish="error",
+                     error=dict(type="provider.go-limit",status=429,retryAfterMs=9000,message="omit body"))
+        con.execute("INSERT INTO session_message VALUES (?,?,?)",("limit","assistant",json.dumps(refused)))
+        limited=metrics.measure(con,dict(id="001-meter",session="limit",status="error",
+                                         launched=True,pauses=[],start=1,end=2),10)
+        assert limited["provider_errors"]==[{"type":"provider.go-limit","status":429,"retry_after_ms":9000}]
+        assert "omit body" not in json.dumps(limited) and not limited["exit_normal"]
+        assert limited["first_code_seconds"] is None and limited["project_acceptance"]=="not_assessed"
+        assert not row["provider_errors"]
+        assert not metrics.assistant_samples(con,"limit",1100)[-1]
+    # Exercise dispatch with invalid source names rejected before any client process can start.
+    queue=root/"stop-on-failure"
+    queue.mkdir()
+    tasks=[dict(id=f"00{i}-meter",session=f"queue-{i}",status="queued",black_box=True,
+                sources={"../invalid":""}) for i in (1,2)]
+    case=dict(tasks=tasks,model=run.DEFAULT_MODEL,effort="max",instructions="",elapsed=0)
+    assert run.run(queue,case,SimpleNamespace(worker=True,jobs=1,timeout=2),fresh=True)==1
+    assert [t["status"] for t in tasks]==["error","queued"]
+    assert "无效起始工程名" in tasks[0]["error"] and not (queue/"002-meter").exists()
     # XDG_DATA_HOME feeds the launcher, recovery and metrics from one resolver.
     previous_xdg=os.environ.get("XDG_DATA_HOME")
     os.environ["XDG_DATA_HOME"]=str(root/"xdg")
