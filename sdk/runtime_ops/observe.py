@@ -151,7 +151,8 @@ def describe_window(cmd, observed, op, full, started, *, app, app_id, station, w
     view, window, prefix, observed = _window_state(
         cmd, op, app=app, station=station, windows=windows, displays=displays,
         exchange=exchange, frame=frame, snapshot=snapshot, dispatch=dispatch, observed=observed)
-    info = dict(app=app_id, title=languages.text(app.title), pid=os.getpid(), host=os.getppid(), view=view, **window)
+    from runtime_ops.lifecycle import _host_process
+    info = dict(app=app_id, title=languages.text(app.title), pid=os.getpid(), host=_host_process()["pid"], view=view, **window)
     if op == "inspect":
         _add_inspect_info(info, app, metrics=metrics, page_errors=page_errors,
                           displays=displays, locale_state=locale_state, current=current)

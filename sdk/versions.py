@@ -14,7 +14,7 @@ _UNSET=object()
 
 def commands(cmds):
     runtime=cmds.add_parser("runtime",help="Inspect and retain installed project runtimes")
-    runtime.add_argument("operation",choices=("list","usage","pin","unpin","fetch","clean","describe"))
+    runtime.add_argument("operation",choices=("list","usage","pin","unpin","fetch","clean","describe","resolve"))
     runtime.add_argument("target",nargs="?")
     runtime.add_argument("--version")
     runtime.add_argument("--source",type=Path)
@@ -72,13 +72,18 @@ def resolve(entry,*,version=_UNSET):
     return key,request,(folder/"corig.exe" if request!=CURRENT else None)
 
 
-def select(entry):
+def select(entry, *, local_only=False):
     """Prefer a project pin. Never download, change the active version or run a guessed binary.
 
     Registration in state["projects"] happens only here, when a runtime is
     actually selected for launch; read-only checks use resolve() instead.
     """
     key,request,selected=resolve(entry)
+    if local_only:
+        # An embedded host validated this specific kit, not a different Python binary.
+        if selected or (not request and (storage.HOME/life.STATE).is_file()
+                        and life.read_state(storage.HOME)[1] != storage.KIT):
+            raise ValueError("Runtime changed; resolve and verify the selected version before managed launch")
     if not request:
         return None
     root=storage.HOME
@@ -94,6 +99,12 @@ def select(entry):
 
 
 def manage(o):
+    if o.operation == "resolve":
+        if not o.target:
+            raise ValueError("Specify a project to resolve")
+        entry = catalog.project_entry(Path(o.target))
+        key, request, _ = resolve(entry)
+        return dict(entry=key, version=request or CURRENT, pinned=bool(request))
     if o.operation=="describe":
         import inspect
         from corig import App

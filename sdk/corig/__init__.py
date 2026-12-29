@@ -59,7 +59,14 @@ class SecondaryWindow:
 
 
 class App:
-    def __init__(self, title: str, *, theme: str = "", accent: str = "", language="", theme_switch=True, window=None):
+    def __init__(self, title: str, *, theme: str = "", accent: str = "", language="", theme_switch=True, window=None,
+                 tab_close="stop", can_stop=None):
+        if tab_close not in ("stop", "desktop"):
+            raise ValueError("tab_close must be stop or desktop")
+        if can_stop is not None and not callable(can_stop):
+            raise TypeError("can_stop must be a function returning True to allow exit")
+        self.tab_close = tab_close
+        self.can_stop = can_stop
         self.window = window or {}
         self.language,self.theme_switch=language,theme_switch
         self.theme, self.accent = theme, accent
@@ -268,17 +275,9 @@ class App:
         return SecondaryWindow(self, name)
 
     def path(self, area="data", *, key=None):
-        """Use data, cache, recordings, temp, config or logs. Append custom subfolders to the returned Path."""
-        import storage, hashlib, sys
-        if area not in ("data", "cache", "recordings", "temp", "config", "logs"):
-            raise ValueError("Unknown storage area: use data, cache, recordings, temp, config or logs; append a subfolder to the returned Path")
-        identity = key or str(Path(sys.argv[0]).resolve()).casefold()
-        scope = hashlib.sha256(identity.encode()).hexdigest()[:24]
-        folder = storage.DIR[area] / "apps" / scope
-        if self.mode != "live":
-            folder = storage.DIR["temp"] / "offline" / scope / self._offline_id / area
-        folder.mkdir(parents=True, exist_ok=True)
-        return folder
+        """Create a project output area. Offline modes always use isolated temporary storage."""
+        import storage
+        return storage.app_path(area, key=key, offline_id=self._offline_id if self.mode != "live" else None)
 
     def style(self,**rules):
         """Set per-kind application defaults before mounting a form."""

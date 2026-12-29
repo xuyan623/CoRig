@@ -37,19 +37,19 @@ def request(app: str, **command) -> dict:
         return result
 
 
-def start(exe: str, script: Path, hidden: bool, full: bool, *, candidate=False) -> dict:
+def start(exe: str, script: Path, hidden: bool, full: bool, *, candidate=False, managed=False, sidebar=False) -> dict:
     script = catalog.project_entry(script)
     if not script.is_file() or script.suffix.lower() != ".py":
         raise ValueError("Expected a Python entry file")
     from versions import select
     if not candidate and not script.is_relative_to(storage.KIT):
-        exe=str(select(script) or exe)
+        exe=str(select(script, local_only=managed) or exe)
     app = secrets.token_hex(8)
-    storage.DIR["logs"].mkdir(parents=True,exist_ok=True)
-    log = storage.DIR["logs"] / (app + ".log")
     env = dict(os.environ, CORIG_HIDDEN=str(int(hidden)), CORIG_APP_ID=app, CORIG_SECRET=secrets.token_hex(32),
                CORIG_PROFILE=str(storage.cache("browser")))
-    if env.get("CORIG_PREVIEW")=="1" or env.get("CORIG_DEMO")=="1":
+    env.pop("CORIG_OFFLINE_ID", None)
+    offline = bool(env.get("CORIG_REPLAY")) or env.get("CORIG_PREVIEW")=="1" or env.get("CORIG_DEMO")=="1"
+    if offline:
         key=env.get("CORIG_OFFLINE_KEY")
         env["CORIG_OFFLINE_ID"]=sha256((env.get("CORIG_SCOPE","")+"\0"+key).encode()).hexdigest() if key else app
         env["CORIG_PROFILE"]=str(storage.cache("browser")/"offline")
@@ -57,17 +57,41 @@ def start(exe: str, script: Path, hidden: bool, full: bool, *, candidate=False) 
     base = Path(__file__).resolve().parents[2]
     env.pop("CORIG_ICON",None)
     builtin = script.is_relative_to(base/"builtin")
+    config = catalog.project_settings(script.parent)
+    folders = storage.application_folders(script, config)
+    logs = storage.DIR["logs"] if offline or not folders else folders["logs"]
+    logs.mkdir(parents=True, exist_ok=True)
+    log = logs / (app + ".log")
+    # The portable product reads bundled assets relative to __file__, not its writable root.
+    cwd = base if script == base/"app/main.py" else script.parent
     identity = str(base if builtin else script).casefold()
     env["CORIG_GROUP"] = "CoRig." + sha256(identity.encode()).hexdigest()[:24]
     if script == base/"builtin/launcher/main.py":
         env["CORIG_LAUNCHER"]="1"
     elif not builtin and script != base/"app/main.py":
         from desktop import project_icon
-        env["CORIG_ICON"] = str(project_icon(script.parent, catalog.project_settings(script.parent).get("app", {})))
+        env["CORIG_ICON"] = str(project_icon(script.parent, config.get("app", {})))
     flags = subprocess.CREATE_BREAKAWAY_FROM_JOB if os.environ.get("CORIG_LAUNCHER") else 0
+    env.pop("CORIG_MANAGED", None)
+    command = [exe, "--host", "hidden" if hidden else "desktop", script]
+    env.pop("CORIG_SIDEBAR", None)
+    if sidebar:
+        env["CORIG_SIDEBAR"] = "1"
+    if managed:
+        # The installer launcher lives above versions/ and has no adjacent Python.
+        # Pin both processes to the kit that resolved and checked this project.
+        root = storage.KIT
+        python = root / "runtime/python.exe"
+        if root.parent.name == "versions":
+            exe = str(root / "corig.exe")
+        elif not python.is_file() and (root/"host/CMakeLists.txt").is_file():
+            # Source builds keep the prepared Python separate from the developer host.
+            python = root / "build/runtime/portable/runtime/python.exe"
+        env["CORIG_MANAGED"] = "1"
+        command = [python, "-I", "-B", root / "sdk/worker.py", exe, script]
     with log.open("wb") as errors:
-        host = subprocess.Popen([exe, "--host", "hidden" if hidden else "desktop", script],
-                                env=env, cwd=script.parent, stdin=subprocess.DEVNULL, creationflags=flags | subprocess.CREATE_NO_WINDOW,
+        host = subprocess.Popen(command,
+                                env=env, cwd=cwd, stdin=subprocess.DEVNULL, creationflags=flags | subprocess.CREATE_NO_WINDOW,
                                 stdout=subprocess.DEVNULL, stderr=errors)
     try:
         deadline = time.monotonic() + 25
@@ -139,6 +163,58 @@ def json_receipt(options, result, target=None):
     return receipt
 
 
+def instances(*, entries=False):
+    """Keep discovery and open-or-reuse on the same authenticated inventory."""
+    active = []
+    for path in SESSIONS.iterdir():
+        if not re.fullmatch("[0-9a-f]{16}", path.name):
+            continue
+        try:
+            state = request(path.name, op="status", include_entry=entries)
+            # Keep the original identity keys; additive process provenance is
+            # passed through verbatim so host(PID), worker(pid) and launcher
+            # never get relabelled or synthesised by the client.
+            row = {key: state[key] for key in ("app", "title", "pid", "view", "visible")}
+            row.update({key: state[key] for key in ("host", "role", "launcher", "host_running", "state",
+                                                   "managed", "entry", "surface", "version", "generation") if key in state})
+            active.append(row)
+        except (FileNotFoundError, EOFError, BrokenPipeError):
+            path.unlink(missing_ok=True)
+    return active
+
+
+def launch(exe, options):
+    """Serialize first launch for the same entry and discovery scope, not unrelated projects."""
+    if options.sidebar and not options.managed:
+        raise ValueError("--sidebar requires --managed")
+    if not options.reuse:
+        return start(exe, options.script, options.hidden, options.full, managed=options.managed, sidebar=options.sidebar)
+    if options.demo or os.getenv("CORIG_PREVIEW") == "1" or os.getenv("CORIG_DEMO") == "1":
+        raise ValueError("Do not reuse a project for demo or preview")
+    import msvcrt
+    script = catalog.project_entry(options.script).resolve()
+    digest = sha256(str(script).casefold().encode()).hexdigest()
+    # An OS lock is released on process exit. Never unlink a live lock during handoff.
+    with (SESSIONS / "launch.lock").open("a+b") as lock:
+        lock.seek(int(digest[:7], 16))
+        deadline = time.monotonic() + 28
+        while True:
+            try:
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+                break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("Another launch of this project is still pending")
+                time.sleep(.05)
+        matches = [row for row in instances(entries=True) if row.get("entry") and Path(row["entry"]) == script]
+        if len(matches) > 1:
+            raise ValueError("Multiple running instances; choose an explicit application")
+        if matches:
+            return dict(request(matches[0]["app"], op="status", full=options.full), reused=True)
+        result = start(exe, script, options.hidden, options.full, managed=options.managed, sidebar=options.sidebar)
+        return dict(result, reused=False)
+
+
 def control(options,exe,packaged,parser):
     from wire import write_image, output_target
     SESSIONS.mkdir(parents=True, exist_ok=True)
@@ -151,31 +227,26 @@ def control(options,exe,packaged,parser):
             # Reserve before issuing any action. A duplicate request cannot launch twice.
             options.receipt.parent.mkdir(parents=True,exist_ok=True)
             with options.receipt.open("x",encoding="utf8") as stream:
-                result=start(exe,options.script,options.hidden,options.full)
+                result = launch(exe, options)
                 json.dump(result,stream,default=external_value)
         else:
-            result = start(exe, options.script, options.hidden, options.full)
-        if not packaged and not options.hidden:
+            result = launch(exe, options)
+        if not packaged and not options.hidden and not result.get("reused"):
             from desktop import remember
             remember(options.script)
         return result
+    if options.op == "view-grant":
+        import sys
+        if sys.stdout.isatty():
+            raise ValueError("Private view grants require a host pipe")
+        return request(options.app, op="view_grant", origin=options.origin, view=options.view,
+                       hz=options.hz, expected_generation=options.generation)
+    if options.op == "desktop":
+        return request(options.app, op="focus_desktop" if options.focus else "desktop")
     if options.op=="demo":
         return request(options.app,op="advance",ms=options.ms)
     if options.op == "list" or not options.app:
-        active = []
-        for path in SESSIONS.iterdir():
-            if not re.fullmatch("[0-9a-f]{16}", path.name):
-                continue
-            try:
-                state = request(path.name, op="status")
-                # Keep the original identity keys; additive process provenance is
-                # passed through verbatim so host(PID), worker(pid) and launcher
-                # never get relabelled or synthesised by the client.
-                row = {key: state[key] for key in ("app", "title", "pid", "view", "visible")}
-                row.update({key: state[key] for key in ("host", "role", "launcher", "host_running", "state") if key in state})
-                active.append(row)
-            except (FileNotFoundError, EOFError, BrokenPipeError):
-                path.unlink(missing_ok=True)
+        active = instances(entries=getattr(options, "entries", False))
         if options.op == "list":
             return active
         if len(active) != 1:

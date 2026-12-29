@@ -7,6 +7,7 @@ import os
 # Runtime-owned bookkeeping keyed by the application's windows mapping. The
 # native host remains the only authority for the actual window visibility.
 _LIFECYCLES = {}
+surface_pid = None
 
 
 def _lifecycle(windows):
@@ -24,7 +25,7 @@ def _forget(windows):
 
 def _host_process():
     """Identify the worker and its actual native host, and whether it still runs."""
-    pid = os.getppid()
+    pid = os.getppid() if surface_pid is None else surface_pid
     running = False
     if os.name == "nt" and pid > 0:
         kernel = ctypes.WinDLL("kernel32", use_last_error=True)

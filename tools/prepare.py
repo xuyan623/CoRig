@@ -38,6 +38,9 @@ def prepare() -> None:
     cache.mkdir(parents=True, exist_ok=True)
     manifest = Path(__file__).with_name("windows.toml").read_text("utf8")
     pins = tomllib.loads(manifest)
+    # Developer-only tools stay in the checked archive cache, outside the shipped runtime.
+    for tool in ("cue", "griffe"):
+        archive(cache, pins[tool]["url"], pins[tool]["sha256"])
     # SVG conversion is used only by the developer kit when stamping an application.
     renderer = archive(cache, pins["branding"]["url"], pins["branding"]["sha256"])
     with TemporaryDirectory(dir=cache) as temp:
@@ -70,6 +73,7 @@ def prepare() -> None:
             shutil.copyfile(root / "build/deps/webview" / file, stage / ("WebView2-" + file))
         subprocess.run([stage / "python.exe", "-I", "-B", "-c",
                         "import cbor2, serial, _multiprocessing, sys; "
+                        "from websockets.sync.server import serve; "
                         "assert sys.version.split()[0] == sys.argv[1]; "
                         "assert cbor2.loads(cbor2.dumps(42)) == 42", pins["python"]], check=True)
         digest = fingerprint(stage)

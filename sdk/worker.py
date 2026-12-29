@@ -9,18 +9,21 @@ import runtime
 from catalog import project_settings, verify_bundle
 from corig import resources
 import languages
+import storage
 
 # Preserve a private output handle even when user libraries write to stdout.
 runtime.output = os.fdopen(os.dup(1), "wb", buffering=0)
 os.dup2(2, 1)
 runtime.executable = sys.argv[1]
 script = Path(sys.argv[2])
+runtime.project_entry = str(script.resolve())
 if script.with_name("corig.lock").is_file():
     verify_bundle(script)
     resources.__path__[:] = [str(script.with_name("resources"))]
 elif script.with_name("resources").is_dir():
     resources.__path__.insert(0,str(script.with_name("resources")))
 config = project_settings(script.parent)
+storage.APP_FOLDERS = storage.application_folders(script, config)
 appearance = config.get("appearance", {})
 languages.PROJECT = script.parent
 languages.SETTING = appearance.get("language", "")

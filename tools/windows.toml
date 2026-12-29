@@ -1,6 +1,10 @@
 # Verified Windows x64 inputs. Wheels target the embedded CPython ABI.
 python = "3.14.2"
-packages = ["cbor2==6.2.0.post2", "pyserial==3.5"]
+packages = ["cbor2==6.2.0.post2", "pyserial==3.5", "websockets==16.0"]
+
+[[archive]]
+url = "https://files.pythonhosted.org/packages/6f/28/258ebab549c2bf3e64d2b0217b973467394a9cea8c42f70418ca2c5d0d2e/websockets-16.0-py3-none-any.whl"
+sha256 = "1637db62fad1dc833276dded54215f2c7fa46912301a24bd94d45d46a011ceec"
 
 [[archive]]
 url = "https://www.python.org/ftp/python/3.14.2/python-3.14.2-embed-amd64.zip"
@@ -22,3 +26,11 @@ sha256 = "3c77e014170dfffbd816e6ffc205e9842efb10be9f58ec16d3e8675b4925cddb"
 [branding]
 url = "https://files.pythonhosted.org/packages/fe/53/aa8f92ce6eb2f97095d8b6359a1613c5a5ee0aa9b1a33434df9294362979/resvg_py-0.5.0-cp310-abi3-win_amd64.whl"
 sha256 = "1f6b8956c4143dbfe107bcd35799d0dfd778a40a8cd537893c0bf489898a6c3c"
+
+[cue]
+url = "https://github.com/cue-lang/cue/releases/download/v0.18.1/cue_v0.18.1_windows_amd64.zip"
+sha256 = "90e90e51bdfdaa55922071b0df2ca40b9cef9f8b72d3e803c711b0b1368465e5"
+
+[griffe]
+url = "https://files.pythonhosted.org/packages/ca/32/3d23054a0c8d96fec75a3dfb5a9c3483ba227d9a3fc757b84afc2b6cc443/griffelib-2.5.0-py3-none-any.whl"
+sha256 = "585fde796d3766998962a7cf9b7f8c4764087b54d53d40a1100611456552c1c8"

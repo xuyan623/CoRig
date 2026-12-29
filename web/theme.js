@@ -1,7 +1,8 @@
+const rigChannel=window.rigBridge??window.chrome.webview
 // UI identifiers are independent of language and never parsed from device values.
 window.rigUI=(()=>{
   let messages={},icons={}
-  const bridge=window.chrome.webview
+  const bridge=rigChannel
   function t(key,fallback){
     const [id,query]=key.split('?',2)
     const template=Object.hasOwn(messages,id)?messages[id]:fallback??'['+id+']'
@@ -107,13 +108,19 @@ window.rigUI=(()=>{
 })()
 ;
 // Private messages are consumed before resource code sees normal frames.
-window.chrome.webview.addEventListener('message',event=>{
+rigChannel.addEventListener('message',event=>{
   if(typeof event.data!=='string'||!event.data.startsWith('palette '))return
   event.stopImmediatePropagation()
   const t=Object.fromEntries(new URLSearchParams(event.data.slice(8)))
   window.rigPreferences??=JSON.parse(t.preferences||'{}')
   delete t.preferences
   rigUI.change(t)
+  applyPalette(window.adaptPalette?.(t) ?? t)
+  rigChannel.postMessage('painted')
+},true)
+
+function applyPalette(t){
+  delete t.hostStyle
   window.rigTheme=t
   const root=document.documentElement
   root.style.colorScheme=t.mode
@@ -126,7 +133,7 @@ window.chrome.webview.addEventListener('message',event=>{
   root.style.setProperty('--panel',t.surface)
   root.style.setProperty('--line',t.border)
   root.style.setProperty('--elevation',t.mode==='light'
-    ?'0 1px 2px rgb(32 39 51 / .08),0 4px 14px rgb(32 39 51 / .12)'
+    ?'0 1px 2px rgb(0 0 0 / .08),0 4px 14px rgb(0 0 0 / .12)'
     :'0 1px 2px rgb(0 0 0 / .30),0 4px 14px rgb(0 0 0 / .26)')
   const selector=document.querySelector('[data-appearance]')
   if(selector){
@@ -136,16 +143,15 @@ window.chrome.webview.addEventListener('message',event=>{
       selector.add(new Option(rigUI.t(id,id),id))
     }
     selector.value=t.theme
-    selector.onchange=()=>window.chrome.webview.postMessage('action _appearance?theme='+encodeURIComponent(selector.value))
+    selector.onchange=()=>rigChannel.postMessage('action _appearance?theme='+encodeURIComponent(selector.value))
   }
   window.dispatchEvent(new Event('palettechange'))
-  window.chrome.webview.postMessage('painted')
-},true)
+}
 
 // A resource publishes a revision, byte count, channel count and timestamps.
 // Consume each revision at most once. Skip torn frames and retry on the next RAF.
-window.rigStream=(()=>{
-  const bridge=window.chrome.webview, slots=new Map(), sinks=new Map()
+window.rigStream??=(()=>{
+  const bridge=rigChannel, slots=new Map(), sinks=new Map()
   let pending=false
   const percentile=values=>values.sort((a,b)=>a-b)[Math.ceil(values.length*.95)-1]?.toFixed(2)
   function draw(id,slot){

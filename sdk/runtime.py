@@ -23,15 +23,22 @@ from runtime_ops.commands import CommandDispatcher
 from runtime_ops.presentation import Presentation
 
 output: BinaryIO = sys.stdout.buffer  # worker.py replaces this with the dedicated host pipe.
-project_theme = project_title = ""
+project_entry = project_theme = project_title = ""
 
 
-def read_host(requests, replies, page_errors, metrics) -> None:
+def read_host(requests, replies, page_errors, metrics, source=None, generation=0) -> None:
     """Keep binary image bytes separate from the following line records."""
-    source = os.fdopen(os.dup(0), "rb")
+    if source is None:
+        source = os.fdopen(os.dup(0), "rb")
+    native = {"generation": generation}
+    if generation:
+        native["source"] = source
     try:
         while raw := source.readline():
             msg = raw.decode("ascii").strip()
+            if msg == "request-close":
+                requests.put((None, {**native, "op": "stop", "window_close": True}))
+                continue
             if msg == "close":
                 break
             if msg.startswith("action "):
@@ -51,7 +58,7 @@ def read_host(requests, replies, page_errors, metrics) -> None:
                     values = dict(parse_qsl(query))
                     metrics[values.pop("id", "")] = values
                     continue
-                requests.put((None, {"op": "call", "name": name,
+                requests.put((None, {**native, "op": "call", "name": name,
                                      "params": dict(parse_qsl(query, keep_blank_values=True))}))
             elif msg.startswith("png "):
                 data = source.read(int(msg[4:]))
@@ -59,7 +66,8 @@ def read_host(requests, replies, page_errors, metrics) -> None:
             else:
                 replies.put(msg)
     finally:
-        requests.put((None, {"op": "stop"}))
+        op = "surface_lost" if generation else "stop"
+        requests.put((None, {**native, "op": op, "eof": True}))
         replies.put("closed")
 
 def connected(client, requests):
@@ -125,6 +133,28 @@ def initialize_window(app,exchange):
     return placement,int(exchange("state","state").split()[1])
 
 
+def focus_desktop(hwnd, exchange):
+    """Restore a minimized desktop; respect foreground restrictions and hidden automation."""
+    if not hwnd or os.getenv("CORIG_HIDDEN") == "1":
+        return False
+    import ctypes
+    user = ctypes.windll.user32
+    window = ctypes.c_void_p(hwnd)
+    if not user.IsWindowVisible(window):
+        return False
+    user.GetForegroundWindow.restype = ctypes.c_void_p
+    if user.IsIconic(window):
+        user.ShowWindowAsync(window, 9)  # SW_RESTORE
+    user.SetForegroundWindow(window)
+    # Restore and activation cross process queues. Confirm on the owning UI thread
+    # rather than interpreting the immediate request result as the final state.
+    _, actual, visible, minimized, *_ = exchange("state", "state").split()
+    if int(actual) == hwnd and int(visible) and not int(minimized) and user.GetForegroundWindow() == hwnd:
+        return True
+    user.FlashWindow(window, True)
+    return False
+
+
 def serve(app: App, cleanup: ExitStack) -> None:
     if project_title:
         app.title = project_title
@@ -138,6 +168,14 @@ def serve(app: App, cleanup: ExitStack) -> None:
     metrics = {}
     page_errors = {}
     displays = {}
+    global output
+    surfaces = None
+    staged = os.environ.pop("CORIG_SIDEBAR", "") == "1"
+    if os.environ.pop("CORIG_MANAGED", "") == "1":
+        from runtime_ops.surfaces import Surfaces
+        output = surfaces = Surfaces(executable, requests, read_host, metrics, page_errors)
+        cleanup.callback(surfaces.close)
+
 
     def accept() -> None:
         from multiprocessing import AuthenticationError
@@ -153,6 +191,8 @@ def serve(app: App, cleanup: ExitStack) -> None:
     wake=0
     import ctypes
     def exchange(message: str, expected: str) -> str | bytes:
+        if surfaces:
+            return surfaces.active.exchange(message, expected)
         output.write((message + "\n").encode())
         if wake:
             ctypes.windll.user32.PostMessageW(wake,0x8000+42,0,0)
@@ -215,16 +255,73 @@ def serve(app: App, cleanup: ExitStack) -> None:
     for native in embedded.values():
         native.start(hidden=True)
     placement = None
-    Thread(target=read_host, args=(requests,replies,page_errors,metrics), daemon=True).start()
-    if app.heading is not None:
-        placement,wake=initialize_window(app,exchange)
-        lifecycle.attach_displays(app,windows,exchange,output,displays,cleanup)
-        presentation.apply_theme()
-        presentation.frame(str(app.value()), snapshot())
-        window_sizing.fit_initial_window(app,exchange,placement)
-        output.write(b"show\n")
-        for key in windows:
-            output.write(f"to {key} show\n".encode())
+
+    def mount(view=None, *, notify=False):
+        """Keep the original process and bindings until the target confirms its first frame."""
+        nonlocal placement, wake
+        browser = view is not None
+        if browser:
+            hz = surfaces.claim(view)
+        elif surfaces:
+            view = surfaces.desktop()
+        previous = surfaces.active if surfaces else None
+        if previous:
+            release_controls()
+        old_displays = displays.copy()
+        displays.clear()
+        presentation.current = {}
+        presentation.locale_state.clear()
+        if surfaces:
+            surfaces.active = view
+        try:
+            if not browser:
+                new_placement, new_wake = initialize_window(app, exchange)
+                resources = view.resources if surfaces else cleanup
+                lifecycle.attach_displays(app, windows, exchange, output, displays, resources)
+            presentation.apply_theme()
+            presentation.frame(str(app.value()), snapshot())
+            if browser:
+                view.start(app, displays, hz, surfaces.endpoint.reserve(view.peer.view))
+                placement, wake = None, 0
+            else:
+                window_sizing.fit_initial_window(app, exchange, new_placement)
+                if not staged or previous or windows or station or embedded or (surfaces and surfaces.generation):
+                    output.write(b"show\n")
+                for key in windows:
+                    output.write(f"to {key} show\n".encode())
+                placement, wake = new_placement, new_wake
+        except Exception:
+            if surfaces:
+                surfaces.active = previous
+                view.close()
+                displays.clear()
+                displays.update(old_displays)
+                # The previous transport must receive full fields, not a delta against the failed view.
+                presentation.current = {}
+                presentation.locale_state.clear()
+                presentation.last_fields.clear()
+            raise
+        if surfaces:
+            surfaces.commit(previous, notify)
+
+    def release_controls():
+        for name, held in holds:
+            try:
+                held.release()
+            except Exception as error:
+                errors[name] = str(error)
+                app.error(str(error))
+
+    if not surfaces:
+        Thread(target=read_host, args=(requests,replies,page_errors,metrics), daemon=True).start()
+    # The built-in launcher belongs to the web panel, not to any project or native window.
+    web_launcher = surfaces is not None and os.getenv("CORIG_LAUNCHER") == "1"
+    if web_launcher:
+        lifecycle.surface_pid = 0
+    elif app.heading is not None:
+        mount()
+    elif surfaces:
+        raise ValueError("Managed views require a dashboard")
     else:
         presentation.apply_theme()
 
@@ -237,9 +334,19 @@ def serve(app: App, cleanup: ExitStack) -> None:
         token.write_bytes(secret)
         session.with_suffix(".fast").touch()
         token.replace(session)
+        # The browser may disappear before receiving its grant. Never strand a hidden worker.
+        reveal_at = time.monotonic() + 15 if staged or web_launcher else None
         try:
             while True:
                 app._drain()
+                if surfaces:
+                    surfaces.recover_if_due(mount)
+                if reveal_at and time.monotonic() >= reveal_at:
+                    reveal_at = None
+                    if web_launcher:
+                        break
+                    if surfaces.generation == 1:
+                        output.write(b"show\n")
                 # Stop expired actions on the application thread even with a busy input queue.
                 for name,held in holds:
                     try:
@@ -247,7 +354,7 @@ def serve(app: App, cleanup: ExitStack) -> None:
                     except Exception as exc:
                         errors[name]=str(exc)
                         app.error(str(exc))
-                if time.monotonic() >= presentation.next_check:
+                if (not surfaces or surfaces.active) and time.monotonic() >= presentation.next_check:
                     if placement:
                         placement.remember()
                     presentation.refresh_theme()
@@ -257,23 +364,104 @@ def serve(app: App, cleanup: ExitStack) -> None:
                     delay=min((max(0,h.deadline-time.monotonic()) for _,h in holds if h.value),default=refresh)
                     client, command = requests.get(timeout=min(refresh,delay))
                 except Empty:
+                    if surfaces and not surfaces.active:
+                        continue
                     if not lifecycle.refresh_idle(app, station, snapshot, presentation):
                         break
                     continue
+                if surfaces and not client and command["op"] != "mount_browser":
+                    if (command.get("generation") != surfaces.generation
+                            or command.get("sender", surfaces.active) is not surfaces.active
+                            or ("source" in command and command["source"] is not getattr(
+                                getattr(surfaces.active, "process", None), "stdout", None))):
+                        continue
+                    if (command["op"] in ("call", "refresh_view") and hasattr(surfaces.active, "peer")
+                            and surfaces.active.closed.is_set()):
+                        continue
                 op = None
+                finish = not client and command.get("finish") and command.get("sender")
                 try:
                     op = command["op"]
-                    if op == "stop":
+                    if not client and op == "tab_close":
+                        op = app.tab_close
+                    if op == "stop" and (client or not command.get("eof")):
+                        if app.can_stop is not None and app.can_stop() is not True:
+                            raise ValueError("Application refused to stop")
+                    if client and op == "focus_desktop":
+                        if surfaces and hasattr(surfaces.active, "peer"):
+                            raise ValueError("The active view is in a browser")
+                        result = {"app": app_id, "focused": focus_desktop(wake, exchange)}
+                    elif surfaces and client and op == "view_grant":
+                        if (not web_launcher and app.page.name != "controls.html") or windows or station or embedded:
+                            raise ValueError("This application requires the native desktop")
+                        if command.get("expected_generation") not in (None, surfaces.generation):
+                            raise ValueError("View changed before authorization")
+                        result = surfaces.grant(app_id, command["origin"], command["view"], command["hz"])
+                    elif surfaces and not client and op == "mount_browser":
+                        mount(command["surface"])
+                        reveal_at = None
+                        result = {}
+                    elif surfaces and not client and op == "release_view":
+                        release_controls()
+                        result = {}
+                    elif surfaces and not client and op == "refresh_view":
+                        presentation.current = {}
+                        presentation.refresh_theme()
+                        result = {}
+                    elif web_launcher and op == "surface_lost":
+                        break
+                    elif web_launcher and op == "desktop":
+                        raise ValueError("The web launcher has no desktop surface")
+                    elif surfaces and not surfaces.active and op == "status":
+                        result = dict(app=app_id, title=app.title, pid=os.getpid(), view=None,
+                                      visible=False, host=0, host_running=False)
+                        if web_launcher:
+                            result["role"] = "launcher"
+                        if surfaces.restore_error:
+                            result["restore_error"] = surfaces.restore_error
+                    elif surfaces and op == "surface_lost":
+                        release_controls()
+                        displays.clear()
+                        placement, wake = None, 0
+                        surfaces.suspend()
+                        result = {}
+                    elif surfaces and op == "desktop":
+                        mount(notify=bool(finish))
+                        result = commands.dispatch({"op": "status"})
+                    elif op == "stop":
                         result = {"app": app_id, "stopping": True}
+                        if finish:
+                            finish.finished("stop")
+                    elif surfaces and not surfaces.active:
+                        raise ValueError("No active view; check status or request desktop recovery")
                     else:
+                        if surfaces and hasattr(surfaces.active, "peer"):
+                            metrics.update(surfaces.active.metrics)
+                            page_errors.update(surfaces.active.errors)
+                            if op == "capture":
+                                raise ValueError("Browser capture must use the attached host")
                         result = commands.dispatch(command)
+                    if (op == "status" and command.get("include_entry") and project_entry
+                            and not preview and os.getenv("CORIG_DEMO") != "1"):
+                        result["entry"] = project_entry
+                    if surfaces and op in ("status", "desktop"):
+                        from versions import CURRENT
+                        result.update(managed=True, version=CURRENT, generation=surfaces.generation,
+                                      surface="reconnecting" if surfaces.resume_until is not None else
+                                      "unavailable" if surfaces.restore_error else
+                                      "pending" if not surfaces.active else
+                                      "browser" if hasattr(surfaces.active, "peer") else "desktop")
                 except Exception as exc:
                     result = {"error": str(exc)}
+                    if finish:
+                        finish.finished("refused" if op == "stop" else "failed")
+                    if not client and command.get("window_close"):
+                        output.write(b"keep-open\n")
                 if client:
                     client.put(result)
                 elif "error" in result:
                     print(result["error"], file=sys.stderr)
-                if op == "stop":
+                if op == "stop" and "error" not in result:
                     if client:client.sent.wait(1)
                     break
         finally:

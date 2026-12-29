@@ -33,16 +33,18 @@ import themes
 
 DEFAULT_COLORS = {
     "dark": {
-        "background": "#14181e", "surface": "#1b2028", "raised": "#222932",
-        "border": "#343d49", "text": "#e3e8ef", "muted": "#a4afbe",
-        "accent": "#6ea6dc", "on_accent": "#14181e", "success": "#55be91",
+        "background": "#151515", "surface": "#1c1c1c", "raised": "#262626",
+        "border": "#353535", "text": "#e8e8e8", "muted": "#a0a0a0",
+        "accent": "#ededed", "on_accent": "#181818", "success": "#55be91",
         "warning": "#ddb05c", "danger": "#ed7075",
+        "input": "#191919", "hover": "#303030",
     },
     "light": {
-        "background": "#f2f4f7", "surface": "#ffffff", "input": "#f6f8fa",
-        "border": "#d5dbe3", "text": "#202733", "muted": "#566273",
-        "accent": "#2469ad", "on_accent": "#ffffff", "success": "#167550",
+        "background": "#f7f7f7", "surface": "#ffffff", "input": "#ffffff",
+        "border": "#dedede", "text": "#202020", "muted": "#686868",
+        "accent": "#202020", "on_accent": "#ffffff", "success": "#167550",
         "warning": "#956000", "danger": "#b92f3b",
+        "raised": "#f3f3f3", "hover": "#ededed",
     },
 }
 
@@ -50,6 +52,8 @@ for mode, expected in DEFAULT_COLORS.items():
     colors = tomllib.loads((themes_dir / (mode + ".toml")).read_text("utf8"))["colors"]
     for token, value in expected.items():
         assert colors[token].lower() == value, (mode, token, colors[token], value)
+    for key in ("background", "surface", "raised", "input", "border", "hover", "accent", "on_accent"):
+        assert len(set(bytes.fromhex(colors[key][1:]))) == 1, (mode, key, colors[key])
     report = themes.audit(mode)
     assert not report["failures"], report["failures"]
     assert report["ratios"]["text/surface"] >= 7, report["ratios"]
@@ -61,7 +65,7 @@ assert abs(themes.contrast("#000000", "#ffffff") - 21) < 1e-6
 brand = out / "brand.toml"
 brand.write_text('id="brand"\nextends="dark"\n[colors]\naccent="#c2410c"\n', "utf8")
 overridden = themes.palette("brand", source=brand)
-assert overridden["accent"] == "#c2410c" and overridden["background"] == "#14181e" and overridden["mode"] == "dark"
+assert overridden["accent"] == "#c2410c" and overridden["background"] == "#151515" and overridden["mode"] == "dark"
 assert themes.contrast(overridden["on_accent"], overridden["accent"]) >= 4.5
 for accent in ("#777777", "#ffee00", "#123456"):
     chosen = themes.palette("dark", accent)

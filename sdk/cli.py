@@ -211,10 +211,16 @@ def main(exe: str, args: list[str]) -> object:
             SESSIONS.mkdir(parents=True,exist_ok=True)
             return verify_project(options,exe,partial(start,candidate=True),request)
         if options.op=="runtime": return versions.manage(options)
+        if options.op=="identity":
+            from desktop import project_identity, identity_icons
+            return identity_icons(options.icons) if options.icons else project_identity(options.entry)
+        if options.op=="project-menu":
+            from desktop import project_menu
+            return project_menu(options.entry, options.action)
         if options.op=="migrate":
             from migration import migrate
             return migrate(options)
-        if options.op in ("build","bundle","check","verify","preview","run"):
+        if options.op in ("build","bundle","share","export","check","verify","preview","run"):
             if options.op=="preview" and options.app:
                 from authoring import execute
                 return execute(options,exe,start,request)
@@ -224,7 +230,7 @@ def main(exe: str, args: list[str]) -> object:
                 if options.op!="verify":raise
                 from authoring import verify_project
                 return verify_project(options,exe,start,request)
-            if not entry.is_relative_to(storage.KIT):
+            if not entry.is_relative_to(storage.KIT) and not (options.op=="run" and options.managed):
                 target=versions.select(entry)
                 if target:
                     result=subprocess.run([target,*args],capture_output=True)
@@ -261,6 +267,9 @@ def main(exe: str, args: list[str]) -> object:
             from desktop import check_shortcut
             return check_shortcut(exe, options.entry, options.output)
         return shortcut(exe, options.entry, options.output)
+    if options.op in ("share", "export"):
+        from commands.delivery import deliver
+        return deliver(options)
     if options.op == "build":
         from commands.delivery import build
         return build(options)
@@ -299,6 +308,18 @@ def command_parser(app_dir,packaged,args):
     run = cmds.add_parser("run")
     run.add_argument("script", type=Path)
     run.add_argument("--hidden", action="store_true")
+    run.add_argument("--managed",action="store_true",help="Run an independent worker with a replaceable view")
+    run.add_argument("--reuse", action="store_true", help="Return a running project instance instead of starting another")
+    run.add_argument("--sidebar", action="store_true", help="Defer showing the desktop while a managed sidebar connects")
+    desktop = cmds.add_parser("desktop", help="Attach a new desktop view to a managed instance")
+    desktop.add_argument("--app", required=True)
+    desktop.add_argument("--focus", action="store_true", help="Locate the desktop without taking over a browser view")
+    grant = cmds.add_parser("view-grant", help="Issue one private view credential for a trusted local host")
+    grant.add_argument("--app", required=True)
+    grant.add_argument("--origin", required=True)
+    grant.add_argument("--view", required=True)
+    grant.add_argument("--hz", type=int, default=60)
+    grant.add_argument("--generation", type=int, help="Require this current view generation")
     run.add_argument("--demo",action="store_true")
     run.add_argument("--offline-key",help="Explicit shared demo storage namespace")
     run.add_argument("--receipt",type=Path,help="New file for the exact startup result")
@@ -309,7 +330,8 @@ def command_parser(app_dir,packaged,args):
     run.add_argument("--full", action="store_true")
     from authoring import commands
     commands(cmds,packaged)
-    cmds.add_parser("list", help="List running applications")
+    listing = cmds.add_parser("list", help="List running applications")
+    listing.add_argument("--entries", action="store_true", help="Include resolved project paths for host discovery")
     language = cmds.add_parser("language", help="Select UI language without changing CLI identifiers")
     language.add_argument("operation", choices=("list","get","set"), default="get", nargs="?")
     language.add_argument("value", nargs="?")
@@ -342,6 +364,14 @@ def command_parser(app_dir,packaged,args):
         skill.add_argument("--dest",type=Path,help="Parent skills directory")
         launcher = cmds.add_parser("launcher",help="Open the application launcher")
         launcher.add_argument("--hidden",action="store_true")
+        launcher.add_argument("--web",action="store_true",help="Wait for a local web host without opening a desktop launcher")
+        identity = cmds.add_parser("identity", help="Read project name, entry and icon without starting a worker")
+        choice = identity.add_mutually_exclusive_group(required=True)
+        choice.add_argument("entry", nargs="?", type=Path)
+        choice.add_argument("--icons", nargs="+", help="Read only CoRig persistent icon references")
+        menu = cmds.add_parser("project-menu", help="Inspect favorites or act on one launcher entry")
+        menu.add_argument("action", choices=("status", "favorite", "unfavorite", "folder", "forget"))
+        menu.add_argument("entry", type=Path)
         shortcut = cmds.add_parser("shortcut",help="Create or inspect a desktop shortcut to an editable project")
         shortcut.add_argument("entry",type=Path)
         shortcut.add_argument("--output",type=Path,help="Alternate .lnk destination")
@@ -359,6 +389,14 @@ def command_parser(app_dir,packaged,args):
         examples_cmd = cmds.add_parser("examples", help="Read runnable resource examples")
         examples_cmd.add_argument("resource", nargs="?")
         examples_cmd.add_argument("--project", type=Path, help="Include local resource overrides")
+        for name, help_text in (("share", "Share a self-contained Windows ZIP"),
+                                ("export", "Export an editable project without the runtime")):
+            transfer = cmds.add_parser(name, help=help_text)
+            transfer.add_argument("entry", type=Path)
+            destination = "New .zip file" if name == "share" else "New editable project directory"
+            transfer.add_argument("--output", type=Path, help=destination + " under a writable parent")
+            if name == "share":
+                transfer.add_argument("--verify", action="store_true", help="Launch a trusted extracted copy in isolated preview mode")
         for name, help_text in (("bundle", "Stage source materials and lock resources"),
                                 ("build", "Build a Windows x64 portable application directory")):
             output = cmds.add_parser(name, help=help_text)
@@ -440,6 +478,8 @@ def maintenance(options,exe,args):
         if len(args)!=2: raise ValueError("Do not combine a resource and toolkit install")
         return catalog.install(options.source)
     if options.op=="uninstall" and options.resource:
+        if options.check or options.gui or options.remove_skills or options.remove_settings:
+            raise ValueError("Toolkit uninstall options cannot be combined with a resource")
         return catalog.uninstall(options.resource)
     if options.op in ("install","update","uninstall"):
         return lifecycle.execute(options,Path(exe).parent)
@@ -500,7 +540,9 @@ def discover(options,exe,parser):
         return dict(Counter(c for r in catalog.search("") for c in r["categories"]))
     if options.op in ("library","appearance","launcher"):
         SESSIONS.mkdir(parents=True, exist_ok=True)
-        return start(exe, Path(__file__).resolve().parents[1]/"builtin"/options.op/"main.py", options.hidden, False)
+        web = options.op == "launcher" and options.web
+        return start(exe, Path(__file__).resolve().parents[1]/"builtin"/options.op/"main.py",
+                     web or options.hidden, False, managed=web)
     if options.op == "search":
         if options.limit < 0:
             parser.error("Expected a nonnegative limit")

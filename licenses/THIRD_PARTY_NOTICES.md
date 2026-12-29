@@ -4,7 +4,7 @@ CoRig 保留项目的 LGPL-3.0 许可与原有署名，见 LICENSE。早期通�
 
 | 组件 | 来源及随包声明 |
 |---|---|
-| Windows 嵌入式 CPython、cbor2、pySerial | environment.toml 固定版本与来源。见 runtime/LICENSE.txt、runtime 下的 dist-info 与 pyserial-LICENSE.txt |
+| Windows 嵌入式 CPython、cbor2、pySerial、websockets | environment.toml 固定版本与来源。见 runtime/LICENSE.txt、runtime 下的 dist-info 与 pyserial-LICENSE.txt |
 | WebView2 | 系统提供运行时。加载器声明见 runtime/WebView2-LICENSE.txt、runtime/WebView2-NOTICE.txt |
 | resvg-py | 工具包中用于图标转换。见 branding 下的 dist-info/licenses |
 | Three.js、cbor-x、Lucide | 见 web 目录下对应 LICENSE 文件。Web 源码和 npm 锁文件在源码仓库 tools/web |

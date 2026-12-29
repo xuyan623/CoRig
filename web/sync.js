@@ -82,7 +82,6 @@ bridge.addEventListener('message',async event=>{
       if(el.classList.contains('readings')||el.classList.contains('metrics'))watchCompact(el)
       if(el.classList.contains('readings')||el.classList.contains('metrics'))watchBandFit(el)
       if(el.finish)el.finish()
-      if(el.classList.contains('workspace')&&el.parentElement===document.querySelector('main'))el.querySelector('.tools').append(settings)
     }
   }
   const frame=nodes.map((node,i)=>{
@@ -98,7 +97,10 @@ bridge.addEventListener('message',async event=>{
   })
   await Promise.all(updates.map((update,i)=>update(fields[3*i+1],fields[3*i+2])))
   nodes.forEach((node,i)=>policy(node,frame[i]))
-  requestAnimationFrame(()=>requestAnimationFrame(()=>bridge.postMessage('painted')))
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{
+    if(event.lastEventId)bridge.postMessage("painted",event.lastEventId)
+    else bridge.postMessage("painted")
+  }))
 })
 bridge.postMessage('ready')
 

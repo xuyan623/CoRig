@@ -95,8 +95,8 @@ class Presentation:
     def apply_theme(self, change=""):
         """Apply to live surfaces only. Never restart an instrument or reload the page."""
         app = self.app
-        choice = change or self.override or app.theme or self.project_theme or themes.selected()
-        colors = themes.palette(choice, app.accent)
+        explicit = change or self.override or app.theme or self.project_theme
+        colors = themes.palette(explicit or themes.selected(), app.accent)
         self.next_check = time.monotonic() + .5
         if change:
             self.override = change
@@ -111,12 +111,13 @@ class Presentation:
                 for key, spec in self.windows.items():
                     child_title = " ".join(languages.text(spec["title"]).splitlines())
                     self.output.write(f"to {key} title {child_title}\n".encode())
-        elif colors == self.current:
+        elif not change and colors == self.current:
             return False
         if self.station:
             self.station._request("palette", **colors)
         if app.heading is not None:
-            message = "palette " + urlencode(dict(colors, choices=",".join(themes.available()), **self.locale_state,
+            host_style = "fixed" if explicit else "accent" if app.accent else "auto"
+            message = "palette " + urlencode(dict(colors, hostStyle=host_style, choices=",".join(themes.available()), **self.locale_state,
                                              preferences=json.dumps(view_settings.read(), ensure_ascii=False)))
             self.last_fields.clear()
             self.exchange(message, "painted")

@@ -330,6 +330,16 @@ def write_image(path,data,overwrite=False):
         temp.unlink(missing_ok=True)
 
 
+def session_parser(operation):
+    """The same outer command grammar is used by execute and public contract extraction."""
+    from pathlib import Path
+    parser=Parser(prog="corig "+operation,allow_abbrev=False)
+    parser.add_argument("--app",required=True)
+    if operation=="exec":
+        parser.add_argument("--file",type=Path,required=True)
+    return parser
+
+
 def execute(exe,args):
     """One authenticated stream. Never forward a path for a server-side write."""
     from pathlib import Path
@@ -337,11 +347,7 @@ def execute(exe,args):
     import sys,time
     from common import SESSIONS,endpoint
     import re
-    parser=Parser(prog="corig "+args[0],allow_abbrev=False)
-    parser.add_argument("--app",required=True)
-    if args[0]=="exec":
-        parser.add_argument("--file",type=Path,required=True)
-    o=parser.parse_args(args[1:])
+    o=session_parser(args[0]).parse_args(args[1:])
     if not re.fullmatch("[0-9a-f]{16}",o.app):
         raise CliError("invalid_instance_id","Expected an application id: 16 lowercase hexadecimal characters",
                        target=o.app,allowed=["corig list"],missing=["running instance id"],

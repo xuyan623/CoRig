@@ -217,23 +217,23 @@ def theme_parity():
         assert initial["size"] == 14 and initial["radius"] == 5 and initial["spacing"] == 5, initial
         assert initial["controlHeight"] == 29, initial
         assert initial["fontSize"] == "13px" and initial["inlineFont"] == "13px" and initial["bodyFont"] == "13px", initial
-        assert initial["background"] == "rgb(27, 32, 40)", initial
+        assert initial["background"] == "rgb(28, 28, 28)", initial
         assert initial["corig"] == 0 and initial["pal"] == 0, initial
         dark, dark_tree = wait_json(app, "panel.state", lambda d: d["corig"] >= 1 and d.get("state"))
         assert dark["order"][:2] == ["palette", "corig"], dark["order"]
         assert dark["theme"] == "dark" and dark["mode"] == "dark" and dark["dsTheme"] == "dark", dark
-        assert dark["accent"].lower() == "#6ea6dc" and dark["surface"].lower() == "#1b2028", dark
+        assert dark["accent"].lower() == "#ededed" and dark["surface"].lower() == "#1c1c1c", dark
         assert dark["detailMode"] == "dark" and dark["detailTheme"] == "dark" and dark["detailLocale"] == "zh-CN", dark
         assert dark["detailLanguage"] == "zh-CN" and dark["detailDensity"] == "compact" and dark["detailFontSize"] == "13px", dark
-        assert dark["detailColorsSurface"].lower() == "#1b2028" and dark["detailPaletteSurface"].lower() == "#1b2028", dark
-        assert dark["canvas"]["background"] == rgb("#14181e") and dark["canvas"]["accent"] == rgb("#6ea6dc"), dark["canvas"]
-        assert dark["bodyBackground"] == "rgb(20, 24, 30)" and dark["probeBackground"] == "rgb(27, 32, 40)", dark
-        assert dark["probeColor"] == "rgb(227, 232, 239)" and dark["probeBorder"] == "rgb(110, 166, 220)", dark
-        assert dark["svgStroke"] == "rgb(110, 166, 220)", dark
+        assert dark["detailColorsSurface"].lower() == "#1c1c1c" and dark["detailPaletteSurface"].lower() == "#1c1c1c", dark
+        assert dark["canvas"]["background"] == rgb("#151515") and dark["canvas"]["accent"] == rgb("#ededed"), dark["canvas"]
+        assert dark["bodyBackground"] == "rgb(21, 21, 21)" and dark["probeBackground"] == "rgb(28, 28, 28)", dark
+        assert dark["probeColor"] == "rgb(232, 232, 232)" and dark["probeBorder"] == "rgb(237, 237, 237)", dark
+        assert dark["svgStroke"] == "rgb(237, 237, 237)", dark
         assert dark["state"] == {"revision": 1, "text": "probe"}, dark["state"]
         assert abs(dark["width"] - dark["innerWidth"]) <= 2 and abs(dark["height"] - dark["innerHeight"]) <= 2, dark
         assert dark["lastPalette"]["theme"] == "dark" and dark["lastPalette"]["order"] == "palettechange then corig", dark
-        assert dark["lastPalette"]["canvas"]["background"] == rgb("#14181e"), dark["lastPalette"]
+        assert dark["lastPalette"]["canvas"]["background"] == rgb("#151515"), dark["lastPalette"]
         cli("capture", "--app", app, "--output", str(out / "theme-dark.png"))
 
         cli("ui", "click", "panel.touch", "--app", app)
@@ -246,15 +246,15 @@ def theme_parity():
                              lambda d: d["mode"] == "light" and d["theme"] == "light" and d["corig"] > touched["corig"])
         assert light["dsTheme"] == "light" and light["detailMode"] == "light" and light["detailTheme"] == "light", light
         assert light["pal"] == dark["pal"] + 1, (light["pal"], dark["pal"])
-        assert light["surface"].lower() == "#ffffff" and light["accent"].lower() == "#2469ad", light
+        assert light["surface"].lower() == "#ffffff" and light["accent"].lower() == "#202020", light
         assert light["lastPalette"]["theme"] == "light" and light["lastPalette"]["mode"] == "light", light["lastPalette"]
         assert light["lastPalette"]["dsTheme"] == "light" and light["lastPalette"]["order"] == "palettechange then corig", light["lastPalette"]
-        assert light["lastPalette"]["canvas"]["background"] == rgb("#f2f4f7"), light["lastPalette"]
-        assert light["lastPalette"]["canvas"]["accent"] == rgb("#2469ad"), light["lastPalette"]
-        assert light["canvas"]["background"] == rgb("#f2f4f7") and light["canvas"]["accent"] == rgb("#2469ad"), light["canvas"]
-        assert light["bodyBackground"] == "rgb(242, 244, 247)" and light["probeBackground"] == "rgb(255, 255, 255)", light
-        assert light["probeColor"] == "rgb(32, 39, 51)" and light["probeBorder"] == "rgb(36, 105, 173)", light
-        assert light["svgStroke"] == "rgb(36, 105, 173)", light
+        assert light["lastPalette"]["canvas"]["background"] == rgb("#f7f7f7"), light["lastPalette"]
+        assert light["lastPalette"]["canvas"]["accent"] == rgb("#202020"), light["lastPalette"]
+        assert light["canvas"]["background"] == rgb("#f7f7f7") and light["canvas"]["accent"] == rgb("#202020"), light["canvas"]
+        assert light["bodyBackground"] == "rgb(247, 247, 247)" and light["probeBackground"] == "rgb(255, 255, 255)", light
+        assert light["probeColor"] == "rgb(32, 32, 32)" and light["probeBorder"] == "rgb(32, 32, 32)", light
+        assert light["svgStroke"] == "rgb(32, 32, 32)", light
         assert light["density"] == "compact" and light["fontSize"] == "13px" and light["inlineFont"] == "13px", light
         assert light["lang"] == "zh-CN" and light["detailLocale"] == "zh-CN", light
         assert light["state"] == {"revision": 2, "text": "probe"}, light["state"]
@@ -267,8 +267,8 @@ def theme_parity():
         custom, _ = wait_json(app, "panel.state", lambda d: d["theme"] == "ocean" and d["mode"] == "dark")
         assert custom["dsTheme"] == "dark" and custom["detailTheme"] == "ocean" and custom["detailMode"] == "dark", custom
         assert custom["pal"] == light["pal"] + 1, (custom["pal"], light["pal"])
-        assert custom["surface"].lower() == "#1b2028" and custom["accent"].lower() == "#3259bd", custom
-        assert custom["canvas"]["background"] == rgb("#14181e") and custom["canvas"]["accent"] == rgb("#3259bd"), custom["canvas"]
+        assert custom["surface"].lower() == "#1c1c1c" and custom["accent"].lower() == "#3259bd", custom
+        assert custom["canvas"]["background"] == rgb("#151515") and custom["canvas"]["accent"] == rgb("#3259bd"), custom["canvas"]
         assert custom["probeBorder"] == "rgb(50, 89, 189)" and custom["svgStroke"] == "rgb(50, 89, 189)", custom
         assert custom["lastPalette"]["theme"] == "ocean" and custom["lastPalette"]["mode"] == "dark", custom["lastPalette"]
         assert custom["lastPalette"]["dsTheme"] == "dark", custom["lastPalette"]
@@ -279,7 +279,7 @@ def theme_parity():
         assert english["detailLocale"] == "en-US" and english["detailLanguage"] == "en-US", english
         assert english["pal"] == custom["pal"] + 1, (english["pal"], custom["pal"])
         assert english["theme"] == "ocean" and english["mode"] == "dark" and english["dsTheme"] == "dark", english
-        assert english["canvas"]["background"] == rgb("#14181e") and english["density"] == "compact", english
+        assert english["canvas"]["background"] == rgb("#151515") and english["density"] == "compact", english
 
         before_resize = english
         resized, _ = wait_json(app, "panel.state",
