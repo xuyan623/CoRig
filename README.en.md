@@ -2,11 +2,15 @@
 
 **Build Windows HMI and data acquisition tools with Python and AI.** · [简体中文](README.md)
 
-[Download for Windows x64](https://github.com/xuyan623/CoRig/releases) · [Offline demo](#try-it-without-hardware) · [Python example](#write-a-control-panel) · [Benchmarks](docs/EVALUATION.md) · [License](LICENSE)
+[DSH sidebar](#work-in-dsh-or-on-the-desktop) · [Download for Windows x64](https://github.com/xuyan623/CoRig/releases) · [Offline demo](#try-it-without-hardware) · [Python example](#write-a-control-panel) · [Benchmarks](docs/EVALUATION.md) · [License](LICENSE)
 
 CoRig combines serial communication, live plots, parameter editing and recording in one desktop toolkit. Write the application in Python or ask a coding agent to build and inspect it through the same `corig.exe` that launches the GUI.
 
-> Get signed Windows x64 releases and SHA-256 checksums from [GitHub Releases](https://github.com/xuyan623/CoRig/releases). Local test builds use a temporary key and are intended for isolated testing.
+> **DeepSeek Harness (DSH) support in Beta 12**
+>
+> With the companion plugin, operate your HMI in the chat sidebar or move the same running instance back to the desktop without restarting acquisition. An agent can also add a project to the session list. Each click opens a new instance. [Download the DSH plugin](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.12/dsh-corig-0.1.0.tgz) · [How it works](#work-in-dsh-or-on-the-desktop)
+
+**CoRig 1.0.0 Beta 12 · Windows x64 prerelease** · [Setup](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.12/CoRig-1.0.0-beta.12-win-x64-Setup.exe) · [Portable ZIP](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.12/CoRig-1.0.0-beta.12-win-x64.zip) · [Release notes and checksums](https://github.com/xuyan623/CoRig/releases/tag/v1.0.0-beta.12)
 
 > Show six channels from my microcontroller. Keep recording while I pause the display, then export the selected interval to CSV. Start with offline data.
 
@@ -33,6 +37,8 @@ Install the [CoRig skills](skills/corig-app/SKILL.md) from the launcher. Start a
 | `corig-portable` | A standalone application for another PC |
 | `corig-product` | Project-specific branding, verification and release materials |
 
+Use `corig find visualization` to browse a feature area and `corig describe ui.scope --knowledge` to check how pausing the display affects acquisition. The [API index](skills/corig-app/references/api/index.md) and CLI use the same contracts for controls, runtime APIs, resources and commands.
+
 The CLI can check a project and capture its internal UI without opening a visible window. Hidden execution can still run device code. Use offline inputs for testing. When an unlocked source project declares shared modules outside its directory via `[python].paths`, `corig verify --copy` also needs `--workspace-root DIR` containing the project and those declared paths; simple standalone projects (or locked bundles carrying `_corig_python`) can use `--copy` without it.
 
 ```powershell
@@ -40,15 +46,17 @@ corig check .\main.py
 corig ui review .\main.py --quick --output .\review
 ```
 
-Read `verdict`, `coverage`/`complete`, `errors`, `state_trusted`, `execution_ok`, `unverified_reasons` and `not_covered` before accepting a run: `ok` only means no hard error, a `partial` result is not complete coverage, and navigation or restore errors can mark state untrusted. Follow-up probes only fill gaps in the same scope; a page missing from one profile is reported as `not_present_in_profile`, not as a failure. Scope now includes the business-page path (root/tab/mode/declared-view ancestry); hidden structural gaps are filled only within the same scope, never across business pages. Verify and UI review report `failed = len(failures) = failed_pages + errors_count + failed_stages`, full `failures` entries (page/error/stage), `issue_count`/`issue_types`, `failed_reports`, and `affected_pages`/`affected_controls` deduplicated by stable page/control identity; `examples` stays a 3-item preview. Ordinary non-primary business buttons clipped only by a scroll container are probed with bounded read-only scrolling and restored: reachable buttons expose `reachable`/`reachability`/`reachable_rect`/`reachable_via`/`probe` and no longer report `action_offscreen`. Disabled actions retain their business locks. Clipping, obstruction and failed restoration remain failures. Inconclusive probes are reported as unverified.
+Check `verdict`, `complete`, `failures`, `unverified_reasons` and `not_covered`. A partial run can still return `ok`. Use `--details` for measured sizes and individual issues. To test a workflow, replay offline actions on a copy and check the resulting application state. A passing layout check does not prove that a device accepted a command.
 
-Without an explicit `ui.window(...)` or a restored position, visible startup measures the first frame and sets the initial window once from content; explicit sizes, maximized/full-screen, saved placement and manual resizing win. Narrow toolbars and filter bars fold low-priority actions into a localized More menu while keeping original control IDs and bindings; parameter tables reflow into a two-line compact layout below 460px; tiny windows use one vertical scroll container with a sticky status bar. Initial-window measurements currently cover a single 150%-scaled desktop; multi-monitor and other DPI settings remain untested.
+## Work in DSH or on the desktop
 
-Verification now reports objective `measurements {version:1, items}` from real plot, data and editing areas instead of usability grades, standalone advice or derived `business_complete`. This is a breaking receipt change: read `measurements`, `issues`/`warnings` and `unverified` reasons instead of `usability`/`grade`/`suggestion`/`advice`/`coverage_layers.business_complete`; preferred-size shortfalls stay measurements only, width collapse or occlusion is still a failure, and height-only shortfall in a nonempty table is a warning. Intact evidence from another review context is historical and not reusable or exportable. Shortcut icons now live under persistent `data/icons/<sha256>.ico`; legacy cache icon links require recreating the shortcut, and `shortcut --check` reports them as errors. Known remaining Beta 11 failures: the monitor UI regression scenarios `monitor_tiny` and `monitor_dashboard` still fail the same pre-existing first assertions as before; they are not passing tests in this release. Beta 11 also shares one safe eviction path for managed verification caches (retaining the newest eight per project) and fixes offline `ui check`, `--pages` capture/check, paired probe/formal error deduplication and missing `--evidence latest` receipts. Verification also exposes per-control `business_state`, and `panel_diagnostics` with request phases and elapsed time. Hidden, unmounted, reloaded or closed panels cancel immediately; only a genuinely silent panel times out at the 1500 ms budget, and late replies are discarded. `verify` and Lab metrics use explicit `report_mode`, `starter` and `complete` proof rules, so compact `--issues` receipts with no passing rows are not mistaken for empty verification. `ui tree` / `ui check` expose stable `composites[]` automation targets for serial, terminal, parameter grids, plots, files, workspaces and overflow menus; UI verbs run real DOM events and confirm against the re-read model while device-effect actions stay marked `ui_only: false`. `corig describe` accepts several names in one call; `--brief --guide` returns the shortest fragment, standalone `--guide` keeps full recipes, and CLI failures return structured `code`/`object`/`allowed`/`missing`/`correction` fields. `verify --steps` accepts UTF-8 with or without BOM and distinguishes sender-side encoding damage. Secondary windows separate `requested_visible` from actual `visible`, `active_hidden` and `closed`, while instance records distinguish the launcher, native host and Python worker (`role`, `launcher`). Lab task scratch lives in `.lab/tmp` (`CORIG_LAB_TEMP`) with bounded task-local cleanup; this is a permission policy, not an OS sandbox. See [usage](docs/USAGE.md) for the full contracts and limits.
+The separate Windows plugin targets local DSH 0.4.0-rc.1. Open a project in the sidebar, or hand the running instance back to the desktop without restarting it. The session list stores project references, not copies. Each click opens a new instance. Reopen after editing code; collapsing the sidebar does not stop acquisition.
 
-### Performance
+Removing the plugin affects only the current profile by default. Removing the shared CoRig installation requires a separate confirmation and affects other profiles. Run `corig uninstall --check` to review installed versions and active users of the runtime without deleting files.
 
-As historical data, on 2026-12-24 the Beta 10 F4 candidate `faa5404b…` completed a same-load alternating paired comparison against the old da36 baseline (407.8 s; system CPU busy about 34.6%–86.9%). No paired slowdown reached 15%: warm-start paired delta was -10.5 ms (-0.44%), big-inspect output stayed bounded, sequential internal capture was -17.1 ms (-11.8%), the 60 s long-run kept host+worker stable with no leftover processes, and the only >=15% flag was a faster release (-82.1%). Long-run coverage is 60 s; real devices, visible-window interaction and multi-monitor DPI remain untested, and these deterministic numbers do not measure external AI development efficiency. See the [evaluation report](docs/EVALUATION.md#beta-10-f4-同负载配对性能f4-测量候选-faa5404b) for samples, paired deltas and limits. Beta 11 did not repeat the benchmark; these are not a Beta 11 performance claim.
+## What was measured
+
+In one offline comparison across four tasks, both skill sets delivered four CoRig projects that passed the core behavior checks. Summed client time was 37.1% lower with the new skills. Each task ran once per group, and one task used compound queries. This is not a general speed guarantee. See [task results and limitations](docs/EVALUATION.md#ai-创建效率). The older runtime benchmarks are not Beta 12 measurements.
 
 ## Write a control panel
 
@@ -76,7 +84,15 @@ app.run()
 
 The [motor tuning test](tests/responsive.py) keeps the draft separate from the device value when the workspace narrows. The [seven-axis monitoring test](tests/monitoring.py) links row selection to the plotted signals. Both use offline inputs.
 
-For local use, create a shortcut. To share source, use `bundle --editable`. For a standalone app, use `build --portable --zip` and extract the complete archive on the target PC. The recipient needs no separate Python, AI or CoRig installation. Review source and configuration for secrets before sharing. Device drivers may still be required.
+## Open locally or share a project
+
+| Recipient | What to send or run |
+|---|---|
+| You, on the development PC | Double-click the project EXE. It needs the original local CoRig installation. Add one to an existing project with `corig enhance Lab --launcher`. |
+| Another developer | Run `corig export Lab` and send the editable directory. The recipient needs a compatible CoRig toolkit. |
+| An operator | Run `corig share Lab`, then extract the entire ZIP into a writable folder. Windows x64 and WebView2 are required, but Python and CoRig are included. |
+
+Here `Lab` is the project directory. By default, data follows the project or the portable application. Before moving an older project, check `corig storage status --project Lab`. To copy its old data without deleting the original, use `corig storage migrate --project Lab`. Review source, assets and configuration for secrets before sharing. Hardware may require additional drivers.
 
 ## Extend CoRig
 

@@ -1,33 +1,35 @@
-# CoRig 1.0.0 Beta 11
+# CoRig 1.0.0 Beta 12
 
-适用于 Windows x64，需要 WebView2。正式安装包、便携包、扩展资源包与 SHA-256 清单通过 GitHub Releases 分发。Beta 10 用户可通过 `beta` 通道升级，升级前保存工程和采集记录。
+**Windows x64 预发布版** · 需要 Microsoft Edge WebView2 Runtime。安装工具请选择 Setup，免安装使用请选择便携 ZIP。升级前请备份工程与采集数据。
+
+**DeepSeek Harness 用户**：下载 [DSH 插件 dsh-corig-0.1.0.tgz](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.12/dsh-corig-0.1.0.tgz)，通过本机 DSH 的插件管理器安装。已有兼容的 CoRig 时直接复用；首次安装本体需要确认。此附件独立于工具箱和 AI 技能，未发布到插件市场。
 
 ## 主要变化
 
-- **验证回执改为客观测量（破坏性迁移）**。`ui tree`、`ui check`、`ui review`、`verify` 与 Lab 回执适配统一使用 `measurements {version:1, items}`，报告真实尺寸、有效区、需求来源与实测原因；移除四级 `usability` 评级、`grade`/`suggestion`/`blocking`、独立 `advice` 与 `coverage_layers.business_complete`。读取旧字段的脚本须改为读取 `measurements`、`issues`、`warnings` 与 `unverified_reasons`；默认紧凑回执不携带逐项测量，使用 `--details` 或证据 manifest。完整契约与迁移口径见[使用指南的 Beta 11 回执契约](https://github.com/xuyan623/CoRig/blob/v1.0.0-beta.11/docs/USAGE.md#beta-11-回执契约)。
-- **实测事实与偏好分开**。低于偏好尺寸（`*_below_preferred`）只记测量，不再进入警告或错误；表格/日志/事件已有至少一行完整可见行且宽度达标，仅高度低于声明最小时作为可测警告；无完整可见行、宽度不足、绘图面塌缩或真实遮挡仍进入 `issues`，证据不足仍进入 `unverified`。显式宽度不再改变同一事实的判定，布局仍尊重显式尺寸。工具栏按实际可用宽度收纳，取消固定 780px 强折及仅服务评级的宽度推断，保持工作区分配、焦点与绑定。
-- **旧证据只读核验，离线检查更明确**。上下文不匹配但字节完整的历史证据在 `verify --evidence` 与 `--impact` 中返回 `historical=true`、`applicable=false`、`context_match=false`、`integrity=verified`、`ok=false`、`verdict=failed`，不表示当前通过、不复用、不导出、不改写旧文件；损坏返回 `integrity=invalid`。无可用快照时 `--evidence latest` 返回失败回执且不指向未创建的输出目录。离线 `ui check`、`capture`/`check --pages` 与 `--all-pages` 正常分派，探路错误与正式遍历严格一一配对去重，独立同源错误和不同范围错误保留。
-- **桌面运行时与快捷方式**。启动与快捷方式创建共享只读运行时解析，检查不登记运行时；`shortcut --check` 严格只读核对链接、运行时、图标引用、文件内容、ICO 结构与 Windows 提取结果，成功不代表资源管理器实际显示、双击运行或 Windows 发布者签名。快捷方式图标改存持久数据目录 `data/icons/<sha256>.ico`，不随可清缓存删除；旧缓存图标引用不自动修复，`shortcut --check` 直接报错，需重建快捷方式。
-- **受管验证缓存清理**。自动发布淘汰与显式 `storage clean` 共用同一把每工程锁和受管安全路径，只回收带标记且已发布、超出最近 8 份的快照；保护最新 8 份、当前发布、未完成预留、无清单或非受管目录、用户 `--output` 输出和链接。publish 淘汰失败不中断已完成发布；clean 删除失败明确报错，不误报已清理。
-- **监视界面的已知遗留失败（未修复、未计为通过）**。两个监视界面回归场景 `monitor_tiny` 与 `monitor_dashboard` 在 Beta 11 仍失败于与 Beta 10 相同的既有首断言；两场景的 `issues`、`unverified` 与控件事实保持一致。Beta 11 只是按新规则不再把偏好尺寸短缺写入 `warnings`（旧警告计数 1→0，事实仍保留在 `measurements`）。这两项不是本版回归修复项，本版不声称它们通过。
+- **本机打开、分享应用和导出源码分开了。** 新建 Quick 工程默认带轻量 EXE，双击即用本机 CoRig 运行。`corig share` 生成可解压运行的 ZIP；`corig export` 生成可继续编辑的工程。
+- **业务文件跟着工程走。** 默认在工程或便携应用旁保存数据，显式选择和工程配置优先。旧数据先查询、再按需复制，不自动迁移或删除。
+- **在 DSH 和桌面之间工作。** 配套插件可在本机 DSH 侧栏打开上位机，把运行中的实例交回桌面，或把工程入口留在会话里。每次点击交付条目都新开实例。
+- **按任务查接口。** 技能、命令行和 API 参考共用开发契约。可查控件、运行时、资源和命令的参数、使用条件、示例与验证要点。
+- **窄窗口保留关键操作。** 工作区根据中心内容安排网格和侧栏；没有工具栏时仍能从边缘展开面板。修正了两项监视布局回归。
+- **安装维护更可控。** 可先检查占用，再修复缺失文件或卸载；中断后可明确续卸。移除 DSH 插件默认保留共享本体。
 
-## 测评与升级
+## 从 Beta 11 升级前
 
-当前版本未重新做性能测量，不将旧版数字当成本版本承诺；详细历史测量与口径见[本机离线测评](https://github.com/xuyan623/CoRig/blob/main/docs/EVALUATION.md)。实际表现取决于硬件和工程负载。
+1. 保存工程和采集记录，关闭正在使用待维护版本的实例。已有安装可用 `corig update --channel beta --check` 查看已发布版本；确认后用 `corig update` 安装。
+2. 旧工程可继续使用原入口，或用 `corig enhance Lab --launcher` 补建本机 EXE。工程可整目录移动；若本机工具换了位置，先备份并移走旧入口，再用新的 CoRig 补建。
+3. 在移动工程前用 `corig storage status --project Lab` 核对旧文件。需要迁移时运行 `corig storage migrate --project Lab`。共享录制文件需逐个指定，目标同名但内容不同时停止。
+4. 已交付的便携应用不会随开发工具升级。需要新能力时重新分享，完整解压到可写目录；不要用新版包覆盖现场数据。
 
-升级前保存工程与记录。已有 Beta 10 安装可运行 `corig update --channel beta --check` 检查版本，再按需升级；安装、更新和卸载继续保留用户工程、数据、已修改技能与运行中的版本。读取旧验证回执的脚本须先迁移；上下文不匹配的旧证据只能只读核对完整性，不再视为当前通过或复用。旧缓存图标的快捷方式须重建。Beta 10 与更早行为见[历史版本](https://github.com/xuyan623/CoRig/releases)。
+## 范围与验证
 
-## 接口与行为细节
+- DSH 插件面向本机 DSH 0.4.0-rc.1。打开工程会执行 Python，交付会话引用不会启动程序。请只打开可信工程。
+- 真实 Windows 注册卸载与快捷方式归属、断电恢复、原生确认窗口、干净 Windows 离线双击以及真实设备尚未完成实机验收。
+- Beta 11 遗留的 `monitor_tiny` 和 `monitor_dashboard` 已在开发阶段通过原始回归断言。旧版性能数字和技能对照不代表本版发行包性能。
+- 更新清单签名用于校验组件来源和完整性，不等同于 Windows 发布者签名或 SmartScreen 信誉。
 
-- **测量字段与分发**。`measurements` 项含 `id`、`component`、`region`、`code`、`reason_code`、`reason`、`recoverable`、`size{width,height}`、`effective`、`required{min_width,min_height,preferred_width,preferred_height,source}`，可带 `detail`；`source` 取 `declared`/`derived`/`explicit`/`content`/`default`/`unknown`，只记来源，不是置信度。确定不可用事实以同客观字段加 `at` 与 `measurement:true` 镜像到 `issues`；表格仅高度低于声明最小且宽度达标时以 `table_area_below_min` 进入 `warnings`，不阻断通过；低对比度、字号过小和过小命中目标仍作为实际可读性风险报告。`verify` 的聚合 `measurements` 随 `--details` 返回，`ui review` 聚合各页测量；当前上下文的新证据经严格结构、计数与文件摘要校验后才复用或导出。
-- **证据范围**。上下文不匹配的历史证据只读校验全部保存行、文件字节、检查点与回放输入，结果给出 `rows`、`contexts`、`integrity`；不把旧四级形状重判为新结果，不修改旧证据，也不创建 `--output`。上下文一致但来源或结构不符仍走原严格失败，不误标为历史不适用；当前上下文证据的复用、导出和损坏拒绝语义不变。
-- **快捷方式与缓存**。`shortcut --check` 成功回包含 `icon`、`icon_index`、`icon_extracted`；缺失、被替换、损坏 ICO、无效索引、旧缓存引用均明确报错。持久图标按内容寻址、不可变写入；内置图标仍直接引用工具包资源。`storage clean` 的验证回收与普通缓存清理分开计数，显式失败外抛且重复执行幂等。
+## Beta 11 历史说明
 
-## 使用与限制
-
-未指定版本的工程默认跟随当前安装；需要固定运行时的工程沿用版本声明与安装记录。旧版整页画布不会自动重排。独立应用需要重新构建才能获得新能力，详见[使用指南](https://github.com/xuyan623/CoRig/blob/v1.0.0-beta.11/docs/USAGE.md)。
-
-本版自动验证覆盖源码与正式包、隐藏 WebView、受控 DOM 夹具、隔离临时目录、签名清单与公开附件；正式更新清单的 ECDSA P-256 签名验证组件来源与完整性，不替代 Windows 可执行文件的发布者签名或 SmartScreen 信誉。资源管理器图标的实际显示与双击、Windows 发布者签名与 SmartScreen、真实串口/CAN/电机硬件、多屏及其他 DPI、外部 AI 组建效率、真实 Lab 全量批次均不属于本版已验证结论。
+[Beta 11 发行记录](https://github.com/xuyan623/CoRig/releases/tag/v1.0.0-beta.11) · [验证回执的破坏性变更与迁移](https://github.com/xuyan623/CoRig/blob/v1.0.0-beta.11/docs/USAGE.md#beta-11-回执契约)。Beta 12 沿用客观测量，不恢复四级评级或自动业务通过判定。
 
 ## Beta 10 历史说明
 

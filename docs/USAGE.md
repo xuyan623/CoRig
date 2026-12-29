@@ -1,10 +1,20 @@
 # CoRig Windows x64
 
-> **本文档对应 CoRig 1.0.0 Beta 11。** 正式安装与更新请使用 GitHub Releases 的 Beta 通道；升级前保存工程与采集记录。客观测量回执与旧证据迁移见[回执契约](#beta-11-回执契约)。
+> **CoRig 1.0.0 Beta 12 · Windows x64 预发布版。** 正式安装和更新请从 GitHub Releases 获取已发布版本。升级前保存工程与采集记录。现有脚本继续使用 [Beta 11 回执契约](#beta-11-回执契约)。
+
+| 你想做什么 | 从这里开始 |
+|---|---|
+| 新建工程、找回旧数据 | [创建规格和存储](#创建规格和存储) |
+| 分享给使用者，或交接给开发者 | [从工程到应用](#从工程到应用) |
+| 在侧栏打开、交付或移回桌面 | [在桌面和 DSH 间切换](#在桌面和-dsh-间切换) |
+| 查接口、示例和使用限制 | [按任务查开发契约](#按任务查开发契约) |
+| 检查布局和实际操作 | [选择验证范围](#选择验证范围) · [验证回执与诊断](#验证回执与诊断) |
 
 ## 安装与更新
 
-运行 Setup 选择安装位置，按需添加桌面快捷方式、当前用户 PATH 和开发技能。新终端中用 `corig.exe --version` 核对。Windows x64 需 WebView2，离线安装程序使用系统 tar.exe。迁移已注册的 Beta 2 时先关闭旧工具及其工程，选择原安装位置，旧目录会完整保留在同级 .beta2-backup 中。核对数据后自行处置。迁移不会给 Beta 2 添加在线更新功能。
+Windows x64 需要 WebView2，离线安装使用系统 tar.exe。运行 Setup 选择安装位置，按需添加桌面快捷方式、当前用户 PATH 和开发技能。在新终端运行 `corig.exe --version`；没有添加 PATH 时请使用安装目录下的完整路径。以下示例中的 `corig` 均指这个入口。
+
+迁移已注册的 Beta 2 时请先关闭旧工具及其工程，选择原安装位置。旧目录会完整保留在同级 `.beta2-backup` 中，核对数据后自行处置。迁移不会给 Beta 2 添加在线更新功能。
 
 安装版启动器的下载按钮提供检查、通道选择、更新并重启及回退。启动器后台仅检查，不自动升级。通道选择会保存，正式版通道不会自动降级。新版本接管后续启动，现有工程不会被重启。
 
@@ -17,7 +27,15 @@ corig update --rollback
 
 离线更新可使用同一发布者的新版 Setup，或将 update.json 和四个组件 ZIP 放在同一目录，执行 `corig update --source D:\CoRigFeed`。不应混用独立构建的签名密钥。用户修改过的 Skill 会保留，请手动合并。
 
-便携工具包可用 `corig install --path D:\Apps\CoRig --add-path --shortcut --skill` 安装。卸载前关闭各实例，通过 Windows 已安装的应用或安装版 `corig uninstall` 操作。保留用户工程、设置和 Skill。带位置参数的 `corig install 资源目录` 和 `corig uninstall 资源ID` 只管理资源。
+便携工具包可用 `corig install --path D:\Apps\CoRig --add-path --shortcut --skill` 安装。卸载前关闭各实例，通过 Windows 已安装的应用或安装版 `corig uninstall` 操作。保留用户工程和数据，默认也保留设置与技能。带位置参数的 `corig install 资源目录` 和 `corig uninstall 资源ID` 只管理资源。
+
+安装版先用 `corig uninstall --check` 核对安装位置和已登记版本。`busy` 列出仍被占用的版本，`ready` 只表示预检当时的结果；预检不删除文件。正常退出相关实例再操作。`corig uninstall --gui` 先确认，`corig uninstall` 直接执行。未改写的受管文件按清单移除；修改过的示例、额外目录和用户数据保留。卸载资源时不能带工具箱的预检或确认选项。
+
+在启动器的「版本管理」中选择「卸载 CoRig…」，确认安装位置和清理范围后，启动器自行退出并交给安装入口处理；取消时不退出。其他运行中的实例必须由用户正常关闭。重新运行 Setup 识别已有安装后，可选择更新、修复或卸载。更新须使用更新的同发布者安装包；修复须使用匹配的原安装包，命令行可用 `Setup.exe --path D:\Apps\CoRig --repair`，只恢复缺失的受管文件，不替换改写的工程或示例。
+
+技能和设置缓存分别默认保留。`--remove-skills` 只处理本安装创建、与当前签名包一致且未改动的官方技能；`--remove-settings` 只处理有本安装写入记录、内容未变的语言和外观偏好及审核缓存。可分别或一起追加到 `uninstall --check` 预览 `cleanup`，实际卸载时显式带上相同选项。自定义入口、修改文件、旧版无归属记录的文件、其他工具的配置均保留。
+
+**卸载中断**：`removal_incomplete` 表示没有完成。`phase` 标出清理、版本文件、系统集成或入口阶段（`cleanup`、`versions`、`integration`、`entry`），`completed` 列出已清退的版本。先解除占用；原入口仍能运行时，用 `corig uninstall --check` 核对目标，再执行 `corig uninstall`。如果入口或运行时已被移除，用匹配的原安装包执行 `Setup.exe --resume-uninstall D:\Apps\CoRig`（把路径换成中断的安装目录）。此命令直接继续卸载，不能用于正常安装；不自动重放清理选项。已删除的文件不会回滚。
 
 ## 创建规格和存储
 
@@ -34,12 +52,26 @@ corig new Lab --profile quick --set theme=dark
 corig enhance Lab --locale en-US --locale zh-CN --theme-switch
 corig ui review Lab --quick
 corig ui review Lab --changed
-corig build Lab --profile portable --verify
+corig share Lab
+corig share Lab --output D:\Delivery\Lab.zip --verify
+corig export Lab --output D:\Delivery\Lab-project
 ```
 
-new 创建可运行的离线起点。Quick 默认只写 main.py 和同目录的快捷方式。业务完成后按规格另行验证、打包，避免把示例直接交付。目标目录已存在时默认报错且不改动文件；显式 `--init-existing` 可向已有普通目录（非文件或符号链接）写入起点，但待写文件、图标、语言包、README、测试或已有 `corig.toml`/`corig.lock`/`corig.source.lock` 任一冲突时列出冲突项并保持原内容不变。enhance 只增加选中内容，已有业务文本的提取和翻译由作者完成。--changed 仅对未指定场景、回放和输出的同一离线检查复用成功记录，外部依赖或数据变化后用 --full 或显式输出复查。--quick 只审核首屏。
+新建 Quick 工程默认只有 `main.py` 和以应用命名的 EXE。双击 EXE 从所在目录打开工程，移动整个工程或停机修改源码后直接重开。它需要创建时使用的本机 CoRig，不能单独分享。旧工程可用 `corig enhance Lab --launcher` 补建，同名文件不会被覆盖。工具迁移后，如需重新绑定，先备份并移走原入口，再用新工具补建。
 
-安装时第二个目录为数据根目录，可用 --data 指定。使用 storage status 查看分项占用，storage set --data 路径 切换位置，storage migrate --data 路径 复制现有数据并切换。关闭实例后执行迁移。--legacy 从 Beta 2 复制配置、记录及已装资源，不复制缓存、会话或日志。源数据保留。可分别指定 --config、--resources、--cache、--logs、--temp、--recordings 和 --views。切换后重启，不要把缓存位置指向用户工程。storage clean 只清理已标记的专用缓存；带 `.corig-cache` 标记的受管验证缓存另按每工程单池只回收超出最近 8 份的已发布受管快照：自动发布（publish）淘汰与显式 `storage clean` 共用同一受管安全路径（同一把每工程锁、只选同时带 `.managed` 与 `manifest.json` 的真实已发布快照，保护最新 8 份、刚发布的当前快照、未完成预留、无清单、非受管目录、用户 `--output` 输出与链接）；publish 淘汰旧快照失败仅最佳努力跳过、不中断或回滚已完成发布，clean 删除失败外抛、不静默当作已清理，且只回收超额快照、不清空全部也不清理最新 8 份（重复执行幂等）。CORIG_DATA 临时覆盖持久配置。
+`--set launcher=false` 关闭工程 EXE。仅指定旧选项 `--set shortcut=true` 时只生成快捷方式；`--set shortcut=false` 时两种都不生成。两项都显式指定时各自生效。
+
+new 创建可运行的离线起点。业务完成后按规格另行验证、打包，避免把示例直接交付。目标目录已存在时默认报错且不改动文件；显式 `--init-existing` 可向已有普通目录（非文件或符号链接）写入起点，但待写文件、图标、语言包、README、测试或已有 `corig.toml`/`corig.lock`/`corig.source.lock` 任一冲突时列出冲突项并保持原内容不变。enhance 只增加选中内容，已有业务文本的提取和翻译由作者完成。--changed 仅对未指定场景、回放和输出的同一离线检查复用成功记录，外部依赖或数据变化后用 --full 或显式输出复查。--quick 只审核首屏。
+
+**上位机文件**：开发工程从入口脚本所在目录起算，绿色便携版从应用 EXE 所在目录起算。`app.path()` 默认创建并返回 `data/`。用 `app.path("recordings")`、`app.path("exports")` 分别获得 `data/recordings/`、`data/exports/`。`config`、`logs`、`cache`、`temp` 分别对应 `config/`、`logs/`、`.cache/`、`.cache/temp/`。非空 `key` 在所选目录下另分稳定的子目录。 随工具分发的内置示例使用工具数据区，复制到工具包外后按普通工程处理。
+
+显式选择的文件路径优先。工程可在 `corig.toml` 的 `[storage]` 表按上述区域名指定目录。相对目录跟随工程移动；改 `data` 时未单独配置的 `recordings` 和 `exports` 一起移动。目录不可写时报告失败，不自动换盘。预览、演示和回放的 SDK 默认输出使用隔离临时区；这不限制工程自行读写显式路径。旧文件不会自动搬迁或删除，可用 `corig storage status` 查旧工具数据位置。
+
+**找回旧工程数据**：关闭运行中的 CoRig 实例，先用 `corig storage status --project Lab` 核对旧位置、文件数和目标。确认后用 `corig storage migrate --project Lab` 复制旧入口名下的 `data`、`config`、`recordings`、`logs`，不复制缓存和临时文件。工程已移动时，默认入口摘要也会改变，请先从原位置找回数据。旧代码显式使用 `app.path(..., key="bench")` 时，两条命令均追加 `--key bench`。
+
+旧录制器直接写入的共享 CSV 无法推断归属。先看 `shared_recordings` 目录，再追加 `--recording 文件名.csv` 单独查询或迁移该文件。迁移不改工具设置或原文件，拒绝链接和同名不同内容；逐文件校验后发布，中断后可重试，内容一致的文件会跳过。
+
+**CoRig 工具自身**：安装时第二个目录为数据根目录，可用 --data 指定。使用 storage status 查看分项占用，storage set --data 路径 切换位置，storage migrate --data 路径 复制现有数据并切换。关闭实例后执行迁移。--legacy 从 Beta 2 复制配置、记录及已装资源，不复制缓存、会话或日志。源数据保留。可分别指定 --config、--resources、--cache、--logs、--temp、--recordings 和 --views。切换后重启，不要把缓存位置指向用户工程。storage clean 只清理已标记的专用缓存；带 `.corig-cache` 标记的受管验证缓存另按每工程单池只回收超出最近 8 份的已发布受管快照：自动发布（publish）淘汰与显式 `storage clean` 共用同一受管安全路径（同一把每工程锁、只选同时带 `.managed` 与 `manifest.json` 的真实已发布快照，保护最新 8 份、刚发布的当前快照、未完成预留、无清单、非受管目录、用户 `--output` 输出与链接）；publish 淘汰旧快照失败仅最佳努力跳过、不中断或回滚已完成发布，clean 删除失败外抛、不静默当作已清理，且只回收超额快照、不清空全部也不清理最新 8 份（重复执行幂等）。CORIG_DATA 临时覆盖持久配置。
 
 技能安装提供 corig-app 和 corig-create、quick、tool、portable、product、modify、review、deliver 对应的 corig- 前缀入口。skill plugin 输出插件目录，按需选择插件或独立安装方式，避免重复。用户自定义入口独立保留。旧安装升级时未修改的技能随包更新，修改过的保留。
 
@@ -61,21 +93,26 @@ $c = (Resolve-Path .\corig.exe).Path
 
 ## 从工程到应用
 
-在工具包目录打开 PowerShell。工具包中有两个可直接运行的示例，controls 展示七种控件，signal_desk 展示六通道采集、回放和导出，已附本地回放资源。建议先导出工作副本再编辑，更新工具包时不用迁移改动。已拿到 SignalDesk-project 的用户可以跳过 bundle。
+先分清两种 EXE：工程目录中的轻量入口依赖创建时的本机工具；分享 ZIP 里的应用自带运行环境。需要对方继续修改时，发送导出的工程目录，而不是任一 EXE。
+
+在工具包目录打开 PowerShell。工具包中有两个可直接运行的示例，controls 展示七种控件，signal_desk 展示六通道采集、回放和导出，已附本地回放资源。建议先导出工作副本再编辑，更新工具包时不用迁移改动。已拿到 SignalDesk-project 的用户可以跳过 export。
 
 ```powershell
 $c = (Resolve-Path .\corig.exe).Path
-& $c bundle .\examples\signal_desk --editable --output ..\SignalDesk-project | Out-Host
+& $c export .\examples\signal_desk --output ..\SignalDesk-project | Out-Host
 & $c run ..\SignalDesk-project
 & $c shortcut ..\SignalDesk-project
-& $c build ..\SignalDesk-project --portable --zip --output ..\SignalDesk
+& $c share ..\SignalDesk-project --output ..\SignalDesk.zip --verify | Out-Host
 ```
 
 - 仅显式执行 shortcut 或点击启动器的快捷方式按钮时才创建桌面链接。可用 `--output "D:\Work\SignalDesk.lnk"` 指定其他目录。链接指向本机工具与可编辑工程，修改工程后重新打开即可。启动器关闭后，已经打开的工程仍可独立运行。
 - 快捷方式只新建 `.lnk`，不覆盖已有文件；后缀不是 `.lnk` 直接拒绝。创建前按与 run 相同的版本声明、固定和安装记录规则只读核对入口运行时，无效版本、缺失运行时、历史完整性失败或目标不存在时报错且不写链接。快捷方式图标存放在持久数据目录的 `icons/` 下，按内容 SHA-256 命名、不可变写入，不在 `storage clean` 可清的缓存内；旧缓存图标引用不自动修复或重写。`corig shortcut 工程 --check [--output 链接]` 严格只读核对已有 `.lnk` 的可执行目标、工作目录、`run` 参数指向的入口、运行时选择与图标引用（图标文件内容、ICO 结构及系统提取结果），成功返回 `ok`、`shortcut`、`target`（目标可执行文件）、`entry`、`arguments`、`working_directory`、`runtime` 及新增 `icon`、`icon_index`、`icon_extracted`，不修改工程、运行时登记或链接；旧缓存引用、图标缺失/被替换、ICO 损坏或索引无效直接报错。只读核对成功只证明链接属性、图标文件与提取结果，不代表资源管理器实际显示、双击运行或签名验收通过。
 - PowerShell 中需要等待图形程序执行完成再继续脚本时，把命令结果通过管道交给 `Out-Host` 或 `ConvertFrom-Json`。连续执行安装、打包和构建时逐条检查返回结果。
 - 最简工程只需 main.py。多文件工程参考 examples/signal_desk/corig.toml，在 [app] 指定 name、version、entry、description、icon。入口放在工程根，未指定图标时生成默认应用图标，工程图标优先。应用图标支持 SVG、ICO 和方形 PNG。默认收集 src、assets、icons、locales、图标及静态依赖资源，其他模块和数据在 [build].include 用正斜杠相对路径列出。本地 resources 优先。未声明的动态导入、设备驱动和额外 Python 包须另行核对。
-- bundle --editable 生成工程副本，corig.source.lock 记录交接基线，允许改动。普通 bundle 生成校验型快照，改动文件后校验失败。应从可编辑工程重新构建。将便携 ZIP 完整解压再双击 SignalDesk.exe。接收方无需 AI、开发工具或另装 Python。应用中仍有源码，哈希不能证明发行者身份。
+- **分享上位机**：在启动器点工程的包裹按钮，或执行 `corig share 工程`。默认只写工程 `dist/<应用名>.zip`。收件人将整个 ZIP 解压到可写目录，双击其中的应用 EXE。需要 Windows x64 和 WebView2，不需另装 CoRig 或 Python。不是源码保护。
+- **导出工程**：`corig export 工程` 默认写 `dist/<应用名>-project/`，携带可编辑源码、资源和 `corig.source.lock`。按回执的 `entry` 用本机兼容 CoRig 打开。两个命令都支持 `--output` 指定新目标，不覆盖。
+- 回执分别给出路径、字节数、声明资源及静态导入检查（不含动态依赖）、归档完整性、启动及业务状态。`not_run` 表示未执行。仅对可信工程使用 `share --verify` 或启动器的解压试运行；这会执行工程代码，预览不是沙箱，不代表真实设备、业务或干净机验证。
+- 默认排除业务目录和本机入口，出厂文件应独立放入 `assets/` 或 `build.include`。私有配置、机器绝对路径请先移出交付清单，检查源码和资产中是否硬编码凭据。底层 `bundle` 仍可生成只读校验快照，`build` 可单独输出运行目录。
 - SignalDesk 默认不连接串口。可直接按回放图标看内置示例。采集从六个小端 float32 的帧边界开始，默认 921600 波特。连接后点击圆点记录、方块停止，断开后播放最新记录，或点击顶部下载图标另存为 CSV。省略号菜单可填写未占用的绝对路径和导出行范围。命令行可用 `call start.click`、`call finish.click`、`call replay.click`、`call target.set_value "value=D:\Data\test.csv"`、`call export.click`。多个运行实例请附加 `--app 实例ID`。不要用示例配置直接控制未知硬件。
 
 ### 实时和历史数据
@@ -300,7 +337,7 @@ try {
 去掉 --hidden 即可显示界面。list 列出实例，status 查看状态，inspect --app 查看运行时方法。call 后跟操作名和若干 key=value。初次组建通常只需选择或复制示例，需要改动时编辑复制的脚本。后续可在任意目录用绝对路径调用工具。
 
 - 单串口使用 a.open port=COM20 baudrate=115200、a.send data=PING、a.close。双串口另有 b。状态中 rx_hex 和 tx_hex 为接收和发送记录。端口名仅为示例。
-- SignalDesk 的公开命令见本页开头。记录文件默认位于用户本地应用数据目录下的 CoRig/recordings。
+- SignalDesk 的公开命令见本页开头。实时录制默认写入工程或便携应用目录下的 `data/recordings/`。
 - 用 install 加资源目录安装本地资源，uninstall 加标识移除。资源包含 resource.toml、__init__.py 和清单列出的文件。通过 from corig.resources.<标识> import <类名> 导入。app.add 绑定实例，@action 公开操作，app.show 挂载视图，app.run 开始服务。
 - bundle 加脚本和 --output 可先保存源码和资源快照。build 接受工程目录、corig.toml、单个脚本或快照内的 main.py，输出到新目录。自动包含静态导入和 requires 声明的资源、其 assets 文件以及 environment.toml 中锁定的 Python 和包。额外脚本、动态依赖、驱动和任意第三方包不会自动收集。不要修改随包文件。
 - 交付时发送整个输出目录。双击其中以应用命名的 EXE（无名称时为 corig.exe）直接启动应用，也可用 --hidden 后台启动和相同的运行控制命令。WebView2 缺失时可从 [Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/) 获取运行时。
@@ -449,6 +486,7 @@ app.run()
 
 ```powershell
 corig runtime list
+corig runtime resolve .\desk
 corig runtime usage
 corig runtime fetch 1.0.0-beta.4 --source D:\kits\beta4
 corig runtime pin .\desk --version 1.0.0-beta.4
@@ -460,9 +498,73 @@ corig runtime unpin .\desk
 corig runtime clean
 ```
 
+`corig runtime resolve` 仅读取工程入口和版本约束，不执行用户代码、不登记使用记录。返回 `entry`、`version` 和 `pinned`（本机固定或工程声明）。宿主按此结果验证对应套件后从该版本启动 `run --managed`；若版本路由变化，拒绝跨版本自动跳转，需重新解析。普通 `run` 仍按工程固定版本选择运行时。
+
 fetch 默认从对应 GitHub Release 获取签名清单，离线目录需包含 update.json 和所需组件。pin 只写本机安装记录。移走工程后可用原入口文件的绝对路径解除固定。unpin 释放本机记录，工程声明仍然生效，下次运行会重新登记。clean 保留当前、上一个、已登记和占用中的运行时。usage 按文件逻辑大小统计，硬链接可能共享磁盘空间。
 
 迁移只复制入口、清单约定的材料、依赖资源和共享模块，更新运行时声明并静态检查。选择源目录之外的新目录。另行核对动态导入、数据路径、设备协议和画布排版。保留原件直到副本验证完成。只有单文件时，应先确认是否还依赖未声明的同目录文件。
+
+### 在桌面和 DSH 间切换
+
+从 [GitHub Releases 下载 DSH 插件](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.12/dsh-corig-0.1.0.tgz)，通过 DSH 的插件管理器安装。插件和 CoRig 本体是两个独立组件。
+
+在 DSH 左上角点 **CoRig**，主区直接打开启动器，不用先建会话。最近使用、收藏与桌面启动器共享；运行列表显示所在宿主和进程号。从这里打开工程会启动独立窗口，切回对话不会关闭该窗口。当前入口仅适用于本机 DSH 0.4.0-rc.1。
+
+首次使用时，已绑定发行包的插件会先查找兼容的 CoRig。未找到时，打开 CoRig，核对版本与下载大小，指定分开的安装目录和数据目录，再点“下载并安装”。插件从 GitHub Releases 获取固定版本的 Setup；也可选择“使用本地文件”，填写同版安装包的完整路径并点“校验并安装”。默认安装配套 AI 技能，不加 PATH、不建快捷方式，可在确认前调整。下载中断或校验不符时不会运行安装包，可重试或切换来源。未绑定的源码插件不能自动安装。DSH 插件与 AI 技能插件不是同一个包。
+
+如果已安装的 CoRig 过旧，点“检查更新”，核对通道、当前可用版本和预计下载量，再点“更新到此通道最新版”。更新的是共享本体，不会另装一份。更新器执行时会再次查询该通道，最终版本以实际发行结果为准。更新后插件会重新验证本体。若提示协议不兼容，请更新插件；不会自动降级或切换通道。需退回上一版时，使用桌面启动器或已安装的 `corig update --rollback`，再刷新插件。
+
+启动器和默认上位机自动跟随 DSH 的浅色、深色或跟随系统设置，不修改桌面配色。工程指定主题时保留工程设置。会话面板的「上位机」列表可直接点工程名，默认显示单色六边形采样图标，自定义图标加载时也能操作；点右侧「…」展开菜单。
+
+用 `corig run --managed <工程>` 启动受管仪表盘。在本机 DSH 0.4.0-rc.1 的 CoRig 右栏选择实例，点击“打开”。在标签菜单选择“在独立窗口中打开”，同一实例会回到桌面。切换视图不会重新加载源码；要运行修改后的代码，请启动新实例。
+
+DSH 中的 AI 可先调用 `corig_cli({})`，无需创建或启动工程。成功返回 `outcome:"ready"`、当前版本 `version` 和已核验的 `cli` 绝对路径，不修改 PATH。更新、回退或重装后重新查询。失败不返回路径，不自动安装；先在启动器核实安装和版本。受限或远程会话不允许调用，不要改用命令行绕过。
+
+AI 可用 `corig_open({entry:"."})` 打开当前工程，默认在本会话侧栏，可指定 `target:"desktop"`。仅对已授权的可信工程使用：会运行 Python，可能访问设备。重复请求优先聚焦已有窗口；`reused:true` 不会重载源码。多个同源实例、其他会话占用或无法聚焦时先核对实例，不盲目重试。`corig_deliver({entry:"."})` 只添加或更新本会话的工程引用，不启动、不打包。两项工具都可以指定本机绝对路径，也可以用当前工作目录的相对路径（如 `../仪表`）。CoRig 不另加目录授权；DSH 受限文件模式下仍拒绝调用。
+
+在受管应用的标签菜单选“添加到本次会话”，再从右上角会话面板查看“上位机”。普通打开不会添加；重复添加同一入口只更新一条记录。“从本次会话移除”只移除该引用，不停止运行、不删除工程。
+
+交付列表里的条目和桌面快捷方式一样，每点一次就在当前会话新开一个标签页。请核对入口并确认信任后再运行；取消只关闭新标签，不启动实例。标签使用上位机原名，同名不加编号。要回到已有窗口，直接选它的标签。
+
+在交付条目的「更多操作」中选择「在独立窗口中打开」，核对路径并确认后会**另开一个进程**。在运行标签的菜单里选择同名操作则把**当前实例**移回桌面。两个菜单都可以收藏、取消收藏或打开所在目录。收藏与桌面启动器共享；取消收藏、移除最近记录和移除会话引用互不影响。
+
+工程移动后，从失效条目的「更多操作」查看原路径，填写本机绝对路径或相对当前工作区的 Python 入口（例如 `仪表/main.py`），再选「重新定位」。只更新当前会话的一条引用，不运行工程；不接受无效路径或已交付的目标。
+
+同一会话或不同会话都能多次打开同一工程。各实例的进程和运行参数独立，修改源码后再打开即可对比新旧版本。关闭一个不影响另一个。工程文件仍是同一份，独占设备不一定能被多个进程同时使用。
+
+脚本可用 `corig run --reuse <工程>` 在相同发现范围内复用唯一的运行实例；`reused` 指示是否复用。已有多个实例时不代选，使用 `corig list --entries` 核对工程路径和实例标识。未指定 `--reuse` 的普通启动行为不变。
+
+收起右栏不停止应用。主动关闭标签默认请求正常停止；工程指定 `App("监测", tab_close="desktop")` 时，关闭标签只把视图交回桌面。菜单“停止运行”始终请求停止，不受 `tab_close` 影响。
+
+原侧栏标签仍在但显示连接意外断开时，运行时释放按住操作，保留 4 秒供原视图恢复。恢复时重新读取完整状态，不重发操作；未提交的输入不保证保留。超时转回独立窗口，不重新运行工程。`corig list` 中 `reconnecting` 表示等待原视图，`unavailable` 表示桌面恢复失败。用 `corig status --app ID` 查看 `restore_error`，排除原因后用 `corig desktop --app ID` 重试，或用 `corig stop --app ID` 请求正常停止。连接恢复不代表设备安全，工程和设备仍需独立保护。
+
+刷新整个页面与原标签网络短断不同。整页刷新、插件禁用或卸载、宿主退出时，侧栏上位机会退回桌面；重新进入时只恢复入口，不自动运行工程或接管已有实例。待列表中出现“打开”后再选择实例。收起侧栏或切换会话不算关闭。
+
+**卸载插件**：在 DSH 的插件管理页移除 CoRig，只影响当前 Profile。桌面版和其他 Profile 共用的 CoRig 本体默认保留，重装插件可复用。禁用、更新、退出不会卸载本体。
+
+**同时卸载共享本体**：在 DSH 左上角打开 CoRig → 版本管理 → 卸载插件及本体。核对安装位置和版本，正常关闭列出的上位机和其他启动器，再勾选“同时卸载 CoRig 本体”。清理技能、偏好与审核缓存默认关闭。点“先卸载共享本体”，核对结果后在 DSH 插件管理页移除本 Profile 的 CoRig 插件。两步独立，第一步不会移除插件，第二步以 DSH 结果为准。取消不会停止应用。
+
+本体缺失时，其他 Profile 可以选择已有安装或确认重装，不会自动下载。已有卸载中断记录时，请先用 Windows 或原 Setup 继续卸载。插件已经移除时也可从 Windows 的“已安装的应用”处理本体。
+
+工程需要退出保护时，可传 `App("监测", can_stop=ready_to_exit)`。`ready_to_exit()` 在应用线程执行，应快速返回；只有明确返回 `True` 才允许正常停止。拒绝或抛出异常时实例继续运行。该检查同时适用于 `corig stop`、桌面主窗口和侧栏发起的正常停止；`app.on_close` 仍用于停止后的清理，不是退出检查。崩溃、强制结束和设备失联不保证运行这些回调，不能据此判断设备安全。
+
+## 按任务查开发契约
+
+先用 `find` 按功能缩小范围，再用完整标识查契约。以下命令只查询静态信息，不启动工程。
+
+```powershell
+corig find visualization
+corig find 暂停显示
+corig describe ui.scope --knowledge
+corig describe runtime.SecondaryWindow.visible --knowledge
+corig describe resource.curves --knowledge
+corig describe cli.verify --knowledge
+corig describe ui.scope --guide
+```
+
+`group` 是功能名称，`domain` 是稳定标识。`ui.scope` 说明暂停显示与历史数据的关系；`runtime.SecondaryWindow.visible` 是属性，不能当方法调用。`resource.curves` 列出内置资源的构造和插件字段；`cli.verify` 给出选项、互斥组和独立应用支持情况。
+
+阅读示例前看前置条件。`--knowledge` 中的 UI 构造示例与需要工程变量的调用片段用途不同；`--guide` 区分独立配方和片段。按钮、示波、参数表和自定义面板另有可运行演练。静态契约不能证明业务动作已经执行。
 
 ## Beta 6 快速迭代
 
@@ -579,7 +681,7 @@ history = app.series({"speed":"rpm"}) 后，可用 region = history.selection(["
 
 ### 查询与复核
 
-用 `corig capabilities --find history` 按名称和说明查能力。`corig find` 接受一个或多个查询词（如 `corig find 串口 终端`，也可写成一个含空格的参数），所有词须全部命中，匹配名称、别称、说明和示例，返回 `resources`、`ui`、`runtime` 三类；`--limit` 限每类数量且必须为正整数，`capabilities --find` 与 `find` 共用匹配但不截断。describe 可加 --behavior、--interaction、--style、--lifecycle 获取所需细节。样式集合为可接受的通用键，实际效果取决于组件。工具包在 Windows 终端同步返回；独立交付应用保留 GUI 入口。run 可加 --receipt 新文件保存启动结果。同名文件阻止再次启动，空文件代表未取得结果，不能据此重发动作或猜测实例。
+用 `corig capabilities --find history` 按名称和说明查能力。`corig find` 接受一个或多个查询词（如 `corig find 串口 终端`，也可写成一个含空格的参数），所有词须全部命中，匹配名称、别称、说明和示例，返回 `resources`、`ui`、`runtime`、`cli` 四类；`--limit` 限每类数量且必须为正整数，`capabilities --find` 与 `find` 共用匹配但不截断。describe 可加 --behavior、--interaction、--style、--lifecycle 获取所需细节。样式集合为可接受的通用键，实际效果取决于组件。工具包在 Windows 终端同步返回；独立交付应用保留 GUI 入口。run 可加 --receipt 新文件保存启动结果。同名文件阻止再次启动，空文件代表未取得结果，不能据此重发动作或猜测实例。
 
 check 或 verify 报告硬错误时退出 1，仍从 stdout 读取 JSON。命令使用错误读 stderr。partial 退出 0，只表示无硬错误。使用 `corig verify 工程 --evidence 证据目录 --issues` 只读核对源文件摘要、画面和报告内容，筛出失败或覆盖不足项。上下文一致时它复查并复用历史证据；上下文不匹配（含多行上下文不一致）时只读核对文件完整性并返回历史不适用（`historical=true`、`applicable=false`、`context_match=false`、`integrity=verified`、`ok=false`、`verdict=failed`、退出码 1，不表示当前通过、不复用，见[回执契约](#beta-11-回执契约)），完整性损坏则 `integrity=invalid` 并返回明确错误。改变运行环境、设备、外部数据或工具版本等条件应重新运行。完整矩阵和自适应可合并，保留从宽窗回窄窗的检查。
 
@@ -589,7 +691,7 @@ check 或 verify 报告硬错误时退出 1，仍从 stdout 读取 JSON。命令
 
 ### 按需选择能力
 
-`corig find 串口 终端` 接受多个位置参数（也可合并为一个含空格的参数），所有关键词须全部命中，分开列出设备资源、界面组件和运行时模型；`--limit` 限每类且必须为正整数，`--project 工程` 纳入工程本地资源。用 `corig describe resource.serial runtime.Terminal TerminalBuffer --guide --behavior` 一次查看所需接口（裸名优先界面组件，资源也可用 `resource.` 前缀或资源 ID）。`corig examples` 无参列出组件和组合；`examples <名称>` 与 `describe --guide` 共享解析，资源示例返回 entry/code，SDK 组件或运行时返回 guide 与 guide_kind（recipe 或 fragment，片段带 imports/requires），未知名称返回 error 与 suggestions，`--project` 同样纳入本地资源。组件片段只负责建立对象，挂载后运行。
+`corig find 串口 终端` 接受多个位置参数（也可合并为一个含空格的参数），所有关键词须全部命中，分开列出设备资源、界面组件、运行时模型和命令；`--limit` 限每类且必须为正整数，`--project 工程` 纳入工程本地资源。用 `corig describe resource.serial runtime.Terminal TerminalBuffer --guide --behavior` 一次查看所需接口（裸名优先界面组件，资源也可用 `resource.` 前缀或资源 ID）。`corig examples` 无参列出组件和组合；`examples <名称>` 与 `describe --guide` 共享解析，资源示例返回 entry/code，SDK 组件或运行时返回 guide 与 guide_kind（recipe 或 fragment，片段带 imports/requires），未知名称返回 error 与 suggestions，`--project` 同样纳入本地资源。组件片段只负责建立对象，挂载后运行。
 
 ```python
 from corig import App, ui
@@ -665,7 +767,7 @@ checkpoint 在成功报告里附在已审查页面之后作为额外证据页，
 
 ## Beta 10 默认界面、组合与旧工程维护
 
-未指定视觉时，官方默认主界面是克制专业的工作面：应用名和图标交给窗口标题栏，内容区默认不重复名称，不建品牌展示区、Logo、英文副标题或纯装饰图标；帮助按需用提示、说明按钮、抽屉或对话框展开，不常驻大段说明。主要数据和主要操作占据主区，低频设置收进菜单、抽屉或设置；多个对象的同一属性用紧凑表格、矩阵或共享曲线对齐比较，不为每个数值、按钮或普通分组套独立卡片。默认深色、浅色和跟随系统保持同等质量，颜色只承担选择、编辑、运行、连接、警告、故障等业务语义，危险操作有可读文字和明确后果；内置绘图默认曲线色读取当前主题 `--trace1..6` 并随主题切换，显式 colors 优先。完整默认值、主题令牌与覆盖规则见[界面设计](design/UI.md#beta-10-默认视觉语言与主题)。
+未指定视觉时，官方默认主界面是克制专业的工作面：应用名和图标交给窗口标题栏，内容区默认不重复名称，不建品牌展示区、Logo、英文副标题或纯装饰图标；帮助按需用提示、说明按钮、抽屉或对话框展开，不常驻大段说明。主要数据和主要操作占据主区，低频设置收进菜单、抽屉或设置；多个对象的同一属性用紧凑表格、矩阵或共享曲线对齐比较，不为每个数值、按钮或普通分组套独立卡片。桌面启动器和默认上位机共用中性灰阶界面，主按钮以黑白反差突出；默认深色，浅色和跟随系统保持同等质量，颜色只承担选择、编辑、运行、连接、警告、故障等业务语义，危险操作有可读文字和明确后果；内置绘图默认曲线色读取当前主题 `--trace1..6` 并随主题切换，显式 colors 优先。完整默认值、主题令牌与覆盖规则见[界面设计](design/UI.md#beta-10-默认视觉语言与主题)。
 
 这些是默认值，不是模板限制：工程用 app.style、视图或控件显式 style、主题扩展、局部 CSS、ui.custom 或显式 section 外观覆盖时，以工程选择为准；不要按固定的“禁止标题”或“限色数”判用户设计错。已有工程升级时先保留业务规则、协议、单位与时序、已有数据、操作习惯和明确定制；对旧框架限制造成的绕行、重复搜索或工具、纯装饰和过检查结构逐项重估，只有确认不再需要、不改变业务且有等价验证证据时才简化，不为使用新 API 重写稳定的专用实现。
 
@@ -816,7 +918,7 @@ ui.custom iframe 的初始主题和运行期切换保持一致：用户 HTML 执
 
 ### 按需要取得开发信息
 
-corig new 工程目录 --minimal 返回入口、规格、主题、密度、快捷方式和实际产物；`--init-existing` 可向无冲突的已有普通目录补写起点，冲突时保持原内容。进入工程后用 . 指向当前目录。corig examples 无参列出组件与可运行配方。
+corig new 工程目录 --minimal 返回入口、规格、主题、密度和实际产物；请按回执核对工程 EXE 或显式选择的快捷方式；`--init-existing` 可向无冲突的已有普通目录补写起点，冲突时保持原内容。进入工程后用 . 指向当前目录。corig examples 无参列出组件与可运行配方。
 
 `corig describe` 一次可在同一命令中用空格列出多个名称，输出 UTF-8 JSON 数组：按首次出现的规范名去重（`Series` 与 `series.Series`、`ui.row` 与 `row` 等别名合并为一行），未知名称各自返回 `{name, error:"unknown", suggestions, hint?}` 行，不吞掉其他有效对象；命令退出 0、stderr 保持为空。各层投影由同一契约生成：
 - `--brief`：只保留有值的核心字段（`name`、`signature`、`imports`/`requires`、`help`/`behavior`/`description`、`units`、`conditions`、`choices`、`limitations`、`returns`、`lifecycle`、`events`、`actions`、`state_access` 等），空值和重复说明省略，未显式请求时不含 `guide`/`guide_kind`、`style` 与 `interaction`；长 `conditions`/`state_access` 按完整条目裁剪并附 `omitted` 剩余条数，`--conditions`/`--state_access` 或 `--contract` 取全；无额外依赖时可能保留 `requires: []`，它不是封闭字段白名单。
@@ -859,7 +961,7 @@ ui.recording(recorder, source=replay) 组合记录、回放和波形。可用 wa
 
 ## AI 组建测试（Lab）
 
-[CoRig Lab](../tests/lab/README.md) 用独立工作区和用户需求运行外部模型任务。新批次默认模型 `opencode-go/muse-ember-1.1`、档位 `max`，默认并发 8（可用 `--jobs 1` 至 `--jobs 16` 调整）；保留的 DeepSeek V4.1 Flash 1214 max（1214 为显示名，实际 ID 为 `opencode-go/deepseek-v4.1-flash`）可用 `--model opencode-go/deepseek-v4.1-flash --effort max` 显式选择，模型与档位只在新批次设置并冻结于 tasks.json，续跑只读快照。每项在批次 `.runtime/<任务ID>/` 隔离运行缓存、临时文件与自动回执，任务工作区内的临时草稿放 `.lab/tmp`（`CORIG_LAB_TEMP` 指向同一处），只经任务专用 `.lab/tools/tempctl.py status|list|clean` 受控清理该目录，工程、业务导出、证据、会话与回执保留；这是任务权限策略，不是操作系统沙箱。回执按与 CLI 相同的完整证明字段、计数一致性和来源摘要核对，`report_mode=issues` 省略通过行不表示空执行。统计分开记录正常退出、反馈存在、工程验收与不同性质的校验，不把退出状态当作验收；批次归档保留快照与证据。详见 [Lab 说明](../tests/lab/README.md)。
+[CoRig Lab](https://github.com/xuyan623/CoRig/tree/main/tests/lab) 是仓库中的开发测试工具，不是交付应用的运行依赖。它调用本机 OpenCode CLI，在独立任务目录中比较旧技能、随包技能和无专用技能三种条件。执行会消耗模型额度，只使用可信离线输入。进程退出、生成工程、验证回执与业务验收分别统计。
 
 ## 验证回执与诊断
 

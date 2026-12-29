@@ -6,6 +6,12 @@
 
 Web 提供自动布局、可组合视图、多窗口、主题和后台截图。默认深色，另有亮色、跟随 Windows 应用偏好和自定义 TOML 主题。工程、容器和单个视图可以覆盖外观。Web 和独立 Qt 仪表共用主题色，第三方自绘区域仍需单独检查。
 
+### 桌面与侧栏
+
+在 DSH 侧栏，按视图实际内容区分配宽高，不以桌面窗口尺寸推算。默认跟随宿主外观，应用显式指定的主题优先，不回写桌面设置。收起侧栏时停止隐藏视图的绘制，不停止业务进程。重新显示时按当前尺寸恢复。
+
+核对窄窗时先确认中心数据区可读、操作可触达，再来回展开侧栏并复查草稿和焦点。区分能滚动到的控件与真正裁切；只检查 DOM 中是否有按钮不足以证明能点到。见[工作区布局](#beta-5-自适应布局)。
+
 深色基线使用中性低饱和的深灰底、浅灰正文与中性蓝强调，波形使用独立色板，警告与错误分别使用琥珀色和红色。亮色使用相同语义的独立色板（Beta 10 默认值见下文）。
 
 公共组件已接入启动器、资源库、外观页、控件、串口、波形与混排仪表的公共语言包和图标。独立 Qt 插件、外部资源自绘页面、系统对话框和原始诊断仍可能使用自己的语言。已验证范围见[测评报告](../EVALUATION.md)。
@@ -35,6 +41,7 @@ Web 提供自动布局、可组合视图、多窗口、主题和后台截图。�
 - 以 Lucide 本地 SVG 为基础，补充通信、仪表、波形和机器人专用图形。按实际使用收集文件并保留许可。应用离线运行时不访问图标网站。
 - 平台、资源和工程复用工具栏、提示、菜单、状态指示、图标开关、纯图标及图文按钮。公共图标使用稳定名称，资源和工程可提供自己的 SVG，重名按所属范围区分。
 - 图标继承主题语义色和尺寸。深色、亮色保持相同层级，分别核对背景、控件、图表、浮层、焦点、禁用状态和警告对比度。优先使用现有强调色、警告色、危险色和曲线色板。
+- DSH 入口使用继承文字颜色的单色示波器线框；C「采样」标志用开口六边形表示 CoRig、闭合六边形表示默认上位机。Windows 两款图标采用 A 版透明细描边，浅色主线配单根亮青色采样线，以深色轮廓兼顾浅色任务栏；闭合版笔画略细以保留采样线间隙；DSH 主页和交付行默认图标为单色，18 px 列表使用较细笔画，不重染工程自己的图标。DSH 启动器与未显式指定主题的视图使用宿主的实际明暗模式、字体及语义色，曲线配色取对应模式的内置色板。显式工程主题、应用强调色和实例内主动选择优先。主题消息只更新当前视图，不写桌面偏好或重新挂载。
 - 保留自动排布与实例级外观覆盖。常用尺寸、颜色、位置、布局和变体通过组合接口调整，无需改资源源码。
 
 公共控件可使用 `ui.toolbar`、`ui.menu`、`ui.indicator`、`ui.button`。以下片段假定工程已创建 app 和 waveform，业务回调见 [SignalDesk](../../examples/signal_desk/main.py)。
@@ -98,9 +105,11 @@ workspace 使用 CSS Grid，ResizeObserver 根据容器宽度和文字比例决�
 ### Beta 10：按内容预算分配与侧栏语义
 
 - **预算来源。** 中心与侧栏先由实际内容的已声明约束计算最小/推荐尺寸，再决定哪些侧栏可驻留。组件在自身根元素只声明一次 `--corig-content-min-width`、`--corig-content-preferred-width`、`--corig-content-min-height`、`--corig-content-preferred-height`（100% 阅读比例下的 CSS px）；layout.js 乘当前 `--reading`，计入 padding、border、gap 和已实测滚动条，沿父子链最多取宽度、纵向相加高度。`ui.custom(mode="fill")`、波形、scope/图表、数据表、参数网格、metrics/readings、表单均有默认约束，较窄的组件不得被压到只剩几条字，拿不到组件约束时保留中心 160/320 最小/推荐宽、120/240 最小/推荐高的保守下界。显式 `center_min_width`/`center_min_height` 是覆盖主约束；侧栏宽度与上下限仍只来自工程显式配置和用户拖动，不能由布局偷偷改写工程源码。普通数据表在窄侧栏保持每列可读最小宽度并沿用 `.data-list` 横向滚动，不把多列表头逐字竖排；标准数据表在未显式覆盖布局约束时声明 `--corig-content-min-width:250px`（240px 基础 + 10px 余量，抵消纵/横向滚动条 gutter 出现或消失造成的预算边界漂移），仍由 layout.js 乘当前阅读比例并计入真实 chrome；它是表格自身的响应式样式与稳定约束，不应误归为布局预算不足，也不针对具体工程名。
+
+当 `ui.grid` 独占工作区中心时，等宽列以 `min_column_width` 和最宽子项声明下限的较大值决定可容纳列数。分配侧栏前为这些列及列间距留宽，每行只计一次最高单元的需求，含分节标题和间距。收窄到一列时仍允许列随容器收缩；工作区显式中心下限优先。
 - **分配顺序。** 宽屏才同时停靠已展开侧栏；中屏只保留右栏，左栏需临时展开；窄屏只显示中心。空间不足时先按 `left_priority`/`right_priority`（数值越大越优先保留，缺省同优先左侧先让位）折叠低优先级侧栏，再在有效下限（显式下限与侧栏内容需求取大）与上限间缩减仍停靠的栏；中心优先保留最小有效尺寸。若所有侧栏让位仍不足，中心在自身网格单元内保持最小尺寸并出现明确滚动路径，不把主内容压到零宽。被空间收起的栏仍保留切换入口；点击后用临时单栏覆盖显示，不丢失正常停靠状态，再次点击回到中心或正常停靠布局。`left_open`/`right_open` 控制用户默认展开状态，`left_enabled`/`right_enabled=False` 表示当前不可用（入口保留为禁用并说明原因）。
 - **身份与提示。** 每侧有独立标题、工具提示和可选图标。标题顺序固定为工程显式 `*_title` → 该区域唯一且有语义的已有标题 → 本地化通用“左侧栏/右侧栏”；不从控件内容或工程类型猜测“设备设置/调试”等业务名称。`*_tooltip` 只追加显式补充说明，`*_icon` 取内置图标名；未指定图标时用按当前动作和方向选择的内置展开/收起图标。切换按钮与区域共享同一标题，`aria-expanded`、`aria-controls`、可访问名称、悬停提示和可见状态同步；收起/展开、空间不足自动收起、当前不可用、调整宽度均使用本地化通用文案。可用、展开停靠、临时展开、用户收起、断点/空间收起互相区分，不能仅靠颜色表达。颜色/主题/语言变化只重算几何与文案，不重建绑定。
-- **交互与焦点。** 每个现有侧栏至少有一个工具栏切换入口，鼠标、CLI 的 `click` 动作及 Enter/Space 激活结果一致；分隔线聚焦后支持方向键、Shift 加速、Home（有效下限）/End（上限），双击恢复配置宽度，指针拖动期间连续更新并在释放后记忆。用户拖定的宽度在折叠再展开、改变视口后仍保留（仍受当前空间/中心最小约束）。侧栏隐藏且焦点在其内部时，先把焦点交给对应的可见切换按钮；重新显示后回到原控件的可访问位置，不把焦点留在隐藏节点。临时侧栏覆盖中心时同理，把焦点交给临时栏切换按钮，关闭后回到中心原控件。切换不销毁业务控件，草稿、输入值、绑定、流实例保持。布局自带 ResizeObserver/MutationObserver，测量最多四轮以收敛滚动条和实际网格尺寸；相同尺寸与约束不重复写样式，不能出现反复伸缩。
+- **交互与焦点。** 有业务工具栏时左右切换入口分居两端；没有工具栏时，入口沿对应外侧边缘独立排布，不占顶行，不遮挡分隔线或内容，鼠标、CLI 的 `click` 动作及 Enter/Space 激活结果一致；分隔线聚焦后支持方向键、Shift 加速、Home（有效下限）/End（上限），双击恢复配置宽度，指针拖动期间连续更新并在释放后记忆。用户拖定的宽度在折叠再展开、改变视口后仍保留（仍受当前空间/中心最小约束）。侧栏隐藏且焦点在其内部时，先把焦点交给对应的可见切换按钮；重新显示后回到原控件的可访问位置，不把焦点留在隐藏节点。临时侧栏覆盖中心时同理，把焦点交给临时栏切换按钮，关闭后回到中心原控件。切换不销毁业务控件，草稿、输入值、绑定、流实例保持。布局自带 ResizeObserver/MutationObserver，测量最多四轮以收敛滚动条和实际网格尺寸；相同尺寸与约束不重复写样式，不能出现反复伸缩。
 - **公开观察契约。** workspace 根发布 `data-center-width/height`（当前实际内容盒纯数字 CSS px，隐藏时 0）、`data-center-min-width/min-height`、`data-center-preferred-width/preferred-height` 和 `data-center-width-source/height-source`（`content` 或 `explicit`）；隐藏时约束仍保留。侧栏发布 `data-region-state`（`expanded`/`collapsed`/`temporary`/`unavailable`）、`data-region-reason`（`expanded`/`temporary`/`user`/`breakpoint`/`space`/`unavailable`）、`data-region-title/priority/width/min-width/max-width/preferred-width`；其中 `min-width` 是计入内容后的有效下限，`width` 是当前可用宽度、隐藏为 0。切换按钮带 `data-region-toggle`、`data-region-state/reason/title`、`aria-controls/aria-expanded/aria-label`、`data-rig-tip`、`data-glyph`；标题文本随按钮可读名称提供。观察端直接消费这些字段，不另写一套阈值。测量据此给出 workspace/组件有效盒与要求，并按“客观测量”一节分发到 `measurements`/`issues`/`warnings`/`unverified`；折叠或隐藏只记未验证测量，不冒充通过。
 - **复合控件钩子。** workspace 带 `data-composite-component="workspace"` 和稳定 `data-composite-owner`：显式 `name`/`navigation` 优先，否则仅当页面只有一个匿名 workspace 时使用稳定匿名标识；多个同名或无法唯一标识时不发布 owner，改发 `data-composite-diagnostic`（重复名或未命名歧义），不能拿 DOM 序号、译文或自动递增冒充稳定标识。区域、切换按钮、分隔线分别带 `data-composite-slot=region.left|region.right`、`region.left.toggle|region.right.toggle`、`region.left.resize|region.right.resize`（右侧同理）。CLI 可用 `composite:workspace:<owner>:<slot>` 的 `click` 执行 UI 展开/收起；运行时的复合控件动作也可把 Enter/Space 派发到切换按钮（`ui key <composite> Enter|Space`），它与按钮的键盘处理共用同一 UI 动作，不声明设备效果。真实 OS 鼠标键盘、物理焦点在可见窗口的验收另行记录；CLI 的 click/key/drag 是 DOM 自动化，不等同于物理输入。
 - **验证入口。** `python -B tests/beta10_b12_layout.py <隔离候选包>` 对原样 006-scope 副本覆盖 500..1280 指定宽度、短高度、最小窗口、单/双/无侧栏、显式标题/提示/图标/优先级/初始开合/最小尺寸、主题与语言、状态和绑定保持、用户拖动及键盘调整分隔线、稳定复合控件点击；截图和机器可读结果写入 `build/verification/beta10_b12_layout/`。真实可见窗口的物理输入由集成验收另行记录。
@@ -174,24 +183,24 @@ ui.plot(history, labels={"v":"Voltage"}, colors={"v":"#24b79e"}, time_format="ut
 ### 表面、层级与颜色
 
 - 深色是官方默认；`light` 与 `system` 提供同等质量。主题文件 `themes/*.toml` 是内置色值唯一来源；自定义主题用 `extends = "dark"|"light"` 继承并只覆盖需要的键，`App(accent=...)` 与运行中主题切换保持原有覆盖优先级。
-- 色板保持中性低饱和的灰蓝底，局部层次依次由 `background` → `surface` → `raised`、`input`、1 像素边框与细分割线建立；分隔线使用 `--border-subtle`（默认 `color-mix(in srgb, var(--border) 62%, var(--surface))`），输入与选择框边界使用 `--border-strong`（默认 `color-mix(in srgb, var(--border) 40%, var(--muted))`）以满足可辨识度。不要用装饰渐变、发光、彩色大底或大面积投影；浮层只用轻量 `--elevation`。
+- 桌面启动器与默认上位机共用中性灰阶底色，主操作用黑白反差，曲线和状态色独立，局部层次依次由 `background` → `surface` → `raised`、`input`、1 像素边框与细分割线建立；分隔线使用 `--border-subtle`（默认 `color-mix(in srgb, var(--border) 62%, var(--surface))`），输入与选择框边界使用 `--border-strong`（默认 `color-mix(in srgb, var(--border) 40%, var(--muted))`）以满足可辨识度。不要用装饰渐变、发光、彩色大底或大面积投影；浮层只用轻量 `--elevation`。
 - 默认色值（`themes/dark.toml`、`themes/light.toml`）：
 
 | 令牌 | 深色 | 亮色 | 用途 |
 |---|---|---|---|
-| `background` | #14181E | #F2F4F7 | 页面画布 |
-| `surface` | #1B2028 | #FFFFFF | 工作区、面板与读数带底 |
-| `raised` | #222932 | #E9EEF4 | 中性按钮、抬高的条带 |
-| `input` | #1E2530 | #F6F8FA | 输入、表格与凹入区域 |
-| `border` | #343D49 | #D5DBE3 | 外边界与结构性分割 |
-| `text` | #E3E8EF | #202733 | 正文与中性数值 |
-| `muted` | #A4AFBE | #566273 | 标签、次要说明与禁用状态 |
-| `accent` | #6EA6DC | #2469AD | 选择、焦点、编辑、运行入口与默认语义强调 |
-| `on_accent` | #14181E | #FFFFFF | 强调填充上的文字 |
+| `background` | #151515 | #F7F7F7 | 页面画布 |
+| `surface` | #1C1C1C | #FFFFFF | 工作区、面板与读数带底 |
+| `raised` | #262626 | #F3F3F3 | 中性按钮、抬高的条带 |
+| `input` | #191919 | #FFFFFF | 输入、表格与凹入区域 |
+| `border` | #353535 | #DEDEDE | 外边界与结构性分割 |
+| `text` | #E8E8E8 | #202020 | 正文与中性数值 |
+| `muted` | #A0A0A0 | #686868 | 标签、次要说明与禁用状态 |
+| `accent` | #EDEDED | #202020 | 选择、焦点、编辑、运行入口与默认语义强调 |
+| `on_accent` | #181818 | #FFFFFF | 强调填充上的文字 |
 | `success` | #55BE91 | #167550 | 已连接、运行成功、正常状态 |
 | `warning` | #DDB05C | #956000 | 警告与需关注状态 |
 | `danger` | #ED7075 | #B92F3B | 故障、危险操作与错误 |
-| `hover` | #2B3441 | #E8EEF4 | 中性悬停底色，不随强调色变化 |
+| `hover` | #303030 | #EDEDED | 中性悬停底色，不随强调色变化 |
 
 - `hover`、`input`、`raised` 与 `on_accent` 可在参考色基础上为层次和对比度微调；曲线 `trace1..6` 是从界面强调色/语义色独立的数据色板，只用于数据序列，按主题分别保证在 `surface` 上至少 3:1。颜色只承担选择、编辑、运行、连接、警告、故障等业务语义；默认数值使用正文色，只有显式 `tone`/`color`、选中、编辑或实时状态才上色。不要用强调色装饰所有按钮、边框或普通标题。
 - 默认 `size=14`、`radius=5`、`spacing=8`、`control_height=32`。圆角与间距由 `--radius`、`--spacing`、`--control_height` 派生，普通面板和控件统一使用小圆角；只有浮层、仪表与显式样式可以自行覆盖。`--elevation` 由当前深/浅模式给出一档轻投影，只用于菜单、对话框、提示与浮层。
@@ -213,10 +222,11 @@ ui.plot(history, labels={"v":"Voltage"}, colors={"v":"#24b79e"}, time_format="ut
 
 - 操作优先级：高频或主操作（`priority="primary"` 或默认）尽量留在工具栏直出；低频操作（`priority="secondary"`）在真实宽度不足时先收进带可见“更多/More”文字、省略号、title/aria-label 的菜单，按用途分组并使用当前语言的名称。`ui.toolbar(secondary=[...])`、`ui.workbench(toolbar=[... priority="secondary"])` 与通用筛选条/工具栏都按所在宿主行的实际宽度（解除收缩后测量）判断，放得下时全部内联，放不下才收纳；`overflow="auto"` 关闭自动收纳、改为单行横向滚动；`ui.menu` 原样。移动只改变父节点位置，原控件 ID、事件绑定、禁用状态与状态读写不变；打开菜单是合法临时浮层，执行动作后关闭；窗口、语言、主题、宿主槽位变化后自动重测。同档后出现者先收纳，`primary` 永不自动移动；同一控件对象在 primary/secondary 任一层（含同层重复）都只能挂载一次，重复或空工具栏抛 `ValueError`；不同对象即使同 name 也是独立控件，但命名仍须唯一。
 - `ui.select` 尺寸分层：`width`/`min_width` 等外层样式施加在 `.row`，`font_size`/`radius`/`padding`/`align` 传给内部 `.editor` 直接子控件；`.editor` 为 flex 行，包含原生 select 与可选 `flex:none` 的 unit 兄弟节点。可用选择文字宽度是外层行宽扣除标签、单位、内边距和原生箭头，不是外层行宽本身；SDK 没有单独的 select 内部最小可读宽度强制，长 caption 在窄行可能被裁切/显示为省略，检查器可按真实测量报告 `selection_clipped`。应使用短显示 caption（key 仍稳定）或显式加宽，不假设外层宽度保证可读。
-- 内置历史/波形图工具栏保持单行，暂停/继续始终内联；空间不足时按优先级先收导出 CSV/SVG/PNG，再收 FFT/复位，最后是通道开关；收入按视图/通道/导出分组的更多菜单。原 `pause`/`reset`/`fft`/`csv`/`svg`/`png`/`channel-<key>` 目标不变，仅新增 `<scope>.more`（仅在溢出时可见/可点）。语言、主题切换同步更新菜单文案；宽屏下原来的直接按钮仍可用；`tools=False`/minimal 仍关闭内置工具栏。
+- 内置历史/波形图工具栏保持单行，暂停/继续始终内联；空间不足时按优先级依次按组收起导出（CSV/SVG/PNG）、视图辅助操作（FFT/复位等），最后逐个收起通道开关；收入按视图/通道/导出分组的更多菜单。原 `pause`/`reset`/`fft`/`csv`/`svg`/`png`/`channel-<key>` 目标不变，仅新增 `<scope>.more`（仅在溢出时可见/可点）。语言、主题切换同步更新菜单文案；宽屏下原来的直接按钮仍可用；`tools=False`/minimal 仍关闭内置工具栏。
 - `ui.parameter_table` 等普通参数表的容器窄于 460px 时进入两行紧凑布局：首行标签、当前值、单位，次行全宽草稿输入与行读取/写入按钮；隐藏表头，保持单层纵向滚动，错误与禁用原因在名称下换行显示，不挤压输入框。筛选/读取/写入主操作保留，重置、导入/导出等次级操作过宽时收入“更多”菜单。单行参数表（`role=single`）保持单行；宽容器继续用对齐表格；日志、事件/设备表与终端也保持单层纵向滚动。
 - workspace 左右栏的展开导航在 `aria-expanded=true` 时采用中性 hover 底与底部 accent 细线，不以主色实心填充；展开状态只表达导航是否展开，不与主操作争抢强调色。
-- 窗口宽度不超过 520px 或高度不超过 360px 时收紧边距、控件与指标（指标 4 列一行）；高度不超过 300px 时，bench 作为唯一纵向滚动容器，状态栏 sticky 贴底并为滚动预留 30px；图表至少保留 150px 高度，主要操作与读数保持在首屏，图表可通过滚动或 `ui reveal` 完整查看，不覆盖工程显式 `min_column_width` 或固定尺寸。
+- 窗口宽度不超过 520px 或高度不超过 360px 时收紧边距、控件与指标（指标 4 列一行）；高度不超过 300px 时，bench 作为唯一纵向滚动容器，状态栏贴底并保留滚动空间；图表至少保留 150px 高度，主要操作与读数保持在首屏，图表可通过滚动或 `ui reveal` 完整查看，不覆盖工程显式 `min_column_width` 或固定尺寸。
+  高度不超过 250px 的独占工作台将状态栏放到滚动视口之外，避免遮住图表；流式填充网格整体按 75% 呈现，内部面板保留原布局尺寸。宽度不超过 400px 时先收紧导航和操作间距再测量收纳。
 
 ### 可执行校验
 

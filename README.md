@@ -4,13 +4,19 @@
 
 Build Windows HMI and data acquisition tools with Python and AI. · [English](README.en.md)
 
-[离线体验](#先看一次离线回放) · [电机调参与多轴监视](#从调参到多轴监视) · [让 AI 创建](#让-ai-创建上位机) · [Python 示例](#用-python-写一个控制面板) · [测评报告](docs/EVALUATION.md) · [使用手册](docs/USAGE.md) · [开发扩展](#开发自己的资源)
+[DSH 侧栏](docs/USAGE.md#在桌面和-dsh-间切换) · [离线回放](#先看一次离线回放) · [让 AI 创建](#让-ai-创建上位机) · [Python 示例](#用-python-写一个控制面板) · [交付应用](#把应用交给别人) · [测评](docs/EVALUATION.md) · [使用指南](docs/USAGE.md) · [发行说明](docs/RELEASE.md)
 
-把串口收发、实时绘图、参数调试和数据记录组合成桌面应用。可直接写 Python，也可以让 AI 通过同一个 `corig.exe` 建工程、看界面、验证操作。打包后，同事无需安装 Python、CoRig 或 AI。
+把串口收发、实时绘图、参数调试和数据记录组合成 Windows 桌面应用。你可以直接写 Python，也可以让 AI 通过同一个 `corig.exe` 建工程、看界面、验证操作。分享给同事的便携应用自带运行环境。
+
+> **Beta 12 支持 DeepSeek Harness（DSH）**
+>
+> 通过配套插件，你可以在对话侧栏操作上位机，把正在采集的实例移回桌面继续运行，也可以让 AI 把工程交付到当前会话。点击交付列表里的工程会新开一个实例。[下载 DSH 插件](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.12/dsh-corig-0.1.0.tgz) · [查看使用方法](docs/USAGE.md#在桌面和-dsh-间切换)
 
 <!-- downloads -->
-**[CoRig 1.0.0 Beta 11](https://github.com/xuyan623/CoRig/releases/tag/v1.0.0-beta.11)** · [Windows x64 安装包](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.11/CoRig-1.0.0-beta.11-win-x64-Setup.exe) · [便携 ZIP](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.11/CoRig-1.0.0-beta.11-win-x64.zip) · [扩展资源](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.11/CoRig-resources-1.0.0-beta.11.zip) · [SHA-256](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.11/SHA256SUMS.txt)
+**[CoRig 1.0.0 Beta 12](https://github.com/xuyan623/CoRig/releases/tag/v1.0.0-beta.12)** · [Windows x64 安装包](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.12/CoRig-1.0.0-beta.12-win-x64-Setup.exe) · [便携 ZIP](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.12/CoRig-1.0.0-beta.12-win-x64.zip) · [扩展资源](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.12/CoRig-resources-1.0.0-beta.12.zip) · [SHA-256](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.12/SHA256SUMS.txt)
 <!-- /downloads -->
+
+本版为 Windows x64 预发布版，需要 WebView2。升级前请保存工程和采集记录。[Beta 11 使用指南](https://github.com/xuyan623/CoRig/blob/v1.0.0-beta.11/docs/USAGE.md)
 
 > 我想看单片机发来的六路波形。暂停查看时继续记录，选一段数据导出 CSV。先用离线样本试一下。
 
@@ -55,12 +61,14 @@ Build Windows HMI and data acquisition tools with Python and AI. · [English](RE
 
 | 显式选择 | 默认用途 | 交付重点 |
 |---|---|---|
-| `corig-quick` | 临时调试 | 最小入口和快捷方式 |
+| `corig-quick` | 临时调试 | 入口脚本和本机工程 EXE |
 | `corig-tool` | 日常使用 | 可继续修改的工程和一键启动 |
 | `corig-portable` | 发给同事运行 | 可解压运行的应用 |
 | `corig-product` | 产品交付 | 按配置准备品牌、验证及发布材料 |
 
 按需覆盖语言、主题、图标、打包等选项。无需从任务措辞猜规格。[创建配置](docs/USAGE.md#创建规格和存储) · [技能安装](docs/USAGE.md#配套上位机-skill)
+
+在本机 DSH 中，交付列表保存的是工程入口，不是源码副本。修改代码后请重新打开工程；只切换侧栏和桌面不会加载新代码。
 
 未指定视觉时，默认界面克制专业：应用名交给窗口标题栏，内容区不重复名称、不堆品牌或纯装饰区，主要数据和操作优先，用表格、矩阵或共享曲线比较多个对象。已有工程保留业务规则、协议、数据、操作习惯和明确定制，只重估已经没必要的旧绕行、重复与过检查结构。详见[默认界面与旧工程维护](docs/USAGE.md#beta-10-默认界面组合与旧工程维护)。
 
@@ -81,12 +89,16 @@ flowchart LR
 ```powershell
 $c = 'D:\Apps\CoRig\corig.exe'
 & $c search waveform
+& $c find 暂停显示
+& $c describe ui.scope --knowledge
 & $c ui describe workspace
 & $c check .\main.py
 & $c ui review .\main.py --quick --output .\review
 ```
 
-对于动态页面，工程可登记 `app.exercise`，让 AI 在同一实例内切页、编辑并确认状态恢复；已有工程也可不改源码，用 `corig verify 工程 --steps steps.json` 或 `--steps -` 执行临时 JSON 步骤，需要保护原件时加 `--copy`。检查结果先看 `verdict`、`coverage`/`complete`、`errors`/`errors_count`、`state_trusted`、`execution_ok`、`failed`/`failures`、`unverified_reasons` 与 `not_covered`：`ok` 只表示没有硬错误，`partial` 不等于完整通过，只有 `verdict=passed` 才是 `complete`；导航、恢复或进入失败进入结构化 `errors` 并可能使状态不可信，先修复再重跑。后续探测只在同一范围补足，同名面板跨尺寸、主题/语言、场景或页面不能互相抵消。未激活页签不算布局缺陷，但从未访问的页签或面板会列为未覆盖。多工作区或自定义页面先用 `corig verify 工程 --pages list`（可配 `--size`/`--sizes`/`--full`/`--responsive` 联合发现）查看可访问页面，再用 `--pages all`/`--all-pages` 或指定页面/标签遍历；仅部分尺寸存在的页面在缺失它的范围记 `not_present_in_profile` 未覆盖，不是失败。报告同时给出 `usability`、`panel_diagnostics` 与控件 `business_state`，`ui tree`/`ui check` 提供稳定 `composites[]` 目标，`describe --brief`/`--guide` 与结构化 CLI 错误见[使用指南](docs/USAGE.md#内容可用性面板诊断与业务状态)、[复合控件公开目标](docs/USAGE.md#复合控件公开目标与真实操作)和[按需要取得开发信息](docs/USAGE.md#按需要取得开发信息)。[交互验证与版本管理](docs/USAGE.md#交互验证与版本管理)
+要查某个控件适不适合，先按功能搜索，再看[开发契约索引](skills/corig-app/references/api/index.md)。例如 `ui.scope` 的契约说明暂停显示对采样的影响。构造示例和依赖工程变量的调用片段有不同前提。
+
+动态页面可登记 `app.exercise`，也可用 `corig verify 工程 --steps steps.json --copy` 在副本中重放操作。先看 `verdict` 和 `complete`，再查 `failures`、`unverified_reasons` 和 `not_covered`。`ok` 只表示没有硬错误；检查通过也不代表设备动作正确。[查看验证范围与回执](docs/USAGE.md#验证回执与诊断)
 
 ## 用 Python 写一个控制面板
 
@@ -130,35 +142,35 @@ app.run()
 ## 当前版本变化
 
 <!-- changes -->
-- **验证回执改为客观测量（破坏性迁移）**。`ui tree`、`ui check`、`ui review`、`verify` 与 Lab 回执适配统一使用 `measurements {version:1, items}`，报告真实尺寸、有效区、需求来源与实测原因；移除四级 `usability` 评级、`grade`/`suggestion`/`blocking`、独立 `advice` 与 `coverage_layers.business_complete`。读取旧字段的脚本须改为读取 `measurements`、`issues`、`warnings` 与 `unverified_reasons`；默认紧凑回执不携带逐项测量，使用 `--details` 或证据 manifest。完整契约与迁移口径见[使用指南的 Beta 11 回执契约](https://github.com/xuyan623/CoRig/blob/v1.0.0-beta.11/docs/USAGE.md#beta-11-回执契约)。
-- **实测事实与偏好分开**。低于偏好尺寸（`*_below_preferred`）只记测量，不再进入警告或错误；表格/日志/事件已有至少一行完整可见行且宽度达标，仅高度低于声明最小时作为可测警告；无完整可见行、宽度不足、绘图面塌缩或真实遮挡仍进入 `issues`，证据不足仍进入 `unverified`。显式宽度不再改变同一事实的判定，布局仍尊重显式尺寸。工具栏按实际可用宽度收纳，取消固定 780px 强折及仅服务评级的宽度推断，保持工作区分配、焦点与绑定。
-- **旧证据只读核验，离线检查更明确**。上下文不匹配但字节完整的历史证据在 `verify --evidence` 与 `--impact` 中返回 `historical=true`、`applicable=false`、`context_match=false`、`integrity=verified`、`ok=false`、`verdict=failed`，不表示当前通过、不复用、不导出、不改写旧文件；损坏返回 `integrity=invalid`。无可用快照时 `--evidence latest` 返回失败回执且不指向未创建的输出目录。离线 `ui check`、`capture`/`check --pages` 与 `--all-pages` 正常分派，探路错误与正式遍历严格一一配对去重，独立同源错误和不同范围错误保留。
-- **桌面运行时与快捷方式**。启动与快捷方式创建共享只读运行时解析，检查不登记运行时；`shortcut --check` 严格只读核对链接、运行时、图标引用、文件内容、ICO 结构与 Windows 提取结果，成功不代表资源管理器实际显示、双击运行或 Windows 发布者签名。快捷方式图标改存持久数据目录 `data/icons/<sha256>.ico`，不随可清缓存删除；旧缓存图标引用不自动修复，`shortcut --check` 直接报错，需重建快捷方式。
-- **受管验证缓存清理**。自动发布淘汰与显式 `storage clean` 共用同一把每工程锁和受管安全路径，只回收带标记且已发布、超出最近 8 份的快照；保护最新 8 份、当前发布、未完成预留、无清单或非受管目录、用户 `--output` 输出和链接。publish 淘汰失败不中断已完成发布；clean 删除失败明确报错，不误报已清理。
-- **监视界面的已知遗留失败（未修复、未计为通过）**。两个监视界面回归场景 `monitor_tiny` 与 `monitor_dashboard` 在 Beta 11 仍失败于与 Beta 10 相同的既有首断言；两场景的 `issues`、`unverified` 与控件事实保持一致。Beta 11 只是按新规则不再把偏好尺寸短缺写入 `warnings`（旧警告计数 1→0，事实仍保留在 `measurements`）。这两项不是本版回归修复项，本版不声称它们通过。
+- **本机打开、分享应用和导出源码分开了。** 新建 Quick 工程默认带轻量 EXE，双击即用本机 CoRig 运行。`corig share` 生成可解压运行的 ZIP；`corig export` 生成可继续编辑的工程。
+- **业务文件跟着工程走。** 默认在工程或便携应用旁保存数据，显式选择和工程配置优先。旧数据先查询、再按需复制，不自动迁移或删除。
+- **在 DSH 和桌面之间工作。** 配套插件可在本机 DSH 侧栏打开上位机，把运行中的实例交回桌面，或把工程入口留在会话里。每次点击交付条目都新开实例。
+- **按任务查接口。** 技能、命令行和 API 参考共用开发契约。可查控件、运行时、资源和命令的参数、使用条件、示例与验证要点。
+- **窄窗口保留关键操作。** 工作区根据中心内容安排网格和侧栏；没有工具栏时仍能从边缘展开面板。修正了两项监视布局回归。
+- **安装维护更可控。** 可先检查占用，再修复缺失文件或卸载；中断后可明确续卸。移除 DSH 插件默认保留共享本体。
 
 [历史版本](https://github.com/xuyan623/CoRig/releases)
 <!-- /changes -->
 
 ## 实测表现
 
-历史记录（Beta 10）：2026-12-24 F4：F4 测量候选（catalog `faa5404b…`）与旧 da36 基线完成同负载交替配对（407.8 s，系统 CPU 忙碌约 34.6%–86.9%）：无 ≥15% 配对慢化；暖启动配对差 −10.5 ms（−0.44%）、大 inspect 输出规模受控、顺序内部截图 −17.1 ms（−11.8%）、60 s 长时 host+worker 平稳且无残留，唯一 ≥15% flag 为 release 更快（−82.1%）。单页 `--pages all`/装饰滚动分别 +9.05%/+5.58%，未复现前次过渡候选的慢化关注项。长时仅 60 s，真实设备/可见窗口/多屏 DPI 未验；不以性能结果推断外部 AI 效率；数据来自 S1–S3 修正前的 F4 候选。口径、样本数、配对差与限制见[测评报告](docs/EVALUATION.md#beta-10-f4-同负载配对性能f4-测量候选-faa5404b)。 Beta 11 未重新做本组测量，这里不是 Beta 11 的性能承诺。
+一次四题、三组的离线对照中，新旧技能各交付 4 个通过核心行为抽检的 CoRig 工程。新版四题累计客户端耗时减少 37.1%。每题每组仅一次，且有一项命令执行差异；这不是稳定提速承诺。[查看逐题结果和限制](docs/EVALUATION.md#ai-创建效率)
 
 <!-- results -->
 当前版本待测。最近一次报告来自 `1.0.0-beta.10`（2026-12-24）。
 <!-- /results -->
 
-[查看测试环境、样本数、P95、适用范围和复现命令](docs/EVALUATION.md)。实际 AI 从收到需求到完成交付的耗时需要单独测试。
+工具本身的启动、绘图和截图性能与 AI 组建耗时分开测量。[测试环境、P95 与复现命令](docs/EVALUATION.md)
 
 ## 把应用交给别人
 
 | 使用场景 | 交付方式 |
 |---|---|
-| 自己每天打开 | `shortcut` 创建指向工程的快捷方式，改完代码重新打开 |
-| 同事继续开发 | `bundle --editable` 导出工程与资源副本 |
-| 现场人员使用 | `build --portable --zip` 生成应用，完整解压后双击运行 |
+| 自己每天打开 | 双击工程内的 EXE，复用本机 CoRig。旧工程可用 `corig enhance Lab --launcher` 补建 |
+| 同事继续开发 | `corig export Lab` 导出可编辑目录，收件人用兼容的 CoRig 打开 |
+| 现场人员使用 | `corig share Lab` 生成便携 ZIP，完整解压到可写目录后双击应用 EXE |
 
-便携应用包含源码，交付前请检查工程中的配置、凭据与数据。专用设备可能需要另装驱动。只运行可信工程和扩展。
+`Lab` 代表工程目录。不要单独发送工程 EXE。便携应用需要 Windows x64 和 WebView2，不必另装 Python 或 CoRig。交付包包含源码，请先检查凭据、私有配置和随包数据；专用设备可能需要另装驱动。
 
 安装版支持选择安装与数据位置，切换更新通道并回退。旧工程可固定运行时。已交付的独立应用需重新构建才能采用新版能力。[安装与更新](docs/USAGE.md#安装与更新) · [便携版](docs/USAGE.md#便携版) · [交付方式](docs/USAGE.md#从工程到应用)
 

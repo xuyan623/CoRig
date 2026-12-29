@@ -2,6 +2,8 @@
 
 每行对应原版一个节点类型。声明覆盖不代表运行或实机验收。
 
+**Beta 12 查询方法**：先用 `corig search waveform` 查资源，再用 `corig describe resource.curves --knowledge` 查内置曲线的构造与动作。表中的模块名、原版节点 ID 和 Python 类名用途不同；例如 `curves` 是模块名，不是运行实例名。工程提供同名资源时，以实际解析出的接口为准。
+
 | 模块 | 类 | 原版 ID | 版本 | 操作 | 视图 | 属性 |
 |---|---|---|---|---|---|---|
 | serial_io | SerialPort | io.serial | 0.3 | clear_counts, connect, disconnect, dtr, list_ports, rts, send | connection | auto_reconnect, baudrate, bytesize, dtr, flow_control, parity, port, reconnect_interval, rts, stopbits |
