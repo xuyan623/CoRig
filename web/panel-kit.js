@@ -312,11 +312,16 @@ class Plot extends HTMLElement {
     this.moreButton.hidden=false
     const remaining=items.map((entry,index)=>({entry,index})).filter(candidate=>candidate.entry.movable!==false)
     const moved=[]
+    remaining.sort((a,b)=>a.entry.priority-b.entry.priority||b.index-a.index)
+    // Keep related actions together; only channels fold individually. The pinned
+    // pause action is never among the movable candidates.
     while(!fits()&&remaining.length){
-      remaining.sort((a,b)=>a.entry.priority-b.entry.priority||b.index-a.index)
-      const next=remaining.shift()
-      next.entry.el.remove()
-      moved.push(next)
+      const group=remaining[0].entry.group
+      do{
+        const next=remaining.shift()
+        next.entry.el.remove()
+        moved.push(next)
+      }while(group!=='channels'&&remaining[0]?.entry.group===group)
     }
     if(!moved.length){this.moreButton.hidden=true;return}
     for(const group of plotGroups){

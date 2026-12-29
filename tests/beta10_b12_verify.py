@@ -1453,6 +1453,15 @@ HIT_TEST_TAIL = r'''
 const results={};
 const stage=document.getElementById('stage'),hostPanel=document.getElementById('hostpanel');
 hostPanel.dataset.name='hostpanel';
+// Same bounds; only the containing block changes. A real clip must still be reported.
+stage.style.top="180px";
+for(const position of ['static','relative']){
+  stage.innerHTML=`<div style="position:relative"><div style="overflow:hidden;height:20px;position:${position}"><div style="position:absolute;top:40px;width:60px;height:22px"><span style="display:block;height:100%"></span></div></div></div>`;
+  const target=stage.querySelector('span'),box=target.getBoundingClientRect();
+  const region=visibleRegion(target);
+  results['absolute_'+position]={height:region.visible.height,hit:document.elementFromPoint(box.left+5,box.top+5)===target};
+}
+stage.replaceChildren();stage.style.removeProperty("top");
 const cases={
  doc_scroll_skipped:['<style>html,body{margin:0}body{height:1400px}button{position:absolute;top:1100px;left:10px;width:160px;height:30px}</style><button data-corig-id="deep">Deep</button>','deep'],
  hidden_in_scrollable_document:['<style>html,body{margin:0}body{height:1400px}.clip{overflow:hidden;height:60px;width:240px;margin-top:160px;position:relative}.clip button{position:absolute;top:100px;left:10px;width:160px;height:30px}</style><div class="clip"><button data-corig-id="hidden-by-clip">Hidden</button></div>','hidden-by-clip'],
@@ -1591,6 +1600,9 @@ def main():
                 assert_ok("hit classification ran", "error" not in result, json.dumps(result)[:500])
                 for name, item in result.items():
                     assert_ok("hit case ran " + name, "error" not in item, item.get("error", "")[:300])
+                for position, height in (("static", 22), ("relative", 0)):
+                    c = result["absolute_" + position]
+                    assert_ok("absolute clip chain " + position, c["height"] == height and c["hit"] == bool(height), json.dumps(c))
                 c = result["doc_scroll_skipped"]
                 assert_ok("document scroll below fold is ordinary scroll", c["field"]["scroll_clipped"] is True and c["field"]["clip_clipped"] is False and c["check"] is None, json.dumps(c))
                 c = result["hidden_in_scrollable_document"]

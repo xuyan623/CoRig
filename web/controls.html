@@ -102,6 +102,9 @@ button:disabled,input:disabled,select:disabled,[inert]{opacity:.57;cursor:defaul
 .row.small{min-height:44px;padding-block:5px}
 .outline button{border-color:var(--accent);color:var(--accent);background:transparent}
 .filled button{border-color:var(--accent);background:var(--accent);color:var(--on_accent)}
+/* A filled action must keep its paired foreground when the pointer enters. */
+.row.button.filled button:hover:not(:disabled),.serialbar button:last-child:hover:not(:disabled):not(.online){
+  background:color-mix(in srgb,var(--accent) 92%,var(--on_accent));color:var(--on_accent)}
 
 .serialbar,.stats,.keys{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .serialbar select,.serialbar input{flex:1 1 86px;width:0}
@@ -368,7 +371,7 @@ body:has(main>.workspace){padding:0}
 .layout.workspace{--type:15px;--control_height:34px;--spacing:8px;display:grid;height:100%;min-width:0;row-gap:6px;column-gap:0;padding:6px;grid-template-rows:auto minmax(0,1fr) auto;font-size:calc(var(--type)*var(--reading,1));font-variant-numeric:tabular-nums}
 .workspace[data-density=compact]{--type:14px;--control_height:30px}
 .workspace[data-density=comfortable]{--type:16px;--control_height:40px}
-.workspace .region{display:block;min-width:0;min-height:0;overflow:auto;scrollbar-width:thin;grid-row:2;background:var(--surface);border:1px solid var(--border);border-radius:7px;padding:10px}
+.workspace .region{display:block;min-width:0;min-height:0;overflow:auto;scrollbar-width:thin;grid-row:2;background:var(--surface);border:1px solid var(--border-subtle);border-radius:7px;padding:10px}
 .workspace>.region[data-role=top],.workspace>.region[data-role=bottom]{grid-column:1/-1;grid-row:1;padding:0;border:0;overflow:visible;background:none}
 .workspace>.region[data-role=bottom]{grid-row:3}
 .workspace>.region[data-role=center]>.tabs{height:100%;display:flex;flex-direction:column;gap:6px}
@@ -408,6 +411,9 @@ body:has(main>.workspace){padding:0}
 .workspace .drawer summary{cursor:pointer;font-weight:600}
 .workspace .modes,.workspace .mode{display:block}
 .workspace .region[data-role=left],.workspace .region[data-role=right]{min-width:0}
+.workspace>.region[data-role=top]>.tools>[data-region-toggle=right]{margin-left:auto}
+.workspace>button.rig-action[data-region-toggle]{grid-row:2;align-self:center;justify-self:center;min-width:0;width:24px;height:44px;padding:0;gap:0;border-radius:6px}
+.workspace>button[data-region-toggle]>.workspace-toggle-name{display:none}
 .region-resizer{position:relative;grid-row:2;width:8px;min-width:8px;align-self:stretch;cursor:col-resize;touch-action:none;border-radius:4px}
 .region-resizer:after{content:'';position:absolute;inset:38% 3px;background:var(--border);border-radius:2px}
 .region-resizer:hover:after,.region-resizer:focus-visible:after,.region-resizer.dragging:after{background:var(--accent);inset:26% 3px}
@@ -500,8 +506,6 @@ body:has(main>.shell){padding:0}
 .layout.shell>.toolbar>.row{min-height:0;padding:0;border:0;display:flex}
 .layout.shell>.toolbar #settings{position:static;margin-left:auto}
 .layout.shell>.tabs>.workspace{min-height:0;height:100%}
-.layout.shell .workspace>.tools:empty,.layout.shell .workspace>.tools:not(:has(>:not([hidden]))){display:none}
-.layout.shell .workspace>.tools:has(>button:not([hidden])){display:flex}
 .layout.shell>:is(.workspace,.tabs,.modes,.fragment){flex:1;min-height:0;min-width:0}
 .layout.shell>.modes>.mode,.layout.shell>.modes>.mode>.workspace{height:100%;min-height:0}
 .layout.shell>.modes>.mode{overflow:auto}
@@ -798,10 +802,10 @@ body[data-host-dock=settings]>#notice{width:auto;justify-self:stretch;margin-rig
   .layout.bench{overflow-y:auto;overflow-x:hidden;padding:3px;gap:3px;scroll-padding-block:4px 30px}
   .layout.bench>.strip{position:sticky;bottom:0;z-index:3;background:var(--surface);padding:1px 6px}
   .layout.bench>.primary{flex:none;min-height:220px;overflow:visible}
-  .layout.bench .workspace{height:auto;min-height:220px;overflow:visible;padding:2px;row-gap:2px;grid-template-rows:auto minmax(max(150px,var(--workspace-center-min-height,0px)),auto) auto}
+  .layout.bench .workspace{height:auto;min-height:220px;overflow:visible;padding:2px;row-gap:2px;grid-template-rows:max-content minmax(max(150px,var(--workspace-center-min-height,0px)),auto) max-content}
   .layout.bench .workspace .tools{gap:2px;padding:1px 4px}
   .layout.bench .workspace .tools button,.layout.bench .workspace .tools .rig-action{height:28px;min-height:28px}
-  .layout.bench .workspace .tools .row.button button{height:28px;min-height:28px;padding:3px 8px}
+  .layout.bench .workspace .tools .row.button button{height:28px;min-height:28px;padding-block:3px}
   .layout.bench .workspace>.region[data-role=center]{overflow:visible;min-height:150px}
   .layout.bench .workspace .region[data-role=left],.layout.bench .workspace .region[data-role=right]{overflow:auto}
 }
@@ -838,7 +842,11 @@ body[data-host-dock=settings]>#notice{width:auto;justify-self:stretch;margin-rig
 .bench :is(.lanes,.stacked .tabs)>.scope:not([style*="height"])>.plot-body{
   min-height:calc(var(--corig-content-min-height) * var(--reading,1))}
 .bench .lanes>.scope>.bar,.bench .stacked .tabs>.scope>.bar{flex:none}
-.layout.workspace{grid-template-rows:auto minmax(var(--workspace-center-min-height,0px),1fr) auto}
+/* Keep the toolbar intrinsic even when the body needs a scrollable track. */
+.layout.workspace{grid-template-rows:max-content minmax(var(--workspace-center-min-height,0px),1fr) max-content}
+.layout.workspace:has(>.region[data-role=center]>.grid){padding-inline:1px}
+:where(.workspace:has(>.region[data-role=center]>.grid))>.region:is([data-role=left],[data-role=center],[data-role=right]){padding-inline:3px}
+.workspace>.region[data-role=center]>.grid:only-child{grid-auto-rows:minmax(0,1fr)}
 .layout.workspace[data-overflow~="x"]{overflow-x:auto}
 .layout.workspace[data-overflow~="y"]{overflow-y:auto}
 .layout.workspace[data-overflow]{scrollbar-width:thin}
@@ -856,6 +864,21 @@ actions into its own labelled More menu before the outer strip would scroll. */
 .workspace .tools>button.rig-action[data-region-toggle][data-region-state="collapsed"]:hover:not(:disabled){color:var(--text);background:var(--hover)}
 .workspace .tools>button.rig-action[data-region-toggle][data-region-state="temporary"]{color:var(--on_accent);background:var(--accent);border-color:var(--accent);box-shadow:none}
 .workspace .tools>button.rig-action[data-region-toggle][data-region-state="temporary"]:hover:not(:disabled){background:color-mix(in srgb,var(--accent) 88%,var(--on_accent));color:var(--on_accent)}
+/* Compact inline actions before measuring overflow. Keep the navigation and
+   host settings reachable without changing authored priorities. */
+@media(max-width:400px){
+  .layout.bench .workspace .tools,.layout.workspace .tools>.layout.toolbar{gap:2px;padding-inline:0}
+  .layout.workspace .tools>button.rig-action[data-region-toggle],.layout.workspace .tools #settings button.rig-action{width:24px;min-width:24px;padding:0}
+  .layout.workspace .tools .row.button button{padding-inline:1px;font-size:var(--user-font-size,12px)}
+}
+@media(max-height:250px){
+  /* Scale whole auto-sized grid cells, keeping the iframe viewport and axes intact. */
+  .bench .workspace>.region[data-role=center]>.grid[data-fluid]:only-child:has([data-mode=fill]):not(:has([data-mode=sized])){zoom:.75}
+  /* A pinned strip needs its own space outside the scrollport. */
+  main:has(>.bench:only-child>.strip){position:relative;height:100dvh}
+  main>.layout.bench:only-child:has(>.strip){height:calc(100% - 26px);scroll-padding-block:2px;scrollbar-width:thin}
+  main>.layout.bench:only-child>.strip{position:absolute;bottom:2px;left:3px;right:3px;max-height:24px;overflow:auto}
+}
 .workspace .tools>button.rig-action[data-region-toggle]:disabled{opacity:.48;cursor:not-allowed;background:var(--input);color:var(--muted);border-style:dashed;box-shadow:none}
 .workspace>.region[data-region-state="temporary"]{border-color:color-mix(in srgb,var(--accent) 55%,var(--border))}
 /* Sidebar editors keep the label intrinsic and give the remaining width to the value.

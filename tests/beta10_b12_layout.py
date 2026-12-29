@@ -522,11 +522,46 @@ app.run()
         stop(app)
 
 
+def test_grid_budget():
+    """A dock must not erase the width used to decide the number of tracks."""
+    folder = write_project("grid-budget", """from corig import App, ui
+app = App("Grid budget")
+def card(name):
+    return ui.section(name, ui.custom(html='<button data-corig-id="run" onclick="this.textContent=1">Run</button>', name=name))
+app.show(ui.workspace(center=ui.grid(card("first"), card("second"), columns=2, min_column_width=400, height="100%"),
+                      right=ui.button("Inspect", name="inspect"), right_width=280,
+                      toolbar=ui.toolbar(ui.button("Run", name="go"))))
+app.run()
+""")
+    app = start(folder)
+    result = {}
+    try:
+        for size, columns, dock in (("1200x720", 2, True), ("900x720", 2, False),
+                                    ("740x720", 1, False), ("1200x720", 2, True)):
+            report = tree(app, size)
+            clean(report)
+            rows = controls(report)
+            a, b = (rows[name]["rect"] for name in ("first", "second"))
+            assert min(a[2], b[2]) >= 400 and min(a[3], b[3]) >= 220, (size, a, b)
+            assert (abs(a[1] - b[1]) <= 1) == (columns == 2), (size, a, b)
+            assert composites(report)["region.right"]["visible"] is dock, size
+            required = center_check(report)["required"]
+            assert required["min_height"] >= (440 if columns == 1 else 220), required
+            if columns == 2:
+                assert required["min_width"] >= 800 and required["min_height"] < 440, required
+            result[size] = [a, b]
+        return result
+    finally:
+        stop(app)
+
+
 def main():
     started = time.monotonic()
     result = {}
     result["static"] = test_static()
     print("static contract checks passed", flush=True)
+    result["grid_budget"] = test_grid_budget()
+    print("responsive grid track budget passed", flush=True)
     result["single_none"] = test_single_and_none()
     print("single/left-only/right-only/no-sidebar fixtures passed", flush=True)
     result["explicit"] = test_explicit()

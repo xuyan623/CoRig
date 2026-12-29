@@ -279,7 +279,14 @@ function visibleRegion(target){
   let {left,top,right,bottom}=original
   const clips=[]
   let scrollDepth=0
-  for(let p=target.parentElement;p&&p!==document.body;p=p.parentElement){
+  // Absolute descendants escape overflow between them and their containing block.
+  // Keep clipping at that block and beyond, and retain the independent hit tests.
+  for(let child=target,p=target.parentElement;p&&p!==document.body;child=p,p=p.parentElement){
+    if(getComputedStyle(child).position==='absolute'){
+      const block=child.offsetParent
+      if(block&&block.contains(p))p=block
+      if(p===document.body)break
+    }
     const css=getComputedStyle(p)
     const scrollX=/auto|scroll/.test(css.overflowX),scrollY=/auto|scroll/.test(css.overflowY)
     if(scrollY&&p.scrollHeight>p.clientHeight+4||scrollX&&p.scrollWidth>p.clientWidth+4)scrollDepth++
@@ -2506,7 +2513,8 @@ function gesture(el,cmd){
 function editorFor(cmd){
   if(cmd.action==='set'&&cmd.target?.includes('.')){
     return nodes.filter(n=>n.classList.contains('parameter_grid')&&n.getClientRects().length)
-      .flatMap(n=>[...n.querySelectorAll('[data-key]')].filter(el=>n.dataset.name+'.'+el.dataset.key===cmd.target))
+      // Both the row and its editor carry the key. Only the value slot accepts edits.
+      .flatMap(n=>[...n.querySelectorAll('[data-composite-slot="value"][data-key]')].filter(el=>n.dataset.name+'.'+el.dataset.key===cmd.target))
   }
   return nodes.filter(n=>n.dataset.name===cmd.target&&n.getClientRects().length)
     .map(n=>n.classList.contains('segmented')?

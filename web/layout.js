@@ -160,7 +160,15 @@ function workspaceNodeDemand(node,reading){
       minHeight:Math.max(minH,preferredH?minH||preferredH:minH)+chrome.y,
       preferredHeight:Math.max(preferredH,minH)+chrome.y}
   }
-  return workspaceChildDemand(node,reading,css,chrome)
+  const demand=workspaceChildDemand(node,reading,css,chrome)
+  if(demand&&node.matches('.grid>.section')){
+    const title=node.querySelector(':scope > .decor:first-child')
+    if(title&&title.offsetHeight){
+      const extra=title.offsetHeight+(parseFloat(css.rowGap)||0)
+      demand.minHeight+=extra;demand.preferredHeight+=extra
+    }
+  }
+  return demand
 }
 // Aggregate the same child tracks at both levels. Only nested boxes own
 // chrome here; the workspace accounts for its outer padding separately.
@@ -182,6 +190,39 @@ function workspaceChildDemand(node,reading,css,chrome){
   }
   const x=chrome?.x||0,y=chrome?.y||0
   return {minWidth:minW+x,preferredWidth:preferredW+x,minHeight:minH+y,preferredHeight:preferredH+y}
+}
+// Equal columns share the widest child requirement. Reserve one height per row,
+// not one per item. Use the same fit rule for the dock budget and the live grid.
+function gridTrackMinimum(node,css){
+  return Math.max(node.gridContentMin||0,layoutNumber(node.gridMinimum??css.getPropertyValue('--grid-column-min'),180))
+}
+function gridFit(node,css,width){
+  const gap=parseFloat(css.columnGap)||0
+  const limit=Math.min(node.gridMaximum,node.gridCellCount??Infinity)
+  return Math.max(1,Math.min(limit,Math.floor((width+gap)/(gridTrackMinimum(node,css)+gap))))
+}
+function workspaceGridDemand(node,reading,available){
+  const cells=[...node.children].filter(child=>!child.hidden&&getComputedStyle(child).display!=='none')
+  const measured=cells.map(child=>workspaceNodeDemand(child,reading)).filter(Boolean)
+  const minimum=Math.max(0,...measured.map(item=>item.minWidth))
+  if(minimum!==node.gridContentMin||cells.length!==node.gridCellCount){
+    node.gridContentMin=minimum;node.gridCellCount=cells.length
+    node.arrangeGrid()
+  }
+  if(!measured.length)return null
+  const css=getComputedStyle(node),chrome=workspaceBoxChrome(node,css)
+  const scale=parseFloat(css.zoom)||1
+  const columns=gridFit(node,css,available/scale-chrome.x)
+  const rows=Math.ceil(cells.length/columns)
+  const span=(key,count,gap,padding,floor=0)=>{
+    const size=Math.max(floor,...measured.map(item=>item[key]))
+    return Math.ceil(scale*(size*count+(count-1)*(parseFloat(gap)||0)+padding))
+  }
+  // A single track may use the whole narrow viewport. For multiple tracks,
+  // reserve the authored floor as well, or a dock could undo the chosen fit.
+  const floor=columns>1?gridTrackMinimum(node,css):0
+  return {minWidth:span('minWidth',columns,css.columnGap,chrome.x,floor),preferredWidth:span('preferredWidth',columns,css.columnGap,chrome.x,floor),
+    minHeight:span('minHeight',rows,css.rowGap,chrome.y),preferredHeight:span('preferredHeight',rows,css.rowGap,chrome.y)}
 }
 function workspaceContentDemand(container,reading){
   if(!container)return null
@@ -512,9 +553,10 @@ function layout(parent,s,params){
     const region=role=>el.querySelector(':scope > [data-role="'+role+'"]')
     const left=region('left'),right=region('right'),center=region('center')
     const sides=['left','right'].filter(side=>region(side))
-    const tools=add(region('top')||el,'div','tools')
-    if(!region('top'))Object.assign(tools.style,{gridRow:1,gridColumn:'1/-1'})
-    else tools.prepend(region('top').firstElementChild)
+    const top=region('top'),bottom=region('bottom')
+    const tools=top&&add(top,'div','tools')
+    if(tools)tools.prepend(top.firstElementChild)
+    const edge=tools?0:26
     // Composite owners are explicit stable identities, or the sole anonymous workspace.
     const declared=String(s.name||s.navigation||'').trim()
     const candidate=declared||'workspace'
@@ -564,7 +606,8 @@ function layout(parent,s,params){
       const panel=region(side)
       panel.id='corig-workspace-'+stable+'-'+side
       markComposite(panel,'region.'+side)
-      const b=buttons[side]=add(tools,'button','')
+      const b=buttons[side]=add(tools||el,'button','')
+      if(tools&&side==='left')tools.prepend(b)
       disclosure(b,panel,nav+'.'+side,'region')
       b.dataset.name=nav+'.'+side
       b.dataset.regionToggle=side
@@ -678,7 +721,7 @@ function layout(parent,s,params){
         const rowGap=parseFloat(css.rowGap)||parseFloat(css.gap)||0
         const reading=layoutReading(css)
         const rawWidth=el.clientWidth||innerWidth||1200,rawHeight=el.clientHeight||innerHeight||800
-        const innerW=Math.max(0,rawWidth-padLeft-padRight),innerH=Math.max(0,rawHeight-padTop-padBottom)
+        const innerW=Math.max(0,rawWidth-padLeft-padRight-edge*sides.length),innerH=Math.max(0,rawHeight-padTop-padBottom)
         const logical=rawWidth/reading,narrow=+spec.narrow,wideBreakpoint=+spec.wide
         const small=logical<narrow,wide=logical>=wideBreakpoint,medium=!small&&!wide
         const enabled={left:layoutFlag(spec.left_enabled,true),right:layoutFlag(spec.right_enabled,true)}
@@ -700,15 +743,6 @@ function layout(parent,s,params){
           limits[side]={minimum,maximum:bounds[side].maximum,preferred:bounds[side].preferred}
         }
         if(opened&&(!enabled[opened]||!region(opened)))opened=''
-        const demand=workspaceContentDemand(center,reading)
-        const fallback={minWidth:Math.ceil(160*reading),preferredWidth:Math.ceil(320*reading),minHeight:Math.ceil(120*reading),preferredHeight:Math.ceil(240*reading)}
-        const requestedW=Number.parseFloat(spec.center_min_width),requestedH=Number.parseFloat(spec.center_min_height)
-        const explicitW=Number.isFinite(requestedW)&&requestedW>0?requestedW:0
-        const explicitH=Number.isFinite(requestedH)&&requestedH>0?requestedH:0
-        const minW=explicitW||(demand?demand.minWidth:fallback.minWidth)
-        const minH=explicitH||(demand?demand.minHeight:fallback.minHeight)
-        const preferredW=Math.max(minW,demand?demand.preferredWidth:fallback.preferredWidth)
-        const preferredH=Math.max(minH,demand?demand.preferredHeight:fallback.preferredHeight)
         const centerCss=getComputedStyle(center)
         const cBorderX=(parseFloat(centerCss.borderLeftWidth)||0)+(parseFloat(centerCss.borderRightWidth)||0)
         const cBorderY=(parseFloat(centerCss.borderTopWidth)||0)+(parseFloat(centerCss.borderBottomWidth)||0)
@@ -718,6 +752,19 @@ function layout(parent,s,params){
           centerScroll.width=Math.max(0,center.offsetWidth-center.clientWidth-cBorderX)
           centerScroll.height=Math.max(0,center.offsetHeight-center.clientHeight-cBorderY)
         }
+        const fallback={minWidth:Math.ceil(160*reading),preferredWidth:Math.ceil(320*reading),minHeight:Math.ceil(120*reading),preferredHeight:Math.ceil(240*reading)}
+        const requestedW=Number.parseFloat(spec.center_min_width),requestedH=Number.parseFloat(spec.center_min_height)
+        const explicitW=Number.isFinite(requestedW)&&requestedW>0?requestedW:0
+        const explicitH=Number.isFinite(requestedH)&&requestedH>0?requestedH:0
+        const grid=center.firstElementChild
+        const available=explicitW||innerW-cBorderX-cPaddingX-centerScroll.width
+        const demand=grid?.gridMaximum&&center.childElementCount===1
+          ? workspaceGridDemand(grid,reading,available)
+          : workspaceContentDemand(center,reading)
+        const minW=explicitW||(demand?demand.minWidth:fallback.minWidth)
+        const minH=explicitH||(demand?demand.minHeight:fallback.minHeight)
+        const preferredW=Math.max(minW,demand?demand.preferredWidth:fallback.preferredWidth)
+        const preferredH=Math.max(minH,demand?demand.preferredHeight:fallback.preferredHeight)
         const centerOuterW=Math.ceil(minW+cBorderX+cPaddingX+centerScroll.width)
         const centerOuterH=Math.ceil(minH+cBorderY+cPaddingY+centerScroll.height)
         finalDemand={minWidth:minW,minHeight:minH,preferredWidth:preferredW,preferredHeight:preferredH,
@@ -789,6 +836,7 @@ function layout(parent,s,params){
           columns.push(size)
         }
         const flexLeft=temp==='left',flexRight=temp==='right'
+        if(edge&&left)track(px(edge),buttons.left)
         if(visible.left)track(flexLeft?'minmax(0,1fr)':px(current.left),left)
         if(visible.left&&(visible.center||visible.right)){
           if(visible.center&&resizers.left)setColumn(resizers.left,(columns.length+1)+' / span 1')
@@ -806,6 +854,7 @@ function layout(parent,s,params){
           columns.push('8px')
         }
         if(visible.right)track(flexRight?'minmax(0,1fr)':px(current.right),right)
+        if(edge&&right)track(px(edge),buttons.right)
         if(resizers.left){
           const hidden=!(visible.left&&visible.center)
           if(resizers.left.hidden!==hidden)resizers.left.hidden=hidden
@@ -818,7 +867,6 @@ function layout(parent,s,params){
         if(appliedTemplate!==template){appliedTemplate=template;el.style.gridTemplateColumns=template}
         const minHeightValue=centerOuterH+'px'
         if(el.style.getPropertyValue('--workspace-center-min-height')!==minHeightValue)el.style.setProperty('--workspace-center-min-height',minHeightValue)
-        const top=region('top')||tools,bottom=region('bottom')
         const topHeight=top?top.getBoundingClientRect().height:0,bottomHeight=bottom?bottom.getBoundingClientRect().height:0
         const needY=topHeight+bottomHeight+2*rowGap+centerOuterH>innerH+0.5,needX=centerMinOverflow
         const flags=(needX?'x ':'')+(needY?'y':'');const overflow=flags.trim()
@@ -1064,12 +1112,13 @@ function layout(parent,s,params){
   }
   if(s.kind==='grid'){
     // Columns follow the grid's own width, not the window's, so narrow panes stay usable.
-    const maximum=Math.max(1,Number(s.columns)||1)
-    const arrangeGrid=()=>{
+    el.gridMaximum=Math.max(1,Number(s.columns)||1)
+    el.gridMinimum=s.grid_column_min
+    if((!s.height||s.height==='100%')&&!s.width)el.dataset.fluid=''
+    const arrangeGrid=el.arrangeGrid=()=>{
       if(!el.isConnected)return
-      const css=getComputedStyle(el),gap=parseFloat(css.columnGap)||0
-      const minimum=layoutNumber(s.grid_column_min??css.getPropertyValue('--grid-column-min'),180)
-      const fit=Math.max(1,Math.min(maximum,Math.floor((el.clientWidth+gap)/(minimum+gap))||1))
+      const css=getComputedStyle(el)
+      const fit=gridFit(el,css,layoutContentWidth(el))
       const template='repeat('+fit+',minmax(0,1fr))'
       if(el.style.gridTemplateColumns===template&&el.dataset.gridColumns===String(fit))return
       el.style.gridTemplateColumns=template
