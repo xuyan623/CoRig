@@ -140,7 +140,11 @@ def save(name: str) -> dict:
     tmp = ROOT/(uuid4().hex+".tmp")
     try:
         tmp.write_text(f'theme = "{name}"\n', "utf8")
+        from hashlib import sha256
+        from lifecycle import record_setting
+        digest=sha256(tmp.read_bytes()).hexdigest()
         tmp.replace(PREFERENCE)
+        record_setting(PREFERENCE,digest)
     finally:
         tmp.unlink(missing_ok=True)
     return {"theme": name, "mode": resolved["mode"]}

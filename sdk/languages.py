@@ -55,7 +55,11 @@ def save(choice: str) -> dict:
     temp = ROOT / (uuid4().hex+".tmp")
     try:
         temp.write_text(f'language = "{choice}"\n', "utf8")
+        from hashlib import sha256
+        from lifecycle import record_setting
+        digest=sha256(temp.read_bytes()).hexdigest()
         temp.replace(PREFERENCE)
+        record_setting(PREFERENCE,digest)
     finally:
         temp.unlink(missing_ok=True)
     return dict(language=choice, resolved=resolved)

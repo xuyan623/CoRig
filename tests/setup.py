@@ -39,15 +39,115 @@ def wait_cleanup(tmp):
     time.sleep(.5)
 
 
+def interrupted_removal(tmp,dist):
+    """Real Windows sharing violations at payload, metadata and final entry boundaries."""
+    target=tmp/"中断 恢复"
+    exe=target/"corig.exe"
+    setup=dist/installer.SETUP
+    resume=(setup,"--resume-uninstall",target,"--no-register")
+    run(setup,"--path",target,"--no-register")
+    assert "No interrupted removal" in run(*resume,fail=True)
+    version=run(exe,"uninstall","--check")["version"]
+    folder=target/"versions"/version
+    private=folder/"examples/controls/main.py"
+    private.write_bytes(b"# private")
+    pointer=target/"current.json"
+    record=target/"installation.json"
+    with (folder/"web/launcher.html").open("rb"):
+        failure=json.loads(run(exe,"uninstall",fail=True))
+    assert failure["code"]=="removal_incomplete" and failure["phase"]=="versions" and not failure["removed"],failure
+    assert "--resume-uninstall" in failure["hint"] and private.read_bytes()==b"# private"
+    before=record.read_bytes()
+    plan=run(exe,"uninstall","--check")
+    assert plan["interrupted"] and plan["ready"] and not plan["completed"] and record.read_bytes()==before
+    assert "Uninstall interrupted" in run(exe,"update","--check",fail=True)
+    assert "Uninstall interrupted" in run(setup,"--path",target,"--repair","--no-register",fail=True)
+    assert record.read_bytes()==before
+    with (folder/"update.json").open("rb"):
+        failure=json.loads(run(exe,"uninstall",fail=True))
+    assert failure["code"]=="removal_incomplete" and not (folder/"VERSION").exists(),failure
+    assert json.loads(record.read_bytes())["removal"]["metadata"]["version"]==version
+    # Do not visit payload files again after the metadata boundary, even if a name reappears.
+    returned=folder/"web/launcher.html"
+    returned.parent.mkdir(exist_ok=True)
+    shutil.copyfile(dist/"CoRig/web/launcher.html",returned)
+    with pointer.open("rb"):
+        failure=json.loads(run(*resume,fail=True))
+    assert failure["code"]=="removal_incomplete" and failure["phase"]=="entry",failure
+    assert failure["completed"]==[version] and not (folder/"update.json").exists()
+    assert pointer.exists() and record.exists() and exe.exists()
+    result=run(*resume)
+    assert result["interrupted"] and result["removed"] and result["phase"]=="done",result
+    assert not any(p.exists() for p in (pointer,record,exe))
+    assert private.read_bytes()==b"# private" and returned.is_file()
+    assert "No interrupted removal" in run(*resume,fail=True)
+    wait_cleanup(tmp)
+    print("Sharing violations: payload, signed metadata, pointer; CLI and matching Setup retries passed",flush=True)
+
+
 def exercise(tmp,dist):
     target=tmp/"测试 空格"
     exe=target/"corig.exe"
     run(dist/installer.SETUP,"--path",target,"--no-register")
     assert run(exe,"doctor")["ok"] and not (target/"CoRigMaintenance.exe").exists()
     assert not run(exe,"update","--source",dist,"--check")["available"]
+    plan=run(exe,"uninstall","--check")
+    assert plan["ready"] and not plan["busy"] and not plan["removed"],plan
+    assert Path(plan["path"])==target and plan["versions"]==[plan["version"]]
+    assert not any(plan["integration"].values()) and "recordings" in plan["keep"]
+    assert "Installed toolkit required" in run(dist/"CoRig/corig.exe","uninstall","--check",fail=True)
+    assert "cannot be combined" in run(exe,"uninstall","sample","--check",fail=True)
+    assert "cannot be combined" in run(exe,"uninstall","sample","--gui",fail=True)
+    # A valid PE with a private overlay is no longer the managed root executable.
+    image=exe.read_bytes()
+    exe.write_bytes(image+b"local edit")
+    try:
+        assert "does not match" in run(exe,"uninstall",fail=True)
+        assert (target/"installation.json").exists() and exe.read_bytes()==image+b"local edit"
+    finally:
+        exe.write_bytes(image)
+    assert run(exe,"uninstall","--check")==plan
     assert run(exe,"uninstall")["removed"] and not target.exists()
     wait_cleanup(tmp)
+    run(dist/installer.SETUP,"--path",target,"--no-register")
+    # The same signed offline Setup restores missing files without overwriting edits.
+    folder=target/"versions"/plan["version"]
+    missing=folder/"web/launcher.html"
+    assert missing.resolve()==folder/"web/launcher.html" and folder.is_relative_to(tmp)
+    backup=tmp/"removed-launcher.html"
+    missing.rename(backup)
+    sample=folder/"examples/controls/main.py"
+    original=sample.read_bytes()
+    sample.write_bytes(b"# user edit")
+    repair=(dist/installer.SETUP,"--path",target,"--no-register","--repair")
+    restored=run(*repair)
+    assert restored["restored"]==1 and restored["modified"]==["examples/controls/main.py"],restored
+    assert missing.read_bytes()==backup.read_bytes() and sample.read_bytes()==b"# user edit"
+    assert run(*repair)["restored"]==0
+    sample.write_bytes(original)
+    assert run(exe,"doctor")["ok"]
+    session=run(exe,"launcher","--hidden")["app"]
+    try:
+        assert "Close running" in run(*repair,fail=True)
+        # Only the independent maintenance process may wait for the current launcher to exit.
+        from hashlib import sha256
+        token=sha256((target/"installation.json").read_bytes()+b"\0"+(target/"current.json").read_bytes()).hexdigest()
+        env["CORIG_REMOVAL_WAIT"]="stale"
+        try:
+            assert "Installation changed" in run(exe,"uninstall",fail=True)
+        finally:
+            env.pop("CORIG_REMOVAL_WAIT")
+        assert exe.exists() and run(exe,"uninstall","--check")["busy"]
+        child=subprocess.Popen([exe,"uninstall"],cwd=tmp,env=dict(env,CORIG_REMOVAL_WAIT=token),
+                               stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+    finally:
+        run(exe,"stop","--app",session)
+    out,error=child.communicate(timeout=40)
+    assert child.returncode==0 and json.loads(out)["removed"] and not target.exists(),(out,error)
+    print("Matching Setup repair, modified example, busy refusal, stale handoff and normal launcher exit passed",flush=True)
+    wait_cleanup(tmp)
     print("Offline setup and removal passed",flush=True)
+    interrupted_removal(tmp,dist)
 
     kit=tmp/"kit"
     shutil.copytree(dist/"CoRig",kit)
@@ -88,6 +188,8 @@ def exercise(tmp,dist):
     session=run(exe,"launcher","--hidden")["app"]
     try:
         run(exe,"capture","--app",session,"--output",tmp/"launcher.png")
+        busy=run(exe,"uninstall","--check")
+        assert not busy["ready"] and busy["busy"]==[old.name] and not busy["removed"],busy
         assert "Close running" in run(exe,"uninstall",fail=True)
         assert run(exe,*args)["version"]=="1.0.0-beta.4"
         assert exe.read_bytes()==(kit/"corig.exe").read_bytes()
@@ -146,7 +248,26 @@ def exercise(tmp,dist):
     time.sleep(.5)
     sample=old/"examples/controls/main.py"
     sample.write_text("user project")
-    assert run(exe,"uninstall")["removed"]
+    empty=old/"examples/controls/empty notes"
+    empty.mkdir()
+    untouched=old/"examples/controls/local project"
+    untouched.mkdir()
+    (untouched/"standalone.exe").write_bytes(b"independent")
+    # Additional user files at the installation root and a separate data root are not managed.
+    data=Path(json.loads((target/"storage.json").read_bytes())["data"])
+    csv=data/"recordings/user.csv"
+    csv.parent.mkdir(parents=True,exist_ok=True)
+    csv.write_bytes(b"recorded")
+    storage=target/"storage.json"
+    storage.write_text(json.dumps({"data":str(data),"logs":str(tmp/"custom logs")}),"utf8")
+    preflight=run(exe,"uninstall","--check")
+    assert preflight["ready"] and preflight["version"]==old.name and len(preflight["versions"])>=2
+    assert sample.read_text()=="user project" and empty.is_dir()
+    result=run(exe,"uninstall")
+    assert result["removed"] and Path(result["retained"])==target
+    assert empty.is_dir() and (untouched/"standalone.exe").read_bytes()==b"independent"
+    assert csv.read_bytes()==b"recorded" and "custom logs" in storage.read_text("utf8")
+    assert not exe.exists() and not (old/"sdk/cli.py").exists()
     wait_cleanup(tmp)
     assert sample.read_text()=="user project" and user.read_text()=="keep"
     assert skill.read_text()=="user"
@@ -159,5 +280,7 @@ if __name__=="__main__":
     with tempfile.TemporaryDirectory(dir=ROOT/"build/tmp") as folder:
         tmp=Path(folder)
         env=dict(os.environ,LOCALAPPDATA=str(tmp/"local"),USERPROFILE=str(tmp))
+        env.pop("CORIG_LAUNCHER",None)
+        env.pop("CORIG_REMOVAL_WAIT",None)
         (tmp/"local").mkdir()
         exercise(tmp,dist)

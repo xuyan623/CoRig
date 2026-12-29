@@ -21,7 +21,11 @@ def dialog(text,flags=0):
 
 def default_target(fallback):
     """Prefer an existing user installation when the offline setup is opened."""
-    with winreg.CreateKey(HKCU,BASE) as parent:
+    try:
+        parent = winreg.OpenKey(HKCU,BASE)
+    except FileNotFoundError:
+        return fallback
+    with parent:
         for i in range(winreg.QueryInfoKey(parent)[0]):
             try:
                 with winreg.OpenKey(parent,winreg.EnumKey(parent,i)) as key:
@@ -76,14 +80,80 @@ foreach($link in @((Join-Path ([Environment]::GetFolderPath('DesktopDirectory'))
     if prefs["register"]:
         from hashlib import sha256
         keyname=BASE+"\\CoRig-"+sha256(str(root).lower().encode()).hexdigest()[:16]
+        values=dict(DisplayName="CoRig",DisplayVersion=version,Publisher="xuyan623",
+                    InstallLocation=str(root),DisplayIcon=str(exe),UninstallString=f'"{exe}" uninstall --gui')
         if remove:
-            try: winreg.DeleteKey(HKCU,keyname)
+            # A key name alone never proves ownership of the current registration.
+            try:
+                with winreg.OpenKey(HKCU,keyname) as key:
+                    if winreg.QueryInfoKey(key)[:2]!=(0,len(values)): return
+                    if any(winreg.QueryValueEx(key,k)!=(v,winreg.REG_SZ) for k,v in values.items()): return
+                winreg.DeleteKey(HKCU,keyname)
             except FileNotFoundError: pass
         else:
             with winreg.CreateKey(HKCU,keyname) as key:
-                for name,value in dict(DisplayName="CoRig",DisplayVersion=version,Publisher="xuyan623",
-                        InstallLocation=str(root),DisplayIcon=str(exe),UninstallString=f'"{exe}" uninstall --gui').items():
+                for name,value in values.items():
                     winreg.SetValueEx(key,name,0,winreg.REG_SZ,value)
+
+
+def maintenance(root, version, *, confirm=False, newer=False, matching=False, skills=False, settings=False):
+    """Shared Setup and removal choices. Closing the form never applies an operation."""
+    words=strings()
+    response=desktop.shell(r"""
+Add-Type -AssemblyName System.Windows.Forms
+[Windows.Forms.Application]::EnableVisualStyles()
+$form=New-Object Windows.Forms.Form
+$form.Text="CoRig  ·  "+$env:RIG_TITLE
+$form.Font=New-Object Drawing.Font("Segoe UI",10)
+$form.AutoScaleMode="Font"
+$form.StartPosition="CenterScreen"
+$form.FormBorderStyle="FixedDialog"
+$form.MaximizeBox=$false
+$form.ClientSize=New-Object Drawing.Size(562,302)
+function Field($type,$label,$x,$y,$width,$height){
+    $c=New-Object ("Windows.Forms."+$type)
+    $c.SetBounds($x,$y,$width,$height)
+    $c.Text=$label
+    $form.Controls.Add($c)
+    return $c
+}
+$title=Field Label ("CoRig  "+$env:RIG_VERSION) 20 16 520 24
+$path=Field TextBox $env:RIG_ROOT 20 46 520 28
+$path.ReadOnly=$true
+$description=Field Label $env:RIG_DESCRIPTION 20 86 522 74
+$description.UseMnemonic=$false
+$cancel=Field Button $env:RIG_CANCEL 20 246 102 35
+$cancel.DialogResult="Cancel"
+$form.CancelButton=$cancel
+$form.AcceptButton=$cancel
+$remove=Field Button $env:RIG_REMOVE 390 246 150 35
+$remove.DialogResult="Yes"
+if($env:RIG_CONFIRM -eq "True"){
+    $skills=Field CheckBox $env:RIG_SKILLS 20 162 520 28
+    $settings=Field CheckBox $env:RIG_SETTINGS 20 194 520 28
+    $skills.Checked=$env:RIG_CLEAN_SKILLS -eq "True"
+    $settings.Checked=$env:RIG_CLEAN_SETTINGS -eq "True"
+}else{
+    $update=Field Button $env:RIG_UPDATE 130 246 90 35
+    $update.Enabled=$env:RIG_NEWER -eq "True"
+    $update.DialogResult="OK"
+    $repair=Field Button $env:RIG_REPAIR 228 246 154 35
+    $repair.Enabled=$env:RIG_MATCHING -eq "True"
+    $repair.DialogResult="Retry"
+}
+$choice=$form.ShowDialog().ToString()
+if($choice -in "Yes","OK","Retry"){
+    @{choice=$choice;skills=[bool]$skills.Checked;settings=[bool]$settings.Checked}|ConvertTo-Json -Compress
+}
+""",ROOT=root,VERSION=version,CONFIRM=confirm,NEWER=newer,MATCHING=matching,
+        TITLE=words["setup_remove" if confirm else "kit_updates"],CANCEL=words["maint_cancel"],
+        DESCRIPTION=words["maint_scope" if confirm else "maint_fix_hint"],UPDATE=words["maint_update"],
+        REPAIR=words["maint_repair"],REMOVE=words["setup_remove"],SKILLS=words["maint_skills"],
+        SETTINGS=words["maint_settings"],CLEAN_SKILLS=skills,CLEAN_SETTINGS=settings)
+    if not response: return None
+    result=json.loads(response)
+    if confirm and result["choice"]!="Yes": return None
+    return result
 
 
 def setup(options):
