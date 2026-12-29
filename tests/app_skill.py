@@ -29,6 +29,7 @@ for kind in expected:
     assert Path(cli("skill","path",name)["path"])==branch
     text=(branch/"SKILL.md").read_text("utf8")
     assert f"name: {name}\n" in text and "IF " in text
+    assert "多代理交接" not in text and "子代理" not in text and "主代理" not in text, name
     if kind!="app":assert "REQUIRE " in text and "FINISH " in text
     if kind in {"quick","tool","portable","product"}:assert "--profile "+kind in text
     for file in branch.rglob("*.md"):
@@ -40,8 +41,10 @@ for kind in expected:
                 assert target.is_relative_to(root) and target.is_file()
 assert "FORBID" in (skills/"corig-review/SKILL.md").read_text("utf8")
 assert "禁止覆盖" in (skills/"corig-create/SKILL.md").read_text("utf8")
-# Keep nine entries and four references, with gap-driven queries and stop conditions.
-assert len(list(tree.rglob("*.md")))==13
+# Nine entries and four hand-written references, plus the generated API pages.
+api = tree/"corig-app/references/api"
+assert (api/"index.md").is_file()
+assert len([p for p in tree.rglob("*.md") if not p.is_relative_to(api)]) == 13
 assert sorted(p.name for p in (tree/"corig-app/references").glob("*.md"))==[
     "customization.md","integration.md","interface.md","troubleshooting.md"]
 main=(tree/"corig-app/SKILL.md").read_text("utf8")
@@ -71,8 +74,8 @@ for rule in ("离线工作区只限制验证方式", "只用公开接口、常�
              "隐藏的自定义面板", "多点采样",
              "--steps", "JSON 字面量", "不求值表达式",
              "界面默认", "克制专业", "纯装饰", "帮助按需", "表格、矩阵或共享曲线",
-             "空间归属", "不为通过检查添加无业务内容", "多代理交接", "不复制整套技能",
-             "相关技能入口", "已确认的工程约束", "not_covered", "inactive_tab",
+             "空间归属", "不为通过检查添加无业务内容", "截图只证明画面",
+             "关闭自己启动的实例", "not_covered", "inactive_tab",
              "capture_stable", "capture_retries", "Surface 尺寸失配", "最多 3 次",
              "--pages list", "visited_pages", "unvisited_pages", "reason=not_selected",
              "tabs-only", "ui.modes", "visibility_mismatch", "unexpected_hidden"):

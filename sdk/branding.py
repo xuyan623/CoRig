@@ -63,9 +63,12 @@ def version_data(app: dict, filename: str) -> bytes:
                  block("VarFileInfo",children=[var])],False)
 
 
-def stamp(target: Path, app: dict, folder: Path) -> None:
+def stamp(target: Path, app: dict, folder: Path, *, host: Path | None = None) -> None:
     """Only modify the new copy in the publisher's private staging directory."""
     data = [(16,1,version_data(app,target.name))]
+    if host is not None:
+        # RT_RCDATA / 1 belongs only to the local development stub, never to a portable product.
+        data.append((10, 1, (str(host)+"\0").encode("utf-16le")))
     ico = icon_bytes(folder/app["icon"] if app.get("icon") else BASE/"web/brand/application.svg")
     if ico:
         count=struct.unpack_from("<H",ico,4)[0]

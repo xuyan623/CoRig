@@ -21,7 +21,7 @@ def shell(script: str, **values) -> str:
     env = dict(os.environ, **{"RIG_"+key:str(v) for key,v in values.items()})
     proc = subprocess.run([SHELL,"-NoProfile","-STA","-NonInteractive","-Command",
                            "$ErrorActionPreference='Stop';[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);"+script],
-                          capture_output=True,env=env,creationflags=subprocess.CREATE_NO_WINDOW)
+                          stdin=subprocess.DEVNULL,capture_output=True,env=env,creationflags=subprocess.CREATE_NO_WINDOW)
     if proc.returncode:
         raise OSError(proc.stderr.decode("utf8","replace")[:400])
     return proc.stdout.decode("utf8").strip()
@@ -42,26 +42,70 @@ def history() -> list[dict]:
     return tomllib.loads(HISTORY.read_text("utf8")).get("projects",[]) if HISTORY.exists() else []
 
 
-def remember(entry: Path, favorite: bool | None = None) -> None:
-    """Record an explicit visible launch, never hidden tests or a failed run."""
+def _matches(row, script):
+    # Directory shortcuts and explicit Python entries can identify the same project.
+    path = Path(row["path"])
+    if path == script:
+        return True
+    if path != script.parent:
+        return False
+    try:
+        return catalog.project_entry(path) == script
+    except (OSError, ValueError, RuntimeError):
+        return False
+
+
+def project_menu(entry: Path, action: str) -> dict:
+    """Use only official project operations; never interpret an entry as a command."""
+    script = catalog.project_entry(entry)
+    if action == "folder":
+        os.startfile(str(script.parent), "explore")
+        return dict(folder=str(script.parent))
+    if action == "status":
+        rows = [row for row in history() if _matches(row, script)]
+        return dict(favorite=any(row["favorite"] for row in rows),
+                    recent=any(row.get("recent", True) for row in rows))
+    if action not in ("favorite", "unfavorite", "forget"):
+        raise ValueError("Unknown project operation")
+    return remember(entry, None if action == "forget" else action == "favorite", forget=action == "forget")
+
+
+def remember(entry: Path, favorite: bool | None = None, *, forget=False) -> dict:
+    """Update one entry. Only actually opening a project promotes it to Recent."""
     script = catalog.project_entry(entry)
     target = script.parent if entry.is_dir() or entry.name=="corig.toml" else script
-    rows = history()
-    old = next((r for r in rows if Path(r["path"])==target),{})
-    pinned = old.get("favorite",False) if favorite is None else favorite
-    rows = [dict(path=str(target),favorite=pinned),*(r for r in rows if Path(r["path"])!=target)]
-    tmp = ROOT/(uuid4().hex+".tmp")
-    try:
-        lines = []
-        for i,r in enumerate(rows):
-            if i>=30 and not r["favorite"]:
-                continue
-            value = r["path"].replace("\\","\\\\").replace('"','\\"')
-            lines.append(f'[[projects]]\npath = "{value}"\nfavorite = {str(r["favorite"]).lower()}\n')
-        tmp.write_text("\n".join(lines),"utf8")
-        tmp.replace(HISTORY)
-    finally:
-        tmp.unlink(missing_ok=True)
+    # Two launcher windows can save concurrently. Serialize the read-modify-replace, not readers.
+    import msvcrt
+    with HISTORY.with_suffix(".lock").open("a+b") as lock:
+        lock.seek(0)
+        msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        rows = history()
+        prior = [r for r in rows if _matches(r, script)]
+        pinned = any(r["favorite"] for r in prior) if favorite is None else favorite
+        opened = favorite is None and not forget
+        recent = opened or (not forget and any(r.get("recent", True) for r in prior))
+        position = rows.index(prior[0]) if prior and not opened else 0
+        rows = [r for r in rows if r not in prior]
+        if recent or pinned:
+            name = prior[0]["path"] if prior else str(target)
+            rows.insert(position, dict(path=name, favorite=pinned, recent=recent))
+        tmp = ROOT/(uuid4().hex+".tmp")
+        try:
+            lines = []
+            count = 0
+            for r in rows:
+                visible = r.get("recent", True)
+                if visible:
+                    count += 1
+                    visible = count <= 30
+                if visible or r["favorite"]:
+                    lines.append(f'[[projects]]\npath = {json.dumps(r["path"], ensure_ascii=False)}\n'
+                                 f'favorite = {str(r["favorite"]).lower()}\nrecent = {str(visible).lower()}\n')
+            tmp.write_text("\n".join(lines),"utf8")
+            tmp.replace(HISTORY)
+        finally:
+            tmp.unlink(missing_ok=True)
+    return dict(favorite=pinned, recent=recent)
 
 
 def _valid_ico(data: bytes) -> bool:
@@ -327,6 +371,36 @@ def _project_link(entry):
     return script,folder,app,name,target
 
 
+def project_identity(entry):
+    """Describe a current project without running it or changing recent history."""
+    script, folder, app, _, _ = _project_link(entry)
+    if not script.is_file() or script.suffix.lower() != ".py":
+        raise ValueError("Expected an existing Python entry file")
+    icon = project_icon(folder, app)
+    return dict(entry=str(script), name=app.get("name"), title=app.get("title"),
+                icon=icon.stem if app.get("icon") else "builtin")
+
+
+def identity_icons(keys):
+    """Resolve display references, not user-selected paths; skip stale cache entries."""
+    from base64 import b64encode
+    import re
+    result = {}
+    for key in dict.fromkeys(keys):
+        if key == "builtin":
+            data = _builtin_icon().read_bytes()
+        elif re.fullmatch("[0-9a-f]{64}", key):
+            try:
+                data = _verify_persistent_icon(_icon_store()/(key+".ico"))
+            except (OSError, ValueError):
+                continue
+        else:
+            raise ValueError("Invalid persistent icon reference")
+        if _valid_ico(data):
+            result[key] = b64encode(data).decode("ascii")
+    return result
+
+
 def _shortcut_location(name,output):
     if not output:
         desktop = shell("[Environment]::GetFolderPath('DesktopDirectory')")
@@ -358,6 +432,35 @@ def _runtime_choice(script):
     if selected is not None and not selected.is_file():
         raise ValueError(f"Runtime executable missing: {selected}")
     return selected
+
+
+def project_launcher(exe, folder):
+    """Bind a fresh, branded development EXE to this local tool, never to a project path."""
+    import shutil
+    from tempfile import TemporaryDirectory
+    import branding
+    import storage
+
+    entry, folder, app, name, _ = _project_link(folder)
+    _runtime_choice(entry)
+    if (folder/"corig.lock").exists():
+        raise ValueError("Use an editable project, not a locked snapshot")
+    output = folder/(name+".exe")
+    if os.path.lexists(output):
+        raise FileExistsError(f"Preserving existing launcher: {output}")
+    template = storage.KIT/"branding/project_entry.bin"
+    if not template.is_file() and (storage.KIT/"host/CMakeLists.txt").is_file():
+        template = storage.KIT/"build/host/Release/project_entry.exe"
+    host = Path(exe).resolve(strict=True)
+    if not host.is_file() or not template.is_file():
+        raise ValueError("Missing project launcher template or host. Repair CoRig or run dev.ps1 build.")
+    # Stage on the same volume. Windows rename refuses a destination created concurrently.
+    with TemporaryDirectory(dir=folder) as temp:
+        staged = Path(temp)/output.name
+        shutil.copyfile(template, staged)
+        branding.stamp(staged, {**app, "name": name}, folder, host=host)
+        staged.rename(output)
+    return str(output)
 
 
 def shortcut(exe: str, entry: Path, output: Path | None = None) -> dict:

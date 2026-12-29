@@ -40,7 +40,7 @@ def exercise(work):
     assert call("profile","default")==dict(default="quick")
     folder=work/"测试 工程"
     call("new",folder)
-    assert {f.suffix for f in folder.iterdir()}=={".py",".lnk"}
+    assert {f.name for f in folder.iterdir()}=={"main.py",folder.name+".exe"}
     assert call("ui","review",folder,"--quick")["pages"]==1
     assert call("ui","review",folder,"--changed")["ok"]
     assert call("ui","review",folder,"--changed")["reused"]

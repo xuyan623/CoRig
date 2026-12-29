@@ -64,12 +64,12 @@ def copy_runtime(base,stage,pins):
     (stage/"runtime-files.json").write_text(json.dumps(inventory,sort_keys=True),"utf8")
 
 
-def publish(output: Path, entry: Path | None, archive: bool = False) -> dict:
+def publish(output: Path, entry: Path | None, archive: bool = False, *, transfer=False) -> dict:
     """Publish atomically. Only a developer kit includes the complete resource library."""
     output = output.resolve()
     entry = project_entry(entry) if entry else None
     app_info = project_settings(entry.parent).get("app",{}) if entry else {}
-    filename = app_info.get("name","corig")+".exe"
+    filename = app_info.get("name", output.name if transfer else "corig")+".exe"
     zip_path = output.with_name(output.name+".zip")
     if archive and zip_path.exists():
         raise FileExistsError(zip_path)
@@ -120,6 +120,7 @@ def publish(output: Path, entry: Path | None, archive: bool = False) -> dict:
             stamp(stage / filename, {"name":"CoRig", "icon":"web/brand/corig.svg",
                                       "version":(ROOT/"VERSION").read_text("ascii").strip()}, ROOT)
             shutil.copyfile(ROOT/"build/deps/application.ico",stage/"branding/application.ico")
+            shutil.copyfile(host.with_name("project_entry.exe"), stage/"branding/project_entry.bin")
             for name in ("resources", "examples", "builtin", "skills"):
                 shutil.copytree(ROOT / name, stage / name, ignore=ignore)
             # The toolkit root is also the plugin root. Never fork or rewrite skills.
@@ -143,7 +144,7 @@ def publish(output: Path, entry: Path | None, archive: bool = False) -> dict:
                 for name in resources:
                     required.update(metadata(app / "resources" / identifier(name))["python"])
             else:
-                info = bundle(entry, app)
+                info = bundle(entry, app, transfer=transfer)
                 resources = info["resources"]
                 required = set(info["python"])
             missing = sorted(required - set(pins["packages"]))

@@ -78,6 +78,7 @@ def _planned_outputs(folder,spec):
     paths.extend(folder/"locales"/(name+".toml") for name in spec.get("locales",[]))
     if spec.get("readme"):paths.append(folder/"README.md")
     if spec.get("test_files"):paths.append(folder/"tests"/"test_entry.py")
+    if spec.get("launcher"):paths.append(folder/(folder.name+".exe"))
     if spec.get("shortcut"):paths.append(folder/(folder.name+".lnk"))
     return paths
 
@@ -145,7 +146,7 @@ def scaffold(folder,layout,spec,exe,minimal=False,init_existing=False):
     _write_starter(folder,layout,spec,icon,minimal)
     from profiles import extras
     created=extras(folder,spec,exe)
-    return dict(launcher=next((str(p) for p in created if str(p).endswith(".lnk")),None),
+    return dict(launcher=next((str(p) for p in created if str(p).endswith((".exe", ".lnk"))),None),
                 entry=str((folder/"main.py").resolve()),layout=layout,profile=spec["profile"],
                 language=spec["language"],theme=spec["theme"],density=spec["density"],
                 capabilities=dict(ui=True,simulation=True,verification=True),

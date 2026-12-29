@@ -43,10 +43,11 @@ class Recorder:
         if path:
             target = Path(path).resolve()
         else:
-            from storage import DIR
-            directory = DIR["recordings"]
-            directory.mkdir(parents=True, exist_ok=True)
-            target = directory / datetime.now().strftime("samples-%Y%m%d-%H%M%S-%f.csv")
+            import secrets
+            import storage
+            directory = storage.app_path("recordings", offline_id=os.getenv("CORIG_OFFLINE_ID"))
+            stamp = datetime.now().strftime("samples-%Y%m%d-%H%M%S-%f")
+            target = directory / f"{stamp}-{secrets.token_hex(4)}.csv"
         if target.suffix.lower() != ".csv":
             raise ValueError("Recording requires a .csv path")
         if os.name == "nt":

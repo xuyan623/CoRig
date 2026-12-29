@@ -7,6 +7,12 @@ file(TO_CMAKE_PATH "${PYTHON_EXE}" PYTHON_PATH)
 set(WV "${CMAKE_CURRENT_SOURCE_DIR}/../build/deps/webview/build/native")
 add_executable(corig main.cpp)
 add_executable(portable main.cpp)
+# Self-contained development launcher: no WebView, Python or installer linked into each project.
+add_executable(project_entry WIN32 project.cpp)
+target_compile_features(project_entry PRIVATE cxx_std_20)
+target_compile_definitions(project_entry PRIVATE UNICODE _UNICODE NOMINMAX)
+target_compile_options(project_entry PRIVATE /utf-8 /W4 /permissive-)
+set_property(TARGET project_entry PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 foreach(target corig portable)
   # Shells must wait for the CLI. GUI products reuse the same Unicode entry point.
   target_link_options(${target} PRIVATE /ENTRY:wWinMainCRTStartup)

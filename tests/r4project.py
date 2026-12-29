@@ -95,7 +95,7 @@ link_dir = out / "link-existing"
 link_dir.mkdir()
 existing_link = link_dir / (link_dir.name + ".lnk")
 existing_link.write_bytes(b"keep-link")
-status, body = failed("new", link_dir, "--minimal", "--init-existing")
+status, body = failed("new", link_dir, "--minimal", "--init-existing", "--set", "shortcut=true")
 assert status == 1 and ".lnk" in body["error"] and existing_link.read_bytes() == b"keep-link", body
 assert sorted(p.name for p in link_dir.iterdir()) == [existing_link.name]
 

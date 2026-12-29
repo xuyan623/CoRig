@@ -283,6 +283,14 @@ struct Surface
 
     void dispatch(const string &line)
     {
+        if (line == "keep-open" && !owner) {
+            closing = false;
+            return;
+        }
+        if (line == "detach" && !owner) {
+            PostQuitMessage(0);
+            return;
+        }
         // Share a private mapping with the worker. JavaScript receives read-only access
         // and a numeric subscription id, never a process handle or mapping name.
         if (line.starts_with("stream "))
@@ -568,8 +576,9 @@ static LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM w, LPARAM l)
             if (!surface->closing)
             {
                 surface->closing = true;
-                surface->send("close\n");
-                SetTimer(window, 2, 3000, nullptr);
+                // The worker decides whether it is safe to stop. Its process handle
+                // already ends our message loop on exit, including a worker crash.
+                surface->send("request-close\n");
             }
             return 0;
         case failed:
@@ -596,6 +605,98 @@ static wstring quote(const wstring &arg)
         result += ch;
     }
     return result.append(slashes * 2, L'\\') + L'"';
+}
+
+static int runSurface(HINSTANCE instance, bool hidden, Surface &surface)
+{
+    // Group developer windows by project and keep the packaged EXE's own identity.
+    wchar_t appId[129]{}, iconPath[32768]{};
+    const DWORD length = GetEnvironmentVariable(L"CORIG_GROUP", appId, 129);
+    if (length && length < 129)
+        SetCurrentProcessExplicitAppUserModelID(appId);
+    const DWORD size = GetEnvironmentVariable(L"CORIG_ICON", iconPath, 32768);
+    auto icon = [&](int metric) {
+        const int pixels = GetSystemMetrics(metric);
+        HICON result = nullptr;
+        if (size && size < 32768)
+            result = static_cast<HICON>(LoadImage(nullptr, iconPath, IMAGE_ICON, pixels, pixels, LR_LOADFROMFILE));
+        return result ? result : static_cast<HICON>(
+            LoadImage(instance, MAKEINTRESOURCE(1), IMAGE_ICON, pixels, pixels, LR_SHARED));
+    };
+    WNDCLASSEX wc{};
+    wc.cbSize = sizeof(wc);
+    wc.hInstance = instance;
+    wc.lpfnWndProc = procedure;
+    wc.lpszClassName = L"CoRigSurface";
+    wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
+    wc.hIcon = icon(SM_CXICON);
+    wc.hIconSm = icon(SM_CXSMICON);
+    if (!RegisterClassEx(&wc))
+        return 1;
+    surface.hidden = hidden;
+    // Size in logical pixels so the initial dashboard also fits on high-DPI displays.
+    RECT work{};
+    if (!SystemParametersInfo(SPI_GETWORKAREA, 0, &work, 0))
+        return 1;
+    const int dpi = GetDpiForSystem();
+    const int width = min<int>(MulDiv(1024, dpi, 96), work.right - work.left);
+    const int height = min<int>(MulDiv(660, dpi, 96), work.bottom - work.top);
+    surface.window = CreateWindow(wc.lpszClassName, L"CoRig", WS_OVERLAPPEDWINDOW,
+                                  (work.left + work.right - width) / 2,
+                                  (work.top + work.bottom - height) / 2,
+                                  width, height, nullptr, nullptr, instance, nullptr);
+    if (!surface.window)
+        return 1;
+    const BOOL dark = TRUE;
+    DwmSetWindowAttribute(surface.window, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
+    SetWindowLongPtr(surface.window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&surface));
+    SetTimer(surface.window, tick, 16, nullptr);
+    int result = 0;
+    bool running = true;
+    while (running && MsgWaitForMultipleObjects(1, &surface.worker, FALSE, INFINITE, QS_ALLINPUT) ==
+           WAIT_OBJECT_0 + 1)
+    {
+        MSG msg{};
+        while (PeekMessage(&msg, nullptr, 0, 0, PM_REMOVE))
+        {
+            if (msg.message == WM_QUIT) {
+                result = int(msg.wParam);
+                running = false;
+                break;
+            }
+            TranslateMessage(&msg);
+            DispatchMessage(&msg);
+        }
+    }
+    for (auto &[name, child] : surface.children) {
+        if (child->controller) child->controller->Close();
+        DestroyWindow(child->window);
+    }
+    if (surface.controller)
+        surface.controller->Close();
+    DestroyWindow(surface.window);
+    return result;
+}
+
+// The runtime passes a restricted, inherited handle to itself. No PID lookup,
+// named rendezvous, or user-accessible connection to an existing device worker.
+static int attachSurface(HINSTANCE instance, const fs::path &root, const wchar_t *mode, const wchar_t *handle)
+{
+    if (wstring(mode) != L"hidden" && wstring(mode) != L"desktop") return 1;
+    wchar_t *end{};
+    auto raw = wcstoull(handle, &end, 10);
+    if (!raw || *end) return 1;
+    Handle parent(reinterpret_cast<HANDLE>(raw), CloseHandle);
+    if (WaitForSingleObject(parent.get(), 0) != WAIT_TIMEOUT) return 1;
+    Surface surface;
+    surface.worker = parent.get();
+    surface.themeScript = root / "web/theme.js";
+    surface.output.reset(GetStdHandle(STD_INPUT_HANDLE));
+    surface.input.reset(GetStdHandle(STD_OUTPUT_HANDLE));
+    for (HANDLE pipe : {surface.output.get(), surface.input.get()})
+        if (GetFileType(pipe) != FILE_TYPE_PIPE || !SetHandleInformation(pipe, HANDLE_FLAG_INHERIT, 0)) return 1;
+    if (!SetHandleInformation(parent.get(), HANDLE_FLAG_INHERIT, 0)) return 1;
+    return runSurface(instance, wstring(mode) == L"hidden", surface);
 }
 
 static int launch(HINSTANCE instance, bool host, bool hidden, const fs::path &python, const fs::path &root, wstring command)
@@ -668,67 +769,7 @@ static int launch(HINSTANCE instance, bool host, bool hidden, const fs::path &py
             TerminateProcess(process.get(), 1);
             return 1;
         }
-        // Group developer windows by project and keep the packaged EXE's own identity.
-        wchar_t appId[129]{}, iconPath[32768]{};
-        const DWORD length = GetEnvironmentVariable(L"CORIG_GROUP", appId, 129);
-        if (length && length < 129)
-            SetCurrentProcessExplicitAppUserModelID(appId);
-        const DWORD size = GetEnvironmentVariable(L"CORIG_ICON", iconPath, 32768);
-        auto icon = [&](int metric) {
-            const int pixels = GetSystemMetrics(metric);
-            HICON result = nullptr;
-            if (size && size < 32768)
-                result = static_cast<HICON>(LoadImage(nullptr, iconPath, IMAGE_ICON, pixels, pixels, LR_LOADFROMFILE));
-            return result ? result : static_cast<HICON>(
-                LoadImage(instance, MAKEINTRESOURCE(1), IMAGE_ICON, pixels, pixels, LR_SHARED));
-        };
-        WNDCLASSEX wc{};
-        wc.cbSize = sizeof(wc);
-        wc.hInstance = instance;
-        wc.lpfnWndProc = procedure;
-        wc.lpszClassName = L"CoRigSurface";
-        wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
-        wc.hIcon = icon(SM_CXICON);
-        wc.hIconSm = icon(SM_CXSMICON);
-        if (!RegisterClassEx(&wc))
-            return 1;
-        surface.hidden = hidden;
-        // Size in logical pixels so the initial dashboard also fits on high-DPI displays.
-        RECT work{};
-        if (!SystemParametersInfo(SPI_GETWORKAREA, 0, &work, 0))
-            return 1;
-        const int dpi = GetDpiForSystem();
-        const int width = min<int>(MulDiv(1024, dpi, 96), work.right - work.left);
-        const int height = min<int>(MulDiv(660, dpi, 96), work.bottom - work.top);
-        surface.window = CreateWindow(wc.lpszClassName, L"CoRig", WS_OVERLAPPEDWINDOW,
-                                      (work.left + work.right - width) / 2,
-                                      (work.top + work.bottom - height) / 2,
-                                      width, height, nullptr, nullptr, instance, nullptr);
-        if (!surface.window)
-            return 1;
-        const BOOL dark = TRUE;
-        DwmSetWindowAttribute(surface.window, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
-        SetWindowLongPtr(surface.window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&surface));
-        SetTimer(surface.window, tick, 16, nullptr);
-        while (MsgWaitForMultipleObjects(1, &pi.hProcess, FALSE, INFINITE, QS_ALLINPUT) ==
-               WAIT_OBJECT_0 + 1)
-        {
-            MSG msg{};
-            while (PeekMessage(&msg, nullptr, 0, 0, PM_REMOVE))
-            {
-                if (msg.message == WM_QUIT)
-                    return 1;
-                TranslateMessage(&msg);
-                DispatchMessage(&msg);
-            }
-        }
-        for (auto &[name, child] : surface.children) {
-            if (child->controller) child->controller->Close();
-            DestroyWindow(child->window);
-        }
-        if (surface.controller)
-            surface.controller->Close();
-        DestroyWindow(surface.window);
+        if (runSurface(instance, hidden, surface)) return 1;
     }
     else
         WaitForSingleObject(process.get(), INFINITE);
@@ -782,7 +823,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
         fs::path path;
         ~UninstallStage(){ if(!path.empty()){ error_code ec; fs::remove_all(path,ec); } }
     } stage;
-    if ((argc==2 || (argc==3 && wstring(argv[2])==L"--gui")) && wstring(argv[1])==L"uninstall" && root!=fs::path(exe).parent_path()) {
+    // A read-only removal plan must not count its own interpreter as a live application.
+    bool removal = argc>=2 && wstring(argv[1])==L"uninstall" && root!=fs::path(exe).parent_path();
+    for(int i=2;removal && i<argc;++i) {
+        const wstring option(argv[i]);
+        removal = option==L"--gui" || option==L"--check" || option==L"--remove-skills" || option==L"--remove-settings";
+    }
+    if (removal) {
         try {
             unsigned long long id{};
             if (BCryptGenRandom(nullptr,reinterpret_cast<PUCHAR>(&id),sizeof(id),BCRYPT_USE_SYSTEM_PREFERRED_RNG)) return 1;
@@ -798,6 +845,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     Handle lease(CreateFile((root/L"VERSION").c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr),CloseHandle);
     const auto python = root / L"runtime" / L"python.exe";
 #endif
+    if (argc == 4 && wstring(argv[1]) == L"--surface") {
+        if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) return 1;
+        int result = attachSurface(instance, root, argv[2], argv[3]);
+        LocalFree(argv);
+        CoUninitialize();
+        return result;
+    }
     if(!host) {
         try {
             if(auto result=fast::run(root,argc,argv))return *result;

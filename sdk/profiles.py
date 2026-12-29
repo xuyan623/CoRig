@@ -11,7 +11,7 @@ from lifecycle import atomic
 BASE=ROOT/"profiles"
 BUILTINS={
     "quick":dict(language="zh-CN",theme="dark",density="compact",layout="workbench",icon="default",
-                 shortcut=True,readme=False,test_files=False,theme_switch=False,locales=[],portable=False,
+                 launcher=True,shortcut=False,readme=False,test_files=False,theme_switch=False,locales=[],portable=False,
                  archive=False,verification="essential",output="",git=False),
     "tool":dict(extends="quick",readme=True,verification="standard"),
     "portable":dict(extends="tool",portable=True,archive=True,verification="delivery"),
@@ -41,16 +41,16 @@ def resolve(name=None,changes=None):
     """Collect inherited values first. User overrides never mutate the official baseline."""
     name=valid(name or default())
     path=BASE/(name+".json")
-    if name in BUILTINS:
-        spec=BUILTINS[name].copy()
-        if path.exists(): spec.update(json.loads(path.read_bytes()))
-    else:
-        spec=json.loads(path.read_bytes())
-    parent=spec.pop("extends",None)
+    base=BUILTINS.get(name,{})
+    saved=json.loads(path.read_bytes()) if path.exists() or name not in BUILTINS else {}
+    parent=saved.pop("extends",base.get("extends"))
     if parent and (parent not in BUILTINS or parent==name or (name in BUILTINS and parent!=BUILTINS[name].get("extends"))): raise ValueError("Invalid profile base")
     values=resolve(parent) if parent else {}
-    values.update(spec)
-    values.update(changes or {})
+    values.update({k:v for k,v in base.items() if k!="extends"})
+    for patch in (saved, changes or {}):
+        # Legacy shortcut-only profiles must not silently gain a new executable.
+        if "shortcut" in patch and "launcher" not in patch: values["launcher"]=False
+        values.update(patch)
     values.pop("profile",None)
     for key,value in values.items():
         if key not in BUILTINS["quick"] or type(value)!=type(BUILTINS["quick"][key]):
@@ -107,6 +107,7 @@ def commands(cmds):
     enhance=cmds.add_parser("enhance",help="Add selected files to an existing project without overwriting")
     enhance.add_argument("folder",type=Path)
     enhance.add_argument("--locale",action="append",choices=("zh-CN","en-US"),default=[])
+    enhance.add_argument("--launcher",action="store_true",help="Add a local project EXE without replacing files")
     enhance.add_argument("--shortcut",action="store_true")
     enhance.add_argument("--readme",action="store_true")
     enhance.add_argument("--test-files",action="store_true")
@@ -120,6 +121,8 @@ def extras(folder,options,exe):
     import catalog
     result=[]
     entry=catalog.project_entry(folder)
+    if options.get("launcher"):
+        result.append(desktop.project_launcher(exe,folder))
     if options.get("shortcut"):
         link=folder/(folder.name+".lnk")
         if not link.exists(): result.append(desktop.shortcut(exe,entry,link)["shortcut"])
@@ -197,7 +200,7 @@ def execute(o,exe):
             if dest.resolve()!=dest: raise ValueError("Linked icon path")
             with dest.open("xb") as f: f.write(o.icon.read_bytes())
         if props: path.write_text(body,"utf8")
-        return dict(created=extras(folder,dict(shortcut=o.shortcut,readme=o.readme,test_files=o.test_files,locales=o.locale),exe))
+        return dict(created=extras(folder,dict(launcher=o.launcher,shortcut=o.shortcut,readme=o.readme,test_files=o.test_files,locales=o.locale),exe))
     if o.base and (o.operation not in ("create","resolve") or (o.operation=="resolve" and o.name)):
         raise ValueError("Use --from for create or resolve without a second profile")
     if o.operation=="list": return dict(default=default(),profiles=names())

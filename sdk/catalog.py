@@ -655,7 +655,54 @@ def project_hash(folder: Path) -> str:
     return digest.hexdigest()
 
 
-def bundle(entry: Path, output: Path, *, editable: bool = False) -> dict:
+def transfer_materials(source, materials):
+    """Omit working data even when it lives under an automatically collected asset tree."""
+    from storage import application_folders
+    root = source.parent
+    config = project_settings(root)
+    # Never distribute a machine-local configuration or rewrite the user's TOML in place.
+    def validate(value, key):
+        field = re.sub("[-_]", "", key.rsplit(".", 1)[-1]).casefold()
+        if field.endswith(("password", "token", "secret", "apikey", "privatekey", "authkey", "credentials")):
+            raise ValueError(f"Remove private settings before delivery: {key}")
+        if isinstance(value, dict):
+            for field, child in value.items():
+                validate(child, key+"."+field)
+        elif isinstance(value, list):
+            for child in value:
+                validate(child, key)
+        elif isinstance(value, str):
+            if (Path(value).anchor or value.startswith(("~/", "~\\")) or re.search(r"%[A-Za-z_][A-Za-z0-9_]*%",value)
+                    or ".." in Path(value).parts and key != "python.paths"):
+                raise ValueError(f"Use a portable relative path before delivery: {key}")
+    for key, value in config.items():
+        validate(value, key)
+    ignored = {root/name for name in ("dist", "logs", ".cache", "data", "config")}
+    ignored.update((application_folders(source, config) or {}).values())
+    kept = {}
+    for name, path in materials.items():
+        if name == "corig.toml" or (not any(path.is_relative_to(folder) for folder in ignored)
+                                  and not private_file(Path(name))):
+            kept[name] = path
+    required = [*config.get("build",{}).get("include",[]), config.get("app",{}).get("icon")]
+    for name in filter(None, required):
+        if (private_file(Path(name)) or ((root/name).is_file() and name not in kept)
+                or any((root/name).is_relative_to(folder) for folder in ignored)):
+            raise ValueError("Declared material conflicts with private application data: "+name)
+    return kept
+
+
+def private_file(path):
+    """Common credential files and old local products are not distribution assets."""
+    name = path.name.casefold()
+    return (any(part.casefold() in {"keys", "credentials", "secrets", ".ssh", ".aws", ".cache", "dist"}
+                for part in path.parts[:-1])
+            or name in {"credentials", "id_rsa", "id_ed25519", "secrets", ".env", ".netrc", ".npmrc"}
+            or name.startswith((".env.", "credentials.", "secrets.")) or ".local." in name
+            or path.suffix.lower() in {".pem", ".p12", ".pfx", ".key", ".log", ".lnk", ".exe", ".zip"})
+
+
+def bundle(entry: Path, output: Path, *, editable: bool = False, transfer=False) -> dict:
     """Stage a single Python entry plus transitive resource materials for the builder."""
     source = project_entry(entry)
     output = output.resolve()
@@ -669,6 +716,8 @@ def bundle(entry: Path, output: Path, *, editable: bool = False) -> dict:
         if Path(entry_name).name != entry_name or not entry_name.endswith(".py"):
             raise ValueError("Invalid editable entry")
     materials = project_files(source, output)
+    if transfer:
+        materials = transfer_materials(source, materials)
     graph=resource_graph(source,materials)
     output.parent.mkdir(parents=True, exist_ok=True)
     versions = {}
@@ -687,6 +736,8 @@ def bundle(entry: Path, output: Path, *, editable: bool = False) -> dict:
             python.update(info["python"])
             copied=copy_package(folder,info,packages/name,False)
             if not copied.issubset(graph):raise ValueError("Resource dependencies changed during packaging")
+        if transfer and any(private_file(p.relative_to(packages)) for p in packages.rglob("*") if p.is_file()):
+            raise ValueError("Remove private files from declared resource assets before delivery")
         lock = ['format = 2', f'project_sha256 = "{project_hash(dest)}"', f'entry_sha256 = "{sha256((dest / entry_name).read_bytes()).hexdigest()}"',
                 f'resources_sha256 = "{fingerprint(packages)}"', '', '[resources]']
         lock.extend(f'{k} = "{v}"' for k, v in sorted(versions.items()))
