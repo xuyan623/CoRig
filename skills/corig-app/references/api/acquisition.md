@@ -1,0 +1,48 @@
+# 采集与信号
+
+按需运行 `corig describe 全限定名 --knowledge` 查看参数、约束及验证步骤。
+
+- `cli.demo` · 在 demo 实例上把演示时间推进指定毫秒
+- `resource.float_decoder` · 把按帧对齐的小端 float32 字节流解码为等宽多通道 SampleStream
+- `runtime.Channels` · 命名波形通道集：在离线时钟或实况单调时间下取一致帧
+- `runtime.Channels.advance` · 推进离线虚拟时间并刷新全通道采样
+- `runtime.Channels.attach` · 把本通道集绑到一个 App 以跟随其时间来源
+- `runtime.Channels.inject` · 覆盖指定通道读数，直到 recover
+- `runtime.Channels.recover` · 移除指定通道或全部覆盖值
+- `runtime.Channels.state` · 取一帧一致读数：各通道值、应用的覆盖、已用时间与故障名
+- `runtime.SampleStream` · 定宽数值批流：以 channels 与不可变 Samples 批次在进程内扇出样本
+- `runtime.SampleStream.publish` · 发布一个 Samples 批次并同步扇出给订阅者（继承自 Stream）
+- `runtime.SampleStream.state` · 读流的通道数与订阅计数（覆盖 Stream.state，增加 channels）
+- `runtime.SampleStream.subscribe` · 订阅 Samples 批次流并取得退订句柄（继承自 Stream）
+- `runtime.Samples` · 不可变样本批次值对象：一批同帧多行数值样本及其序号与接收时刻
+- `runtime.Signal` · 单读数或 Group 一列的信号源：单位固定，发布标量或整帧数值并供多视图共享同一原始信号
+- `runtime.Signal.close` · 清空本信号订阅者，停止向外扇出
+- `runtime.Signal.expired` · 按到达时刻与过期阈值判断当前值是否过期
+- `runtime.Signal.publish` · 同步扇出已构建的 Samples batch 给当前订阅者（继承自 Stream，push 内部调用）
+- `runtime.Signal.push` · 发布一个标量值：更新自身状态/批次并同步扇出给订阅者
+- `runtime.Signal.state` · 返回信号元数据与当前值快照（含过期判定）
+- `runtime.Signal.subscribe` · 订阅本信号的 Samples 批次并取得退订句柄（继承自 Stream）
+- `runtime.Signal.to_raw` · 把显示单位输入反算回信号原始（设备）单位，供应用层在写入前校验
+- `runtime.Simulation` · 确定性时钟服务：以采样回调按虚拟毫秒生成读数
+- `runtime.Simulation.advance` · 把虚拟时钟前进指定毫秒并刷新全部读数
+- `runtime.Simulation.inject` · 把指定读数临时覆盖为故障值，直到显式恢复
+- `runtime.Simulation.recover` · 移除一个或全部注入覆盖，恢复采样值
+- `runtime.Simulation.state` · 读取当前一致的虚拟读数帧与故障覆盖清单
+- `runtime.Stream` · 泛型进程内同步扇出基类：组合期绑定订阅者、按批发布给全部当前订阅者
+- `runtime.Stream.publish` · 把一批次同步分发给调用开始时快照中的全部当前订阅者
+- `runtime.Stream.state` · 读当前订阅者计数（公开观察契约的只读状态）
+- `runtime.Stream.subscribe` · 登记一个批次回调并返回其专属退订句柄
+- `runtime.channels` · 便捷构造 Channels 的关键字工厂函数
+- `runtime.signal` · 创建标量采样通道并登记到应用，供读数、订阅与显示共用
+- `runtime.signals.Series` · 把同一 Group 的多个 Signal 字段投影为一路数值 SampleStream（字段顺序在前、字段内通道顺序在后）
+- `runtime.signals.Series.publish` · 同步向当前订阅者扇出一个 Samples 批次（继承自 Stream，通常由 sample 内部调用）
+- `runtime.signals.Series.sample` · Group listener 回调：把各字段当前帧投影为一行并同步发布（自动触发，不手工调用）
+- `runtime.signals.Series.state` · 读投影流的通道数与订阅计数（继承 SampleStream.state）
+- `runtime.signals.Series.subscribe` · 订阅投影 Samples 批次并取得退订句柄（继承自 Stream）
+- `runtime.signals.register_unit` · 在本进程注册一对可逆线性单位换算（source 与 target 双向）
+- `runtime.signals.scale` · 查 source 到 target 的显示换算因子（已注册单位或内置单位对）
+- `runtime.sine` · 生成正弦采样回调：offset + amplitude*sin(2π(frequency*秒+phase))
+- `runtime.telemetry.Snapshot` · 只读轮询 HTTP JSON 快照的单生产者邮箱：界面与逻辑只读最新一份完整对象
+- `runtime.telemetry.Snapshot.close` · 停止后续轮询重试，但不等未决请求返回
+- `runtime.triangle` · 生成三角波采样回调，从低值起升至高值后回落
+- `ui.telemetry` · 把资源多个状态字段排成紧凑的响应式读数带

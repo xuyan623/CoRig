@@ -80,6 +80,7 @@ def commands(cmds, packaged):
     describe.add_argument("--guide",action="store_true",help="Include an executable recipe or dependency-aware fragment; guide_kind distinguishes them")
     detail_help={"brief":"Return the compact core projection when present: name, imports, requires, signature, help, behavior, units, conditions, choices, limitations, returns, lifecycle, events, actions, state_access, example; use --contract or named detail flags for full detail",
                  "contract":"Return the complete public contract with all supported detail fields",
+                 "knowledge":"Show development contracts for ui.*, runtime.*, resource.* and cli.*",
                  "events":"List public callback/action names",
                  "examples":"Include the short public example expression",
                  "limitations":"Include restrictions, rejected values and recommended alternatives",
@@ -1278,8 +1279,10 @@ def preview_ui(o,exe,start,request):
             if exercise or temporary is not None:
                 result["steps"]=steps
             if cache_key and result["verdict"]=="passed":
-                from lifecycle import atomic
+                from hashlib import sha256
+                from lifecycle import atomic, record_setting
                 atomic(cache_key,result)
+                record_setting(cache_key,sha256(json.dumps(result).encode()).hexdigest())
             return result
         finally:
             request(info["app"],op="stop")

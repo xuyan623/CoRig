@@ -7,7 +7,7 @@ description: 显式 Tool，创建可长期复用的本地工具。仅用于用�
 
     REQUIRE 新建且用户明确选择本规格，禁止按措辞推断
     IF 已有工程 → 停止，保留原配置并确认修改目标
-    SELECT --profile tool，显式 --set 覆盖：DEFAULT 保留可编辑入口、快捷方式和使用说明
+    SELECT --profile tool，显式 --set 覆盖：DEFAULT 保留可编辑入口、本机工程 EXE和使用说明
     BUILD 按[新建](../corig-create/SKILL.md)执行，直接传入已选规格，只实现尚缺业务；官方完整能力直接组合，缺调用知识用紧凑能力查询 corig describe 名称 [名称 ...] --brief --guide（空格并列多目标、逐项判断），部分覆盖复用现有资源并补业务或公开自定义
     IF 有持久数据 → 区分可丢弃缓存、按次记录和跨启动持久数据；检查保存、跨启动重开和读取，连续记录用 History.append、覆盖用 replace=True，避免覆盖或破坏用户数据
     IF 失败 → 按结构化错误定位修正并复查受影响范围，不隐藏警告或破坏旧数据

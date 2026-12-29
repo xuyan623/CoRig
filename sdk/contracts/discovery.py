@@ -5,14 +5,39 @@ from functools import lru_cache
 
 import catalog
 from contracts.examples import RECIPES, EXAMPLES, runnable
-from contracts.schema import contract, source_import, RESOURCE_SPECS, _resource_requires
+from contracts.schema import contract, source_import, RESOURCE_SPECS, _resource_requires, development_index
+
+
+def _bindings(kind, symbols):
+    """Resolve the generated SDK routes only. Never load project modules or invoke properties."""
+    from importlib import import_module
+    if symbols is None:
+        symbols = ((k, row.get("symbol")) for k,row in development_index().items())
+    result = {}
+    for key, symbol in symbols:
+        if not key.startswith(kind+"."):
+            continue
+        module, path = symbol.split(":")
+        if module.split(".")[0] != "corig" or any(not n.isidentifier() or n.startswith("_")
+                for n in (module+"."+path).split(".")):
+            raise ValueError(f"Invalid SDK binding: {key}")
+        obj = import_module(module)
+        for part in path.split("."):
+            member = inspect.getattr_static(obj, part)
+            if isinstance(member, property):
+                obj = member.fget
+            elif isinstance(member, (classmethod, staticmethod)):
+                obj = getattr(obj, part)
+            else:
+                obj = member
+        result[key.partition(".")[2]] = obj
+    return result
 
 
 @lru_cache(maxsize=1)
-def runtime_api():
+def runtime_api(symbols=None):
     """Discover public SDK models and operations. Hints never declare membership."""
-    import corig
-    from corig import App,ui,series,services,traffic,alarms,replay,signals,streams,tasks,components,monitoring,simulation
+    from corig import App,ui,series,simulation
     from corig.series import Series
     from corig.traffic import Terminal,TerminalBuffer,FrameLog,Loopback
     from corig.replay import History
@@ -47,7 +72,7 @@ def runtime_api():
         History.append:('history.append("trace.csv", 1.0, {"V": 1.0}, units={"V": "V"})',"Create or append one sparse sample without replacing existing rows; failures keep prior data."),
         History.load:('selection = history.load("trace.csv", start=1, end=2)',"Reopen recorded rows into a selection; tolerates an unterminated incomplete final fragment."),
         Series.stats:('history.stats("speed",start=1,end=3)',"Raw samples."),
-        App:("app = App('Monitor')","Use one owner per device."),
+        App:("app = App('Monitor')","Use one owner per device. tab_close='desktop' keeps the worker on tab close; can_stop must return True to allow a requested stop."),
         App.service:("service = app.service('sensor', live=Sensor, demo=Demo, preview=Preview)","No fallback to live. Poll runs on a worker only in live mode."),
         App.series:("history = app.series({'speed':'rpm'}); app.show(ui.plot(history))","Strictly increasing seconds per channel. None marks a gap."),
         App.transaction:("tx = app.transaction(send, target=current, timeout=2, on_done=done, on_error=failed)","Dispatch on the app thread. ACK does not confirm readback."),
@@ -59,36 +84,27 @@ def runtime_api():
         series.HistoryChart:("chart = history.view(name=\"chart\").device","Public controller and state owner for one Series.view placement; configure/channels/zoom/pause/resume/follow/bind mutate this view only. Read chart.state()[\"data\"] or chart.read() for the viewport frame."),
 
     }
-    # Only trusted SDK modules participate. Never import project drivers to inspect them.
-    owners={App:"",Series:"series",ui.ParameterBatch:"ParameterBatch",ui.ParameterGrid:"ParameterGrid",ui.Parameters:"Parameters"}
-    for module in (corig,series,services,traffic,alarms,replay,signals,streams,tasks,components,monitoring,simulation):
-        for key,cls in inspect.getmembers(module,inspect.isclass):
-            if cls.__module__!=module.__name__ or not key[0].isupper() or getattr(cls,"_is_protocol",False):
-                continue
-            name="signals.Series" if cls is signals.Series else key
-            owners.setdefault(cls,name)
-    entries={"parameter_grid":ui.ParameterGrid.connect}
-    for owner,prefix in owners.items():
-        if owner is not Series:entries[prefix or "App"]=owner
-        for key,fn in inspect.getmembers(owner,inspect.isfunction):
-            if not key.startswith("_"):
-                entries[f"{prefix}.{key}" if prefix else key]=fn
-    # Module-level simulation helpers are public factories/callables, not classes.
-    entries.update(channels=simulation.channels,sine=simulation.sine,triangle=simulation.triangle)
-    # App.series is the factory. Its return type has a separate qualified identity.
-    entries["series.Series"]=Series
+    entries = _bindings("runtime", symbols)
     def fallback(fn):
         signature=str(inspect.signature(fn)).replace("\n"," ")
         return "# "+fn.__qualname__+signature
     return {name:(fn,*hints.get(fn,(fallback(fn),inspect.getdoc(fn) or "")))
             for name,fn in entries.items()}
 
+def property_of(fn):
+    """A descriptor is a value read, not a callable or an application action."""
+    import sys
+    cls, sep, attr=fn.__qualname__.partition(".")
+    if sep:
+        owner=getattr(sys.modules[fn.__module__],cls,None)
+        descriptor=inspect.getattr_static(owner,attr,None)
+        if isinstance(descriptor,property) and descriptor.fget is fn:return descriptor
 
-def ui_api():
-    """Public factories are discoverable even before an optional guide is written."""
-    from corig import ui
-    return {k:v for k,v in vars(ui).items() if not k.startswith("_") and (k[0].islower() or k=="Style")
-            and callable(v) and getattr(v,"__module__","") in ("corig.ui","corig.monitoring")}
+
+
+def ui_api(symbols=None):
+    """Expose the same public facade as the build-time static walk."""
+    return _bindings("ui", symbols)
 
 
 def ui_row(name,fn):
@@ -98,7 +114,8 @@ def ui_row(name,fn):
     if name=="file":
         events.extend(k for k in ("on_change","set_value") if k not in events)
     if name=="plot":
-        controller=sorted(k.partition(".")[2] for k in runtime_api() if k.startswith("HistoryChart."))
+        from corig.series import HistoryChart
+        controller=sorted(runtime_events(HistoryChart))
         events=list(dict.fromkeys(controller))
     elif name=="scope":
         events=list(dict.fromkeys(a for a in RESOURCE_SPECS.get("waveform",{}).get("actions",[])
@@ -153,7 +170,7 @@ def resource_row(name,project):
                                         "description":"Atomically update channel labels, explicit colors and visible keys."})
         methods.setdefault("channel_meta",{"signature":"()",
                                            "description":"Return cached compact JSON channel metadata: keys, names, colors (valid explicit colors only), cleared color keys, visible and revisions."})
-    constructor=methods.get("__init__") or methods.get("__new__") or {}
+    constructor=methods.get("__new__") or methods.get("__init__") or {}
     spec=RESOURCE_SPECS.get(name,{})
     fallback=("Native SDK 2 instrument: requires the packaged component, explicit connect and compatible hardware; check views and options before replacing with Web controls."
               if info.get("instruments") else "Resource methods and connection state depend on the installed driver and explicit open/close.")
@@ -199,6 +216,9 @@ def runtime_events(fn):
 def lookup(raw,ui,runtime,resources,project):
     """Resolve explicit namespaces first. A bare name prefers an existing UI factory."""
     head,sep,tail=raw.partition(".")
+    if head=="cli" and sep and raw in development_index():
+        item=development_index()[raw]
+        return "cli",dict(name=tail,signature=item["signature"],help=item["intent"],example=item["example"])
     prefix=head if sep and head in ("ui","App","resource","runtime","simulation") else ""
     name=tail if prefix else raw
     if prefix=="runtime" and name.startswith("simulation."):
@@ -221,6 +241,12 @@ def lookup(raw,ui,runtime,resources,project):
     simulation_function=prefix=="simulation" and name in runtime and getattr(runtime[name][0],"__module__","")=="corig.simulation"
     if (prefix in ("","App","runtime") and name in runtime) or simulation_function:
         fn,example,limit=runtime[name]
+        prop=property_of(fn)
+        if prop is not None:
+            item = development_index()["runtime."+name]
+            return "runtime",dict(name=name,signature="",example=item["example"],events=[],
+                                  access="read-write" if prop.fset else "read-only",
+                                  limitations="Read as an attribute, not a method.",help=inspect.getdoc(fn) or item["intent"])
         return "runtime",dict(name=name,signature=str(inspect.signature(fn)),example=example,
                               limitations=limit,events=runtime_events(fn),help=inspect.getdoc(fn) or "")
     if prefix in ("","resource"):
@@ -243,7 +269,7 @@ def lookup(raw,ui,runtime,resources,project):
 
 DETAILS=("behavior","style","interaction","lifecycle","identity","category","aliases","state","actions","units",
          "presentation","composition","verification","imports","requires","provides","layout","offline",
-         "returns","state_access","conditions","choices","targets")
+         "returns","state_access","conditions","choices","targets","knowledge")
 
 
 def example_for(kind,row,owner=None):
@@ -305,6 +331,8 @@ def requested_fields(o,details):
         return None
     if getattr(o,"signature",False) and not getattr(o,"brief",False):
         return ["name","signature"]
+    if details==["knowledge"] and not chosen and not getattr(o,"brief",False) and not getattr(o,"guide",False):
+        return ["name","signature","knowledge"]
     if getattr(o,"brief",False):
         # Stable key order, omitted when the contract has no value. Generic styling is
         # deliberately absent: callers ask for --style/--contract only when needed.
@@ -314,7 +342,7 @@ def requested_fields(o,details):
         return ["name","signature",*details,"guide","guide_kind","imports","requires",*chosen]
 
 
-COMPACT_FIELDS=("name","imports","requires","signature","help","behavior","description","units",
+COMPACT_FIELDS=("name","imports","requires","signature","access","help","behavior","description","units",
                 "conditions","choices","limitations","returns","lifecycle","events","actions",
                 "state_access","example","guide","guide_kind")
 # These supplemental contract sections populate only compact keys that carry useful
@@ -436,8 +464,16 @@ def describe_names(o):
             if identity in seen:continue
             seen.add(identity)
             owner=runtime[name][0] if kind=="runtime" else ui.get(name) if kind=="ui" else None
-            if details:row.update(contract(name,row,details,kind,owner))
-            if getattr(o,"guide",False):
+            if details and kind!="cli":row.update(contract(name,row,details,kind,owner))
+            if "knowledge" in details:
+                item=development_index().get(kind+"."+name)
+                # An engineering project can shadow an official resource with unrelated code.
+                if kind=="resource" and catalog.find(name,project)[0].parent!=catalog.BUILTIN:
+                    item=None
+                if item:row["knowledge"]={k:v for k,v in item.items() if k!="signature"}
+            if kind=="cli" and getattr(o,"guide",False):
+                row.update(guide=row["example"],guide_kind="fragment")
+            elif getattr(o,"guide",False):
                 hint=(row.get("example") or "").strip()
                 recipe=example_for(kind,row,owner)
                 if brief and hint and not hint.startswith("#"):

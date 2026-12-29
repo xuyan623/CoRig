@@ -1,0 +1,126 @@
+# 波形与分析
+
+按需运行 `corig describe 全限定名 --knowledge` 查看参数、约束及验证步骤。
+
+- `resource.attitude` · 用极简飞机或 STL/OBJ 模型显示单个刚体的欧拉角/四元数姿态，仅姿态不含位置
+- `resource.curves` · 多通道实时曲线：给 SampleStream 时共享 Python 环形缓冲，给空时经 Station 用原生曲线仪器
+- `resource.sixdof` · 带位置的三维位姿显示：位置与欧拉角/四元数驱动 STL/OBJ 或方块模型，地面网格可选
+- `resource.waveform` · SampleStream 滚动波形显示：独立窗口与暂停/通道呈现，采集不随显示停止
+- `resource.xy` · 二维点显示：[x,y] 输入驱动点位置，激活与按压状态以颜色区分
+- `runtime.Alarms` · 有界告警跃迁记录：活跃告警集合独立于历史容量长期保留
+- `runtime.Alarms.acknowledge` · 确认当前这次发生，不消除告警条件
+- `runtime.Alarms.close` · 清空全部活跃告警与跃迁历史行
+- `runtime.Alarms.history` · 按条件筛选保留跃迁行，不确认也不删除活跃告警
+- `runtime.Alarms.state` · 读取由同一跃迁集派生的计数、活跃键、行与展示消息
+- `runtime.Alarms.state_summary` · 在行数多时省略完整行与消息的摘要状态
+- `runtime.Alarms.update` · 喂入某键当前是否激活，只在进入或恢复跃迁时记一行
+- `runtime.Group` · 成组行模型：稳定行标识、声明式信号列与选择状态
+- `runtime.Group.close` · 注销全部帧监听并关闭每列信号
+- `runtime.Group.select` · 替换或切换一行选择，当前选择不丢失底线
+- `runtime.Group.signal` · 在采样前声明一列信号并返回其 Signal 列对象
+- `runtime.Group.state` · 读取整组行值、元数据、选择、计数与过期列
+- `runtime.Group.state_summary` · 行数大时不物化逐行映射的摘要状态
+- `runtime.Group.update` · 整帧发布：校验全部列后一次性更新所有列并通知监听
+- `runtime.HistoryChart` · 一个 Series.view 放置的公共控制器与状态所有者：或自有视口、或共享 Selection，二者择一
+- `runtime.HistoryChart.bind` · 把现有 placement 原地换绑到另一 Series 或 Selection，视图身份不变
+- `runtime.HistoryChart.channels` · 设置可见通道集合（等价 configure(visible=keys)）
+- `runtime.HistoryChart.close` · 关闭面板动作表，截断渲染端 invoke 入口
+- `runtime.HistoryChart.configure` · 原子地更新通道标签、颜色与可见性（先全校验后统一应用）
+- `runtime.HistoryChart.encode_history` · 把面板状态帧编码为紧凑 JSON 包（渲染管线专用，按 data 身份缓存）
+- `runtime.HistoryChart.export` · 导出当前显式范围（可见通道、所选层、区间界）原始行 CSV
+- `runtime.HistoryChart.fft` · 把当前冻结观测替换为所选通道的单边频谱显示
+- `runtime.HistoryChart.follow` · 恢复跟随最新样本，可选设置新的 tail 跟随时长（秒）
+- `runtime.HistoryChart.invoke` · 渲染端按方法名调用面板已声明动作（JSON 载荷展开为回调参数）
+- `runtime.HistoryChart.pause` · 冻结本 placement 的观察（独立模式原子捕捉原始行）；恢复用 pause(False)
+- `runtime.HistoryChart.paused` · 判断该放置点当前是否显示冻结观测（暂停态）
+- `runtime.HistoryChart.png` · 保存工具栏 canvas 回传的 PNG 为用户选择的新文件
+- `runtime.HistoryChart.read` · 取渲染器消费的稳定视口帧（state()['data'] 的同源内容）
+- `runtime.HistoryChart.resume` · 恢复 live 观察，等价于 pause(False)
+- `runtime.HistoryChart.save` · 工具栏文件保存动作：按 kind 选文件并导出当前观测
+- `runtime.HistoryChart.select` · 选择本 placement 的 selected/reference 历史层（查看层本地状态）
+- `runtime.HistoryChart.selection` · 读取本放置点绑定的共享选区（未绑定时为 None）
+- `runtime.HistoryChart.source` · 读取当前数据源对象：链共享 Selection 或绑定的 Series
+- `runtime.HistoryChart.state` · 返回面板框架读取的包装状态（data 为 read 帧，invalid 为空）
+- `runtime.HistoryChart.stats` · 按当前显式范围（可见通道、所选层、区间界）计算原始统计
+- `runtime.HistoryChart.tail` · 读取实时跟随的时长（秒），未绑定 selection 时有效
+- `runtime.HistoryChart.visible_keys` · 读取当前可见通道键（显示顺序）
+- `runtime.HistoryChart.zoom` · 设置固定时间界（缩放），或以空参回到 live follow
+- `runtime.HistoryStats` · 只读表格模型：把 HistoryChart 的原始统计映射为 ui.table 行集合
+- `runtime.HistoryStats.close` · 无操作关闭，兼容统一资源清理协议
+- `runtime.HistoryStats.state` · 把 chart.stats() 映射为表格行（含标签/单位与格式化文本）
+- `runtime.Instrument` · 单个资源实例基类：保存配置，并按子类的 kind 在同包 plugin.json 中查 schema
+- `runtime.InstrumentView` · 某个仪器视图在单个放置点的视口状态：查询条件、几何缓存与轮询节拍
+- `runtime.InstrumentView.change` · 修改本放置点的查询（范围、相机、FFT 开关等），递增 revision 并使下一次轮询立即到期
+- `runtime.InstrumentView.display_frame` · 按轮询节拍读插件数值输出组帧（仅 terminal 与普通非受控键做有限的顶层字段删除，非通用脱敏），内容未变时返 None
+- `runtime.InstrumentView.mesh` · 按模型 identity 分页取全量几何（vertices 与 faces/triangles），之后按 identity 缓存复用
+- `runtime.Matrix` · 绑定 Group 的矩阵视图：选择与逐行操作确认共用同一目标检查
+- `runtime.Matrix.cancel` · 取消所有行操作当前待确认提示
+- `runtime.Matrix.close` · 仅取消待确认提示，不关闭底层 Group
+- `runtime.Matrix.invoke` · 对指定行执行指定序号操作，需要确认时两段式提交
+- `runtime.Matrix.select` · 改矩阵所辖 Group 的选择并清掉全部待确认
+- `runtime.Matrix.state` · 读取组状态加上每项操作的原因、确认提示与结果
+- `runtime.Matrix.state_summary` · 大矩阵时不逐行求值操作原因的有界摘要
+- `runtime.Package` · 加载可信 SDK 包或可编辑 plugin.json 目录，选定节点类型并保存配置
+- `runtime.Package.pack` · 把目录包声明的 Python 实现文件与共享模块打成新 .crpl 包（ZipFile 独占创建）
+- `runtime.Selection` · 一段原始区间与通道集的共享选择对象，供多个图表、统计与 CSV 导出保持同一范围
+- `runtime.Selection.channels` · 先校验后发布新的选择通道集（原地修改本 Selection）
+- `runtime.Selection.export` · 导出选择范围内原始行 CSV（长表，保留断点）
+- `runtime.Selection.rows` · 把选择渲染为按时间升序的原始长表行（保留来源与断点）
+- `runtime.Selection.stats` · 对选择内每通道计算原始统计（永不从显示分桶计算）
+- `runtime.Selection.zoom` · 改共享区间，或以空参恢复全时间线（原地修改本 Selection）
+- `runtime.Station` · 按名组建多个仪器并统一连线、挂视图、启停与调用动作的工位
+- `runtime.Station.call` · 调用已声明的节点动作、视图操作或 runtime 生命周期命令，向子进程请求并回结果
+- `runtime.Station.capture` · 截取主窗、命名窗或指定节点视图为 PNG 字节（走运行时屏幕请求，不截桌面）
+- `runtime.Station.close` · 先关子进程 stdin 并等其停机（超时强杀），再删除本工位临时包目录
+- `runtime.Station.connect` · 在启动前把 source.端口 连到 target.端口（有向线）
+- `runtime.Station.node` · 取某节点的缓存状态访问器与声明动作的部分应用函数，供上层周期 tick
+- `runtime.Station.run` · 以同标题与主题创建 App、挂上本 Station 后进入桌面与 CLI 服务循环
+- `runtime.Station.show` · 声明一个命名窗口的 panel/layout 布局规格，启动时挂载到运行时
+- `runtime.Station.start` · 把已选包复制到临时目录并拉起 instruments 子进程，注册节点与连线并（非预览时）启动服务
+- `runtime.Station.state` · 查询工位概览或单个实时节点的完整状态（含端口与生效配置）
+- `runtime.Station.view` · 为 Web 仪表盘挂一个数据驱动的视图放置点（插件负责采集与动作）
+- `runtime.alarms` · 注册有界报警迁移历史，供遥测与事件视图共用一份记录
+- `runtime.group` · 以组名登记一组稳定行标识，组内字段后续统一更新
+- `runtime.instruments.declarations` · 不加载 DLL，直接读 .crpl 包内 plugin.json 的原始插件声明
+- `runtime.instruments.layout` · 嵌套 row/column/grid/tabs 布局规格，字符串子项自动转为面板规格
+- `runtime.instruments.panel` · 声明一个命名实例的面板规格（选视图），多个面板可共享同一实例
+- `runtime.series` · 创建有界内存历史序列，供追加、统计、绘图与导出，且不要求可见图表
+- `runtime.series.Series` · Series 类本体：直接构造有界内存历史（常用工厂为 App.series，返回同一类型）
+- `runtime.series.append` · 向活动层追加一帧稀疏样本，缺测通道以 None 标记断点
+- `runtime.series.clear` · 清空活动层行，保留全部冻结段
+- `runtime.series.discard` · 删除一个未被当前选择或参照引用的冻结段以释放内存
+- `runtime.series.export` · 把原始点导出为 CSV（channel,time,value,unit）
+- `runtime.series.export_svg` · 把当前活动时间窗导出为 SVG，各单位独立缩放、参照层虚线
+- `runtime.series.from_csv` · 合并多个命名 CSV 文件到同一时钟，列名映射为通道，空单元格为断点
+- `runtime.series.read_state` · 按通道路径分页读取活动层全分辨率原始行，供 CLI 与运行时读取
+- `runtime.series.reading` · 取某通道最新值与最近一跳变化，不扫描全历史、不跨断点
+- `runtime.series.rotate` · 把活动层整体转入新冻结段并新建空活动层（不复制样本）
+- `runtime.series.samples` · 读取某通道全精度原始样本，或按像素宽读取包络样本
+- `runtime.series.segment` · 冻结命名快照，作为基线或参照层供对比（eviction 须显式 discard）
+- `runtime.series.select` · 设置活动选择层、参照层与活动时间区间，决定后续 state 查询的默认范围
+- `runtime.series.selection` · 在当前 Series 上创建共享区间选择对象，供多视图联动通道、区间、统计与导出
+- `runtime.series.spectrum` · 对等间隔无断点样本计算单边 FFT 幅值谱
+- `runtime.series.state` · 查询视口显示状态（像素包络），独立查询不改变活动选择
+- `runtime.series.state_summary` · 返回活动层摘要而不物化任何通道数组，适合大历史的概览读取
+- `runtime.series.stats` · 计算通道原始统计量（count/minimum/maximum/mean），只计非 None 值
+- `runtime.series.trim` · 删除活动层中严格早于给定时刻的样本
+- `runtime.series.view` · 在本 Series 上挂载一个独立历史图放置（独立 zoom/follow/冻结与本地层）
+- `ui.analysis` · 把过滤工具放在上方、结果区可纵向调整的分析工作台
+- `ui.diagnostics` · 把低频诊断读数收进抽屉，不占主界面工作区
+- `ui.events` · 只读显示资源公开列表字段中的事件文本，如告警消息列表
+- `ui.experiment` · 实验步骤侧栏与主工作区并排的实验工作台
+- `ui.history_channels` · 给 tools=False 的历史图外置通道显隐开关
+- `ui.history_stats` · 以紧凑只读表显示当前可见通道与选区的原始统计
+- `ui.history_toolbar` · 给 tools=False 的历史图外置暂停、自适应、跟随、导出、FFT 或通道开关
+- `ui.inspector` · 在窗口右侧放可滚动的检视面板，如选中对象详情
+- `ui.instrument` · 桌面窗口整屏布局：一个工作区加可选的紧凑工具条与状态条
+- `ui.matrix` · 为 Group 多行多列数据显示矩阵视图并绑定行选择与行操作
+- `ui.meters` · 为 Series 历史的每个通道显示最新读数、趋势方向和阈值音调
+- `ui.metrics` · 把一组读数或控件排成可换行的紧凑指标带
+- `ui.monitor` · 上方实时读写指标、下方全宽显示区的监视工作台
+- `ui.plot` · 绘制单个 Series 历史、实时 Signal 字段或分组 Signal 字段的曲线
+- [ui.scope](scope.md) · 同一时间轴上按单位或通道分面显示实时波形，每面独立 Y 标尺
+- `ui.table` · 以表格显示键控行数据，可选搜索、工具条与选中回调
+- `ui.timeline` · 为可定位回放源显示文件、行游标与速度，并支持跳转
+- `ui.waveform_channels` · 给紧凑或精简波形图外置通道显隐开关
+- `ui.waveform_toolbar` · 给紧凑或精简波形图外置暂停、清屏、窗口与通道开关

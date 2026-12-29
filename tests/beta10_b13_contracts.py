@@ -158,10 +158,21 @@ def discovery_consistency():
         for key, row in zip(group, rows):
             runtime_rows[key] = row
             fn = runtime[key][0]
-            actual = str(inspect.signature(fn))
+            # A descriptor is read on an instance, never called with the hidden getter signature.
+            owner, _, attr = key.rpartition(".")
+            descriptor = inspect.getattr_static(runtime[owner][0], attr, None) if owner in runtime else None
+            if isinstance(descriptor, property):
+                check("discovery", fn is descriptor.fget, (key, "wrong getter"))
+                check("discovery", row.get("access") == ("read-write" if descriptor.fset else "read-only"), (key, row))
+                check("discovery", row.get("actions") == [] and row.get("state") == [attr], (key, row))
+                actual = ""
+            else:
+                actual = str(inspect.signature(fn))
             check("discovery", row.get("signature") == actual, (key, "signature", row.get("signature"), actual))
             check("discovery", not row.get("error") and row.get("identity", "").startswith("runtime."), (key, row))
-            for field in ("name", "signature", "behavior", "lifecycle", "presentation", "verification", "composition", "returns", "example", "imports", "requires"):
+            # Properties have an access mode in place of a call signature; both are required above.
+            interface = "access" if isinstance(descriptor, property) else "signature"
+            for field in ("name", interface, "behavior", "lifecycle", "presentation", "verification", "composition", "returns", "example", "imports", "requires"):
                 check("discovery", field in row and row[field] not in (None, ""), (key, "empty", field))
             check("discovery", isinstance(row.get("actions"), list) and isinstance(row.get("state"), list), (key, "state/actions"))
     # Every UI factory row comes from the live corig.ui namespace.
@@ -188,6 +199,9 @@ def discovery_consistency():
             check("discovery", brief.get("signature") == full["signature"], (key, "brief signature"))
             check("discovery", brief.get("imports") == full["imports"], (key, "brief imports"))
             check("discovery", guided.get("signature") == full["signature"], (key, "guide signature"))
+            if "access" in full:
+                for projection in (brief, guided):
+                    check("discovery", projection.get("access") == full["access"] and not projection.get("actions"), (key, projection))
             if "behavior" in brief:
                 check("discovery", brief["behavior"] == full.get("behavior"), (key, "brief behavior"))
             check("discovery", guided.get("guide_kind") in ("recipe", "fragment"), (key, guided.get("guide_kind")))
@@ -221,7 +235,14 @@ def resource_discovery():
         # with (and are intentionally shadowed by) bare UI factories.
         resource_name = "resource." + resource_id
         row = json_cli("describe", resource_name, "--contract")[0]
-        check("resources", row.get("signature") == described["classes"][next(iter(described["classes"]))]["methods"]["__init__"]["signature"], (resource_id, "constructor signature"))
+        class_name = next(iter(described["classes"]))
+        methods = described["classes"][class_name]["methods"]
+        constructor = methods.get("__new__", methods.get("__init__"))
+        check("resources", row.get("signature") == constructor["signature"], (resource_id, "constructor signature"))
+        if "__new__" in methods:
+            # Compare the effective class call to Python itself when a factory overrides construction.
+            cls = getattr(importlib.import_module("corig.resources."+resource_id), class_name)
+            check("resources", row["signature"] == str(inspect.signature(cls)), (resource_id, row["signature"]))
         check("resources", row.get("title") == info["name"], (resource_id, "title", row.get("title"), info["name"]))
         check("resources", row.get("tags") == info.get("tags", []), (resource_id, "tags"))
         expected_events = [name for name in described["classes"][next(iter(described["classes"]))]["methods"] if not name.startswith("_")]

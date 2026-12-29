@@ -121,7 +121,7 @@ def apply_values(values):
     return dict(bank)''',
     "wave": 'from corig.resources.waveform import Waveform\nfrom corig.streams import SampleStream\nwave = Waveform(SampleStream(1))',
     "recorder": 'from corig.resources.recorder import Recorder\nfrom corig.streams import SampleStream\nrecorder = Recorder(SampleStream(1))',
-    "image_path": 'from pathlib import Path\nimport corig\nimage_path = next((Path(corig.__file__).resolve().parents[2]/"branding").rglob("*.ico"))',
+    "image_path": 'from pathlib import Path\nimport corig\nroot=Path(corig.__file__).resolve().parents[2]\nimage_path=root/"branding/application.ico"\nif not image_path.is_file(): image_path=root/"web/brand/application.svg"',
     "replay": """from corig import action
 class Replay:
     cursor = 0
@@ -341,7 +341,8 @@ apply = ui.button("Apply", name="apply")
 apply.on_click(lambda: grid.write())
 app.show(ui.column(ui.parameter_table(model=grid, name="grid"), apply))
 app.exercise("apply", ("state", "grid.rows.0.current", 10), ("set", "grid.gain", "35"),
-             ("state", "grid.rows.0.dirty", True), ("click", "apply"),
+             ("state", "grid.rows.0.dirty", True), ("state", "grid.rows.0.current", 10),
+             ("state", "grid.rows.0.value", 35), ("click", "apply"),
              ("state", "grid.rows.0.current", 35), ("state", "grid.rows.0.dirty", False),
              ("state", "grid.rows.0.value", 35))
 app.run()
@@ -511,12 +512,15 @@ assert meta["names"] == ["Bus", "Current"] and meta["cleared"] == ["Current"]
 wave.zoom(32)
 wave.pause()
 assert wave.state()["paused"] is True and wave.state()["window"] == 32
+stream.publish(Samples(3, perf_counter_ns(), ((3.0, 0.9),)))
+assert wave.state()["received"] == 3 and wave.state()["last"] == 2
 wave.resume()
 item = ui.scope(wave, units=["V", "A"], group_by="channel", legend="hidden")
 assert item.kind == "lanes" and len(item.children) == 2
 app.add("wave", wave)
 app.show(item)
-app.exercise("snapshot", ("state", "wave.window", 32), ("state", "wave.paused", False))
+app.exercise("snapshot", ("state", "wave.window", 32), ("state", "wave.paused", False),
+             ("state", "wave.received", 3), ("state", "wave.last", 3))
 app.run()
 """,
     "ui.plot":"""from corig import App, ui
@@ -596,6 +600,7 @@ app.run()
 """,
 }
 RECIPES["runtime.Channels"]=RECIPES["runtime.channels"]
+RECIPES["ui.parameter_table"]=RECIPES["runtime.ParameterGrid"]
 
 
 def guide(name):

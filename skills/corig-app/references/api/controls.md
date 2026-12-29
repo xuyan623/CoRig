@@ -1,0 +1,52 @@
+# 控件与操作
+
+按需运行 `corig describe 全限定名 --knowledge` 查看参数、约束及验证步骤。
+
+- `resource.button` · 点击后发布一次性布尔 true 事件，供下游插件或订阅者执行实际操作
+- `resource.checkbox` · 布尔开关输入：用户与 API 共用同一控件，切换后发布当前布尔值
+- `resource.console` · 文本/HEX 收发调试台：编码与结尾、历史、快捷指令、定时发送与文件收发
+- `resource.number` · 带范围/步长/小数位校验的数值输入，只发布校验后数值
+- `resource.select_box` · 从预设选项中选一个字符串值并发布，下游按稳定值映射业务语义
+- `resource.slider` · 拖动或键入的连续数值编辑，校验范围与步长后发布数值
+- `resource.text_input` · 单行文本输入，回车应用或 API 设置后发布字符串值
+- `resource.value_display` · 只读显示最新输入值，用模板把数值拼上标签与单位
+- `runtime.Command` · 界面与 CLI 共用的受控命令：启用检查、确认票据与可选超时 Job
+- `runtime.Control` · 单控件基类：标签、值、单位与 enabled/visible/readonly 策略的载体
+- `runtime.Control.authorize` · 控件级授权：禁用或只读时拒绝脚本与自动操作
+- `runtime.Control.close` · 清空控件已注册的处理器引用，释放回调持有
+- `runtime.Control.flags` · 在派发与绘制时动态解析策略（值或可调用）为最终布尔与理由
+- `runtime.Control.set_state` · 把读数或输入值同步进控件，不触发用户动作与处理器
+- `runtime.Control.state` · 输出控件当前可序列化状态供快照与渲染（含策略与子类型附加字段）
+- `runtime.Control.view` · 以独立展示样式复用本控件，生成一个 View 放置点
+- `runtime.action` · 把函数或带守卫回调注册为界面与 CLI 可调用的命名动作
+- `ui.action` · 表格/列表行的一次可分发操作，带确认与回读等待语义（再导出自 monitoring）
+- `ui.actions` · 动作按钮组容器
+- `ui.badge` · 在标题旁显示不可观察的装饰状态徽标，如就绪状态
+- [ui.button](button.md) · 轻点触发一次回调的动作按钮，脚本与界面同走一次点击
+- `ui.caption` · 在控件或图表下显示小号说明文字
+- `ui.command` · 把已有资源对象的公开动作绑为零参命令按钮视图
+- `ui.file` · 可编辑路径文本加原生文件对话框浏览按钮的文件选择行
+- `ui.heading` · 显示分级标题，如分区或窗口内的标题文本
+- `ui.hexadecimal` · 固定字节宽的无符号十六进制参数编辑器
+- `ui.hold_button` · 按住期间保持动作、松开即停的瞬时按钮（点动/闸门类）
+- `ui.icon` · 在工具栏等位置显示图标字形
+- `ui.image` · 在界面中嵌入本机图片文件，如设备照片或示意图
+- `ui.indicator` · 用符号显示资源布尔或枚举状态标志，如连接状态
+- `ui.level` · 用液位条显示 0..maximum 区间内的数值，如电量或负载
+- `ui.log` · 有界显示文本或键控日志，支持过滤、暂停、排序与 CSV 导出
+- `ui.menu` · 收纳不常用动作的键盘可达展开菜单
+- `ui.notice` · 在内容区内嵌一行消息并可附操作，如断线提示
+- `ui.number` · 带范围与精度校验的数值输入框
+- `ui.progress` · 用进度条显示任务类字段相对上限的完成度
+- `ui.readout` · 只读显示任意资源的一个公开状态字段，如端口的已收字节数
+- `ui.segmented` · 互斥分段选择器，选项键稳定且标题可翻译
+- `ui.select` · 下拉选择器，选项键与显示文案分离
+- `ui.slider` · 带精确数值录入的连续范围拖动编辑器
+- `ui.status` · 声明矩阵表的一列状态列规格，如通道是否就绪
+- `ui.statusbar` · 在窗口底部排一条状态读数带
+- `ui.switch` · 布尔开关编辑器
+- `ui.sync_state` · 在应用线程上原子同步一批控件状态（校验整批后再发布）
+- `ui.text` · 单行文本输入框，带占位符
+- `ui.text_label` · 显示普通行内标签文本，如表单字段名旁的文字
+- `ui.toolbar` · 主动作常驻的工具条，次要动作在窄面折叠为菜单
+- `ui.value` · 显示一个标量、零参 callable 读数或 Signal 当前值，带单位、精度与音调

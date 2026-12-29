@@ -44,6 +44,7 @@ def main():
     check("references", set(refs) == set(REFERENCES), refs)
     markdown = {str(p.relative_to(TREE)).replace(os.sep, "/"): p.read_text("utf8") for p in sorted(TREE.rglob("*.md"))}
     expected_files = {f"{b}/SKILL.md" for b in BRANCHES} | {f"corig-app/references/{r}" for r in REFERENCES}
+    expected_files.update(f"corig-app/references/api/{name}.md" for name in ("button", "custom", "index", "parameter_table", "scope", "signatures", "cli", "runtime", "resources", "acquisition", "application", "communication", "controls", "customization", "delivery", "layout", "parameters", "persistence", "verification", "visualization"))
     check("tree", set(markdown) == expected_files, (sorted(markdown), sorted(expected_files)))
     REPORT["checks"]["files"] = len(markdown)
     app = markdown["corig-app/SKILL.md"]

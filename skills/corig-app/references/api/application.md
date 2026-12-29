@@ -1,0 +1,50 @@
+# 应用与生命周期
+
+按需运行 `corig describe 全限定名 --knowledge` 查看参数、约束及验证步骤。
+
+- `cli.desktop` · 为托管实例附加一个新桌面视图或仅定位其桌面窗口
+- `cli.identity` · 不启动工作进程，读取工程名、入口与图标，或只读图标持久引用
+- `cli.launcher` · 打开应用启动器（桌面或本地 Web 宿主）
+- `cli.list` · 枚举当前在跑的实例供其它命令取 --app
+- `cli.run` · 启动一个 CoRig 应用实例（开发机默认带桌面，托管或隐藏时按开关）
+- `cli.status` · 读运行实例的信封状态或某资源状态目标（默认有界摘要）
+- `cli.stop` · 停止单个运行实例
+- `cli.view-grant` · 为受信任的本地主机签发一次性私有视图凭据
+- `cli.window` · 控制运行实例的次级应用窗口
+- `runtime.App` · 创建应用对象，声明标题、主题与退出口径，是资源注册与运行入口
+- `runtime.Job` · 后台工作任务：单周期或重复回调、进度、超时与终态通知
+- `runtime.Job.close` · 关闭任务：抑制后续回调并停掉 worker
+- `runtime.Job.report` · 工作线程内上报单次运行进度百分比
+- `runtime.Job.start` · 启动一次运行（新一代），重复调用不叠加 worker
+- `runtime.Job.state` · 读取任务相位、进度、错误与计数快照
+- `runtime.Job.stop` · 请求停机并等待当前受限回调收尾（最长 1 秒）
+- `runtime.SecondaryWindow` · 持有次级窗口名与应用引用，提供 show/hide/close 显隐控制
+- `runtime.SecondaryWindow.close` · 隐藏次级窗口但保留其视图与状态（hide 的别名同函数）
+- `runtime.SecondaryWindow.hide` · 保持视图存活地隐藏次级窗口
+- `runtime.SecondaryWindow.show` · 重新显示已隐藏次级窗口，不激活隐藏评审视图
+- `runtime.SecondaryWindow.visible` · 读取宿主实际可见状态（含用户手动关闭的结果）
+- `runtime.Service` · 把业务对象登记为命名服务，统一托管动作、状态快照与关闭
+- `runtime.Service.close` · 幂等关闭服务：先停轮询 worker，再停服务自身与被托管对象
+- `runtime.Service.snapshot` · 读取托管对象的归一化状态映射，供渲染快照使用
+- `runtime.Snapshot` · 渲染周期内懒求值、按 epoch 缓存的只读状态映射代理
+- `runtime.add` · 以唯一名称把资源实例绑定到应用，并自动登记其公开动作
+- `runtime.advance` · 在离线模式确定性推进仿真时钟并触发到期 tick
+- `runtime.claim` · 声明同机唯一占用，防止两个进程同时控制同一资源
+- `runtime.describe` · 自描述当前已登记动作的签名与说明，供 CLI 与两端发现
+- `runtime.emit` · 向已订阅者广播事件，回调统一排入应用线程执行
+- `runtime.error` · 登记 error 级短通知（与控件分离显示）
+- `runtime.every` · 登记周期回调任务，显式启动后按秒重复执行
+- `runtime.invoke` · 以字符串参数字典按真实签名调用登记动作，CLI 与 Web 共用入口
+- `runtime.notify` · 登记短通知并保留最近条目，诊断细节仍走 CLI 通道
+- `runtime.on_close` · 登记应用退出时执行一次的清理回调
+- `runtime.post` · 把短回调排入应用线程队列，在后续 drain 中执行
+- `runtime.process` · 以 argv 列表启动受信子进程（无 shell），结果经 Job 回报
+- `runtime.run` · 阻塞进入宿主事件循环并在退出时按序清理全部资源
+- `runtime.secondary` · 按已挂载 ui.window 的名字取得次级窗口控制器句柄
+- `runtime.service` · 把服务实例或按模式工厂一次性绑到应用，统一动作、快照、轮询与关闭
+- `runtime.show` · 挂载唯一仪表板供两端共用，控件组装与标题两种形式
+- `runtime.snapshot` · 把业务读函数包装成同一求值周期只读一次的惰性快照
+- `runtime.submit` · 在 worker 线程执行一次（可延迟）有界回调，结果回投应用线程
+- `runtime.subscribe` · 订阅命名事件并返回退订函数
+- `runtime.warning` · 登记 warning 级短通知
+- `ui.window` · 无名时配置应用仪表盘窗口尺寸；命名时创建独立视图窗口

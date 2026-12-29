@@ -2,17 +2,19 @@
 from pathlib import Path
 from types import SimpleNamespace
 import catalog
-from contracts.discovery import describe_names, lookup, ui_api, runtime_api, ui_row
+from contracts.discovery import describe_names, lookup, ui_api, runtime_api, ui_row, development_index
 from contracts.examples import ALIASES, EXAMPLES, RECIPES
 
 
-def _matches(query, name, fn, example):
+def _matches(query, name, fn, example, knowledge=None):
     """Every whitespace-separated term must occur in aliases, name, docs or example."""
     terms=query.split()
     if not terms:return True
     from inspect import getdoc
     parts=(ALIASES.get(name,""),ALIASES.get(name.partition(".")[0],""),name,
            getdoc(fn) or "",example)
+    if knowledge:
+        parts+= (knowledge["domain"], knowledge.get("group", ""), knowledge["intent"], knowledge.get("goal", ""), *knowledge.get("keywords", []))
     haystack=" ".join(parts).casefold()
     return all(term in haystack for term in terms)
 
@@ -37,13 +39,24 @@ def describe_api(o):
                 if isinstance(query,(list,tuple)):query=" ".join(map(str,query))
                 query=str(query).casefold()
                 resources=[row["id"] for row in catalog.search(query,project=getattr(o,"project",None))]
-                ui=sorted(k for k,v in catalog_ui.items() if _matches(query,k,v,EXAMPLES.get(k,'')))
-                runtime=sorted(k for k,(v,e,_) in runtime_api().items() if _matches(query,k,v,e))
+                index=development_index()
+                ui=sorted(k for k,v in catalog_ui.items() if _matches(query,k,v,EXAMPLES.get(k,''),index["ui."+k]))
+                runtime=sorted(k for k,(v,e,_) in runtime_api().items() if _matches(query,k,v,e,index["runtime."+k]))
+                commands=sorted(key[4:] for key,item in index.items() if key.startswith("cli.")
+                                and _matches(query,key,None,item["example"],item))
+                project=getattr(o,"project",None)
+                for key,item in index.items():
+                    if key.startswith("resource.") and key[9:] not in resources and _matches(query,key,None,"",item):
+                        name=key[9:]
+                        if next((root for root in catalog.resource_roots(project) if (root/name).is_dir()),None)==catalog.BUILTIN:
+                            resources.append(name)
                 return dict(resources=_limited(resources,limit),ui=_limited(ui,limit),
-                            runtime=_limited(runtime,limit))
+                            runtime=_limited(runtime,limit),cli=_limited(commands,limit))
             project=getattr(o,"project",None)
             extra={"resources":[r["id"] for r in catalog.search("",project=project)]} if project else {}
             result=dict(**extra,version=(Path(__file__).resolve().parents[2]/"VERSION").read_text().strip(),ui=sorted(catalog_ui),runtime=sorted(runtime_api()),
+                        host=dict(protocol=1, platform="win-x64", module="web/corig.mjs",
+                                  features=["managed", "view-grant", "desktop", "binary-snapshots", "identity", "reuse", "independent-sidebar", "web-launcher", "project-menu", "view-owner"]),
                         modes={"preview":"read-only device actions","demo":"explicit advance(ms)",
                                "replay":"declared replay source","live":"real services"},
                         review=["quick","changed","full","responsive","scenario","replay","exercise"])

@@ -1,8 +1,18 @@
 """Behavior that cannot be inferred from Python signatures."""
 import ast
 import inspect
+import json
+from functools import lru_cache
+from pathlib import Path
 
 from .examples import ALIASES
+
+
+@lru_cache(maxsize=1)
+def development_index():
+    """Precompiled by the developer kit. Runtime queries never start CUE."""
+    return json.loads(Path(__file__).with_name("development.json").read_text("utf8"))
+
 
 BEHAVIOR={
             "plot":"One corig.series.Series history or a History.load Selection (raw history; ui.plot(selection, pixels=..., labels=..., colors=..., time_format=...) is supported directly, but not with keys/tail/selection/unit/window/sample_rate_hz) OR one or more corig.signals.Signal fields (Waveform; mixed units become stacked lanes) OR one corig.signals.Group with groups=[(label, field, ...)] (unit tabs). Multiple histories and mixed histories/Signals are rejected. toolbar/status wrap the result in an instrument layout. tools=False returns a minimal plot without built-in toolbar/legend. For Series, view.device is a HistoryChart: configure/channels/zoom(time)/follow/bind/select/fft/pause/resume/stats/export; state()[\"data\"] adds source, paused, following, tail, window, available, visible, selection, sampling and snapshot. Waveform instead has zoom(samples), bind(SampleStream), view variants and state.source/selection.",
@@ -72,7 +82,7 @@ _REPLAY = dict(
     state=["state", "file", "speed", "channels", "cursor", "total", "playing", "error"],
     actions=["play", "pause", "step", "seek", "set_speed", "close"],
     composition="recording = RecordingReplay(csv_path); subscribe consumers to recording.values before play or step; mount ui.timeline(recording) and replace surrounding regions with readouts or plots bound to recording.values/state.",
-    lifecycle="The recorder CSV is loaded in __init__. play starts a worker thread, pause/close joins it and close releases subscribers; state() reports cursor, total, playing and error.",
+    lifecycle="The recorder CSV is loaded in __init__. play starts a worker thread, pause/close joins it; disconnect subscribers separately; state() reports cursor, total, playing and error.",
 )
 _HISTORY = dict(
     state=["state", "index", "count", "current", "playing", "folder", "rows", "position"],
@@ -132,12 +142,12 @@ RUNTIME = {
         state=["elapsed_ms", "mode", "notifications", "actions", "devices", "heading", "title"],
         actions=["run", "show", "service", "add", "action", "transaction", "series", "alarms", "signal", "group", "parameters", "snapshot", "every", "submit", "post", "process", "invoke", "emit", "subscribe", "replay", "secondary", "path", "notify", "warning", "error", "exercise", "scenario", "describe", "advance", "on_close", "claim", "style"],
         composition="app.show(...) mounts one dashboard; register one owner per resource with app.add/app.service and reuse it from any number of named views; replace a view region without restarting capture.",
-        lifecycle="app.run() blocks until exit: live/demo start services and workers, cleanup stops jobs, runs on_close callbacks once, then closes services; preview/replay never start device workers.",
+        lifecycle="app.run() blocks until exit: live/demo start services and workers, tab_close defaults to stop (desktop hands off); optional can_stop() must return True before requested exit; cleanup stops jobs, runs on_close callbacks once, then closes services; preview/replay never start device workers.",
     ),
     "corig.SecondaryWindow": dict(
-        state=["name", "visible", "minimized", "created", "mounted", "destroyed", "environment", "environment_hidden", "requested_visible", "request", "active_hidden", "closed", "host"], actions=["show", "hide", "close"],
+        state=["app", "name", "visible"], actions=["show", "hide", "close"],
         composition="Mount ui.window('details', ...) first, then app.secondary('details').show()/hide(); replace the window content with any layout without touching the main dashboard. The same raw window lifecycle/status backs composite-window inspection and SDK SecondaryWindow; status also accepts main/dashboard for read-only host state.",
-        lifecycle="Operations run on the app thread after startup. show requests visibility, hide keeps the view alive while hidden, and close is an alias for hide with disposition close; all three are idempotent and show restores the original state. visible is actual host visibility, distinct from requested_visible; hidden environment or a manual OS close yields visible=false while requested_visible distinguishes the last request. active_hidden is true only when request=='hide' and actual visible is false; a manual observer close in a visible environment yields closed=true and active_hidden=false. In hidden environment initial show leaves closed=false; active close yields closed=true. destroyed stays false until the app terminates (whose cleanup releases all windows). SDK .visible reads the actual visible boolean.",
+        lifecycle="Operations run on the app thread after startup. show requests visibility, hide keeps the view alive while hidden, and close is an alias for hide in Python; all three are idempotent and show restores the original state. visible is actual host visibility, distinct from requested_visible; hidden environment or a manual OS close yields visible=false while requested_visible distinguishes the last request. active_hidden is true only when request=='hide' and actual visible is false; a manual observer close in a visible environment yields closed=true and active_hidden=false. In hidden environment initial show leaves closed=false; active close yields closed=true. destroyed stays false until the app terminates (whose cleanup releases all windows). SDK .visible reads the actual visible boolean.",
         returns="SecondaryWindow.show()/hide()/close() return the actual visible boolean after that request; .visible reads the current host status. Raw window status reports every key: name, visible, minimized, created, mounted, destroyed, environment ('visible'|'hidden'), environment_hidden, requested_visible, request ('show'|'hide'|'close'), active_hidden, closed, and host{pid,worker,running,role}. Request values are logical intent/current stored request; visibility fields are native host facts.",
         units="host.pid is the actual parent application-host process id; host.worker is the Python worker process id; host.role is 'application-host'; host.running reports whether the parent is alive. Boolean fields are current host/bookkeeping facts.",
         choices={"environment": "visible: real window; hidden: CORIG_HIDDEN means OS visibility stays false and initial auto-show is not closed. environment_hidden is true exactly for hidden mode."},
@@ -283,8 +293,8 @@ RUNTIME["corig.App.every"]={
 RUNTIME["corig.App.path"]={
     "state": [],
     "actions": ["path"],
-    "behavior": "Returns an existing pathlib.Path directory chosen by area, creating it and any missing parents. Append custom subfolders yourself with /; path() does not accept a combined subfolder as area. Valid areas are data, cache, recordings, temp, config and logs; anything else raises ValueError('Unknown storage area: ...') before creating anything.",
-    "lifecycle": "No close step. key is hashed into a stable per-application directory (default key is the resolved argv[0] path); live apps use the chosen persistent storage area and preview/demo/replay use an isolated temporary offline directory. Separate keys and offline runs do not share a directory.",
+    "behavior": "Returns an existing pathlib.Path directory chosen by area, creating it and any missing parents. Append custom subfolders yourself with /; path() does not accept a combined subfolder as area. Valid areas are data, cache, recordings, exports, temp, config and logs; anything else raises ValueError('Unknown storage area: ...') before creating anything.",
+    "lifecycle": "No close step. Live CoRig workers use project directories (portable: executable root). An explicit key adds a stable hashed namespace. Without a project, direct SDK calls retain per-app storage. Preview/demo/replay use isolated temporary directories.",
     "units": "Path values are filesystem paths; key is an opaque stable application identity string.",
 }
 
@@ -774,7 +784,7 @@ def runtime_contract(name, owner, fields):
     if key=="corig.App.every":
         fields["returns"]="corig.tasks.Job configured for repeats (no submission key or timeout)."
     if key=="corig.App.path":
-        fields["composition"]="app.path('data') / 'custom'; areas: data, cache, recordings, temp, config, logs."
+        fields["composition"]="app.path('data') / 'custom'; areas: data, cache, recordings, exports, temp, config, logs."
     if key=="corig.App.every":
         fields["composition"]="job=app.every(seconds, callback, simulated=True); job.start(); app.advance(ms) in demo/preview for deterministic ticks; job.stop(). For one-shot background work with on_done/timeout/key use app.submit."
     if spec.get("verification"):
@@ -867,7 +877,7 @@ def ui_contract(name, owner, fields, control):
     elif name=="select":
         fields["layout"]="width/min_width apply to the outer row; font_size/radius/padding/align are forwarded to the inner editor. The flex editor holds the native select plus an optional flex:none unit sibling, so usable select width is the row width minus label/unit, padding and native arrow. No separate minimum readable select width is enforced; long selected captions can clip. Use short captions or a wider row."
     elif name=="workspace":
-        fields["layout"]="Set center_min_width/height to override content demand. Lower priority sides collapse first. Manual splitter widths take precedence."
+        fields["layout"]="Set center_min_width/height to override content demand. Lower priority sides collapse first. Manual splitter widths take precedence. left_width/right_width and side min/max widths are numeric CSS pixels or callables returning them; min <= width <= max; center required; side regions collapse at breakpoints; density compact/standard/comfortable/touch."
     elif name == "plot":
         fields["layout"]="Returns a Series history view, a Waveform view, stacked lanes for mixed Signal units, unit tabs for Group groups, or an instrument Layout when toolbar/status are supplied."
     elif name in ("table","recording","parameters"):
@@ -881,7 +891,7 @@ def ui_contract(name, owner, fields, control):
     elif name=="settings":
         fields["layout"]="Host entry Layout(kind='host', slot='settings') placed inline in a layout/toolbar/status; at most one per window. The host owns the settings trigger/popover and keeps it out of business content; no empty placeholder when settings are hidden."
     elif name=="grid":
-        fields["layout"]="Responsive grid: columns is the maximum; the browser reduces the actual column count to fit the container using min_column_width/grid_column_min CSS pixels (default 180)."
+        fields["layout"]="Responsive grid: columns is the maximum; the browser reduces the actual column count to fit the container using min_column_width/grid_column_min CSS pixels (default 180). As the sole workspace center, the grid also accounts for declared child minima and reserves equal tracks including gaps and section headers before docking sidebars."
     elif name=="scope":
         wave=RESOURCE_SPECS["waveform"]
         fields["state"]=list(wave["state"])
@@ -893,9 +903,7 @@ def ui_contract(name, owner, fields, control):
         fields["layout"]="Numeric widths/heights are positive CSS pixels; strings are nonempty CSS track sizes such as '1fr' or 'auto'; supply one value per child."
     elif name=="instrument":
         fields["layout"]="Required workspace fills remaining parent space; toolbar above and status below stay compact; omit or pass empty bands to hide them."
-    elif name=="workspace":
-        fields["layout"]="left_width/right_width and side min/max widths are numeric CSS pixels or callables returning them; min <= width <= max; center required; side regions collapse at breakpoints; density compact/standard/comfortable/touch."
-    elif name in ("canvas","toolbar"):
+    elif name=="canvas":
         fields["layout"]="Layout follows available parent space; verify narrow and wide containers."
     if name in BEHAVIOR:
         fields["behavior"] = BEHAVIOR[name]
@@ -997,7 +1005,14 @@ def contract(name, row, details, kind, owner):
         ui_contract(name, owner, fields, control)
         fields.setdefault("lifecycle", _ui_lifecycle(name, row))
     elif kind == "runtime":
-        runtime_contract(name, owner, fields)
+        if row.get("access") in ("read-only", "read-write"):
+            # A property getter is an implementation detail, not a callable action.
+            spec = development_index()[fields["identity"]]
+            fields.update(actions=[], state=[owner.__name__], behavior=spec["intent"],
+                          returns=spec["returns"], verification=spec["verify"],
+                          presentation=row["access"], lifecycle=spec.get("lifecycle",spec["constraints"]))
+        else:
+            runtime_contract(name, owner, fields)
     else:
         spec=RESOURCE_SPECS.get(name,{})
         entry=next(iter(row.get("classes",{})),name)

@@ -65,7 +65,9 @@ references = TREE / "corig-app" / "references"
 assert sorted(p.name for p in references.iterdir() if p.is_file()) == sorted(REFERENCES)
 assert {p.relative_to(SOURCE_SKILLS).as_posix() for p in source_files} == {
     p.relative_to(TREE).as_posix() for p in packaged_files}
-assert len(packaged_files) == 13, len(packaged_files)
+api_pages = {f"corig-app/references/api/{name}.md" for name in ("button", "custom", "index", "parameter_table", "scope", "signatures", "cli", "runtime", "resources", "acquisition", "application", "communication", "controls", "customization", "delivery", "layout", "parameters", "persistence", "verification", "visualization")}
+assert {p.relative_to(TREE).as_posix() for p in files(references/"api")} == api_pages
+assert len(packaged_files) == 13 + len(api_pages), len(packaged_files)
 for rel in sorted(p.relative_to(SOURCE_SKILLS) for p in source_files):
     src, dst = SOURCE_SKILLS / rel, TREE / rel
     if not dst.is_file() or dst.read_bytes() != src.read_bytes():

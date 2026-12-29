@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROOT/"sdk"))
 import catalog
 import release
 import installer
+from web.view import bundle as bundle_view
 
 OUTPUTS = {"CoRig",installer.CHECKSUMS,*installer.ASSETS}
 LEGACY_OUTPUTS = {"CoRig", "CoRig.zip", "CoRig-resources.zip", "SignalDesk.zip", "SignalDesk-project.zip"}
@@ -125,6 +126,10 @@ def smoke(kit, work, package=None):
     """Run only shipped examples with isolated settings and no hardware connection."""
     env = dict(os.environ, LOCALAPPDATA=str(work/"profile"), PATH=os.environ["SystemRoot"]+"/System32")
     exe = kit/"corig.exe"
+    examples_before = catalog.fingerprint(kit/"examples")
+    # Built-in tools are separate scripts and are not imported by the SDK contract inventory.
+    for source in (kit/"builtin").rglob("*.py"):
+        compile(source.read_bytes(),str(source),"exec")
 
     def call(*args, binary=exe):
         result = subprocess.run([binary,*args],cwd=work,env=env,capture_output=True,timeout=50)
@@ -139,6 +144,7 @@ def smoke(kit, work, package=None):
     call("build", kit/"examples/controls/main.py", "--output",plain)
     default_icon=inspect_exe(plain/"corig.exe")
     cases = [(exe, ("run",kit/"examples"/name), name) for name in ("controls","signal_desk")]
+    cases.append((exe,("launcher",),"launcher"))
     if package:
         with ZipFile(package) as z:
             z.extractall(work)
@@ -150,7 +156,7 @@ def smoke(kit, work, package=None):
         state = call(*args,"--hidden",binary=binary)
         app = state["app"]
         try:
-            if label!="controls":
+            if label in ("signal_desk","portable"):
                 call("call","replay.click","--app",app,binary=binary)
                 if not call("status","tape.cursor","--app",app,binary=binary)["tape.cursor"]:
                     raise ValueError("No replay data")
@@ -159,6 +165,8 @@ def smoke(kit, work, package=None):
                 raise ValueError("Unexpected visible window")
         finally:
             call("stop","--app",app,binary=binary)
+    if examples_before != catalog.fingerprint(kit/"examples"):
+        raise ValueError("Launching a shipped example changed the toolkit")
 
 
 def publish(directory):
@@ -181,10 +189,12 @@ def publish(directory):
         # Static facts belong to this exact signed kit. Never cache user resource lists.
         from argparse import Namespace
         import authoring
-        from contracts.examples import runnable, EXAMPLES
+        from contracts.discovery import example_for
         import json as codec
         api=kit/"api"
         api.mkdir()
+        # The host loads the signed, version-matched renderer, never project scripts.
+        (kit/"web/corig.mjs").write_bytes(bundle_view().encode("utf8"))
         def store(name,**args):
             row=authoring.execute(Namespace(**args),None,None,None)
             (api/(name+".json")).write_text(codec.dumps(row),"ascii")
@@ -192,8 +202,9 @@ def publish(directory):
         store("capabilities",op="capabilities")
         for name in store("catalog",op="ui",action="catalog"):
             row=store("ui-"+name,op="ui",action="describe",target=name)
-            if name not in EXAMPLES:continue
-            (api/("guide-"+name+".json")).write_text(codec.dumps(dict(row,guide=runnable(name),guide_kind="recipe")),"ascii")
+            recipe=example_for("ui",row)
+            if not recipe:continue
+            (api/("guide-"+name+".json")).write_text(codec.dumps(dict(row,guide=recipe,guide_kind="recipe")),"ascii")
         from public_docs import example
         example(work,kit=kit)
         (kit/"update.pub").write_text(installer.public(key),"ascii")
@@ -256,6 +267,8 @@ def publish(directory):
 
 def check_public_sources():
     """Check the public link graph without depending on ignored local files."""
+    from knowledge import check_outputs, compile_model
+    check_outputs(*compile_model())
     from public_docs import private, check_public
     check_public()
     for file in [*ROOT.glob("*.md"),*(ROOT/"docs").rglob("*.md")]:
@@ -300,6 +313,8 @@ def check_docs():
         for command in set(re.findall(r'(?:& \$c |' + chr(96) + r'corig(?:\.exe)? )([a-z][a-z-]*)\b',file.read_text("utf8"))):
             if command not in commands:
                 raise ValueError(f"{file}: unknown command {command}")
+    if (DIST/"CoRig/web/corig.mjs").read_bytes() != bundle_view().encode("utf8"):
+        raise ValueError("Rebuild release after changing the embedded view")
     for folder in ("sdk","web","locales","themes","resources","builtin","examples","skills"):
         for path in (ROOT/folder).rglob("*"):
             if path.is_file() and "__pycache__" not in path.parts and path.suffix!=".pyc" and path.name!="AGENTS.md" and ".agent" not in path.parts:
@@ -377,6 +392,9 @@ if __name__=="__main__":
             with ZipFile(DIST/installer.PORTABLE) as archive_file:
                 archive_file.extractall(temp/"portable")
             smoke(temp/"portable/CoRig",Path(temp))
+            # Exercise documented actions against this extraction, never a developer installation.
+            subprocess.run([sys.executable, "-B", ROOT/"tests/knowledge.py", temp/"portable/CoRig"],
+                           cwd=ROOT, check=True)
         sizes()
         print("Documentation, locales, distribution and extracted portable hidden launches passed.")
     elif task=="size":

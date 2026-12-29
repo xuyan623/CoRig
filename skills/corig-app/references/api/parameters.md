@@ -1,0 +1,72 @@
+# 参数与事务
+
+按需运行 `corig describe 全限定名 --knowledge` 查看参数、约束及验证步骤。
+
+- `runtime.ParameterBatch` · 多目标参数网格的冻结预览与逐目标提交协调器
+- `runtime.ParameterBatch.cancel_preview` · 丢弃未发送的确认计划；提交进行中仅停止尚未发送的目标
+- `runtime.ParameterBatch.commit` · 按冻结值逐目标在发送时机授权并发送，单目标失败不阻断其余目标
+- `runtime.ParameterBatch.plan` · 读取已确认快照值的深拷贝视图（内部以 _confirmed 为唯一权威）
+- `runtime.ParameterBatch.preview` · 冻结目标身份、绑定、字段类型与精确已编辑值，形成待提交计划
+- `runtime.ParameterBatch.preview_valid` · 不发送写入地校验当前冻结计划是否仍可提交
+- `runtime.ParameterBatch.state` · 汇总已冻结各目标的发送、确认与失败证据
+- `runtime.ParameterGrid` · 按键部分事务的参数网格，支持草稿、回读确认与逐键失败记录
+- `runtime.ParameterGrid.acknowledge` · 标记当前待回读事务已收到传输 ACK
+- `runtime.ParameterGrid.background` · 把同步 read 与 write 改为经 app.submit 后台执行，结果回应用线程处理
+- `runtime.ParameterGrid.bind` · 切换设备目标代次，使旧目标证据与回复失效
+- `runtime.ParameterGrid.cancel` · 退休当前或指定待决事务，保留草稿与最近回读
+- `runtime.ParameterGrid.changes` · 取得显示顺序下已编辑且与最近回读不同的参数值
+- `runtime.ParameterGrid.clear_filter` · 同时清空搜索查询与服务端 filter 谓词
+- `runtime.ParameterGrid.close` · 清除 Parameters 层遗留的 pending 标记
+- `runtime.ParameterGrid.commit_confirmed` · 复核冻结映射仍属同一目标、票据与草稿后发送该映射
+- `runtime.ParameterGrid.confirm` · 以设备证据推进 Parameters 层 confirmed 值，网格逐键流程通常改用 resolve
+- `runtime.ParameterGrid.connect` · 用 App 事务桥替代直连回调，按 token 分发 read 与 write 请求
+- `runtime.ParameterGrid.edit` · 只修改指定行本地草稿并清除该键旧失败
+- `runtime.ParameterGrid.export` · 将当前草稿值以 JSON 导出到新文件
+- `runtime.ParameterGrid.invalidate` · 目标切换或断开时使未决证据与迟到回复全部失效
+- `runtime.ParameterGrid.keys_for` · 将单键校验为规划键或把空键展开为全部字段键
+- `runtime.ParameterGrid.load` · 从 JSON 文件载入完整映射并恢复为草稿，不发送设备写入
+- `runtime.ParameterGrid.read_rows` · 读取单行或全部参数的设备实际值
+- `runtime.ParameterGrid.reject` · 以 cancel 语义拒绝当前或指定事务并记录原因
+- `runtime.ParameterGrid.reset` · 把已编辑行恢复到最近回读值并清除失败记录
+- `runtime.ParameterGrid.resolve` · 以原票据实际回读完成待决事务并逐键确认或记录失败
+- `runtime.ParameterGrid.restore` · 全量校键后逐键恢复草稿到给定完整映射
+- `runtime.ParameterGrid.retry_failed` · 在仍绑定同一 context 下显式重发失败且已编辑的行
+- `runtime.ParameterGrid.search` · 设置仅作用于显示行的查询关键词
+- `runtime.ParameterGrid.select` · 设置界面当前选中行键
+- `runtime.ParameterGrid.set_filter` · 替换作用于显示行的服务端行谓词
+- `runtime.ParameterGrid.state` · 输出网格显示与事务状态摘要
+- `runtime.ParameterGrid.submit_row` · 在同一次分发内先改一行草稿再提交该行
+- `runtime.ParameterGrid.sync` · 从动态 source 刷新字段集并尽量保留仍有效的草稿
+- `runtime.ParameterGrid.transact` · 底层发起一次键控读取或写入事务并固定 origin 票据
+- `runtime.ParameterGrid.validate` · 全量校键并逐字段 parse 候选映射，不修改编辑器
+- `runtime.ParameterGrid.values` · 读取全部编辑器当前值组成的映射
+- `runtime.ParameterGrid.visible_keys` · 返回当前查询与 filter 之后显示行的键
+- `runtime.ParameterGrid.write` · 提交指定行或全部已编辑且异于回读的参数
+- `runtime.Parameters` · 整组单票据参数模型，草稿校键后经 apply 提交，仅设备回读推进 confirmed
+- `runtime.Parameters.apply` · 两遍授权全部字段后提交整组草稿或单字段值
+- `runtime.Parameters.close` · 清除未决 pending 标记
+- `runtime.Parameters.confirm` · 以设备证据推进 confirmed 值并结束 pending
+- `runtime.Parameters.export` · 把草稿值导出为 JSON 新文件
+- `runtime.Parameters.invalidate` · 目标变更时作废既有证据与未决回复并恢复初始草稿
+- `runtime.Parameters.load` · 从 JSON 文件加载完整草稿映射，不发送设备写入
+- `runtime.Parameters.refresh` · 用 read 回调刷新 confirmed 并把草稿恢复为该回读
+- `runtime.Parameters.reject` · 以原因结束本票据 pending 并记录 error
+- `runtime.Parameters.reset` · 把草稿恢复为 confirmed 值，无 confirmed 时恢复 initial
+- `runtime.Parameters.restore` · 全量校键授权后仅在本地设置全部草稿值
+- `runtime.Parameters.state` · 输出整组草稿、确认与未决状态摘要
+- `runtime.Parameters.validate` · 先全量校键再逐字段 parse 候选整组值
+- `runtime.Parameters.values` · 读取全部编辑器当前值映射
+- `runtime.Transaction` · 应用线程上单个待决请求的 token、超时与目标一致性桥
+- `runtime.Transaction.acknowledge` · 向应用线程投递当前请求的 ACK 事件
+- `runtime.Transaction.cancel` · 本地立即取消当前待决请求并同步走错误回调
+- `runtime.Transaction.close` · 取消定时器并清除 pending，不触发任何终态回调
+- `runtime.Transaction.reject` · 投递错误事件使请求在应用线程以错误回调终结
+- `runtime.Transaction.request` · 在应用线程生成 token、启动超时并同步调用 send 分发载荷
+- `runtime.Transaction.resolve` · 投递实际回读使请求在应用线程以完成回调终结
+- `runtime.parameter_grid` · 将已建 ParameterGrid 接到 App 事务桥，按 token 分发设备读与写请求
+- `runtime.parameters` · 独立于视图构造键控参数模型，视图只负责显示与编辑草稿
+- `runtime.transaction` · 对一条已发请求以匹配回读确认为完成，ACK 只算传输确认
+- `ui.parameter` · 一行数值参数草稿，显式给出标量读与写回调
+- `ui.parameter_batch` · 把多个目标各自绑定的参数网格做成分目标页签，一次预览后整批提交
+- [ui.parameter_table](parameter_table.md) · 可编辑参数网格视图，草稿编辑、确认写入并核对设备实际回读
+- `ui.parameters` · 挂载一组编辑器或 Parameters 银行，带应用/复位与模型过滤条

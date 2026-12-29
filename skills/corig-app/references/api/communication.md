@@ -1,0 +1,64 @@
+# 通信与终端
+
+按需运行 `corig describe 全限定名 --knowledge` 查看参数、约束及验证步骤。
+
+- `resource.ansi_terminal` · 接收字节流并维护 ANSI/VT 终端屏幕与有界历史，支持复制选择、粘贴与窗口尺寸联动
+- `resource.network` · TCP 客户端/多客户端服务端或 UDP 的字节收发连接，显式连接与发送
+- `resource.protocol_decode` · 把字节流按 FireWater/JustFloat 或命名 ASCII/二进制帧解码，每个完整数值帧形成采样批次
+- `resource.protocol_encode` · 把单值输入按模板编码为文本、HEX 或 JSON 字节并从 bytes 端口发出
+- `resource.protocol_text` · 增量字节解码：跨批次拼齐字符后输出文本，供字节流接文本消费者
+- `resource.serial` · 独占一条 Windows 串口连接，帧格式与流控可配，接收批次发布到 rx 流并保留有界收发历史
+- `resource.serial_io` · 原生 SDK2 串口连接：收发、流控、RTS/DTR 与断线重连，经 Station 共享配置
+- `resource.serial_monitor` · 已组装的串口监测页：连接、解码计数、波形与记录状态齐全，显式启停记录并保存连接设置
+- `resource.ssh` · SSH 密码/密钥登录的交互式终端字节通道，透传远端窗口尺寸
+- `resource.terminal` · 把一至多个具名 Serial 汇成一页固定串口终端板，无损呈现各设备收发字节历史
+- `runtime.FrameLog` · 应用线程的总线帧历史：有界保留带序号与时间戳的原始载荷
+- `runtime.FrameLog.append` · 按单调秒追加一帧原始数据并分配稳定序号
+- `runtime.FrameLog.close` · 清空已保留帧行，结束本段历史
+- `runtime.FrameLog.replay` · 非破坏地回放保留区间内的帧快照，永不写设备
+- `runtime.FrameLog.state` · 汇总保留帧的每键最新值、变化位与周期，并单列容量丢失
+- `runtime.Loopback` · 内存串口对端：可替换应答器、显式延迟投递与一次性连接绑定
+- `runtime.Loopback.advance` · 推进对端虚拟时间，只释放到期回复
+- `runtime.Loopback.close` · 断开对端并作废全部延迟回复，避免串到下一连接
+- `runtime.Loopback.inject` · 独立投递一包进入数据，不计入 TX 计数
+- `runtime.Loopback.open` · 把当前本地端口的接收端绑到该回环对端
+- `runtime.Loopback.state` · 查看回环虚拟时间、待发数与连接状态，不暴露排队载荷
+- `runtime.Loopback.write` · 模拟串口写出：经应答器生成回复并按延迟投递
+- `runtime.Session` · 同步请求/应答配对器：以会话代次与序号票据关联回复
+- `runtime.Session.cancel` · 取消一个未决票据，对应等待者将收到取消
+- `runtime.Session.close` · 失效全部未决回复并进入新一代会话
+- `runtime.Session.reply` · 把线程安全到来的回值交给对应等待者
+- `runtime.Session.request` · 在工作线程发出一次请求并阻塞等待对应回值，超时不重试
+- `runtime.Terminal` · 绑定单个串口的收发终端：共享缓冲、原始记录与定时重复发送
+- `runtime.Terminal.cancel` · 在改动待发包或释放连接前，先停掉定时重复发送
+- `runtime.Terminal.close` · 停重复发送、退订端口接收并关闭原始记录文件
+- `runtime.Terminal.codec` · RX 解码的编解码器名，可读写；TX 未显式配置时跟随
+- `runtime.Terminal.events` · 读取双向保留分片的带时事件清单
+- `runtime.Terminal.feed` · 接收订阅回调：入缓冲、按需写原始记录、断开时收尾
+- `runtime.Terminal.mode` · RX 显示模式（文本/十六进制），可读写；TX 未显式配置时跟随
+- `runtime.Terminal.record` · 开始一份新的原始接收记录文件，或无参停止当前记录
+- `runtime.Terminal.save` · 把当前可见接收快照（按 RX 模式的文本或十六进制）另存为新文件
+- `runtime.Terminal.send` · 按 TX 模式（文本加结尾或十六进制）发送字符串，可选定时重复同一冻结分片
+- `runtime.Terminal.send_bytes` · 发送精确字节，不经模式、编码与结尾处理，可选定时重复
+- `runtime.Terminal.state` · 读取完整终端态：双向行、计数、错误、连接与模拟标志
+- `runtime.Terminal.state_summary` · 读取有界终端摘要，避免为长历史构造完整 hex/文本
+- `runtime.TerminalBuffer` · 共享有界 RX/TX 字节状态：双向缓冲、事件、暂停显示与格式重解码
+- `runtime.TerminalBuffer.clear` · 清空选定方向的保留数据与计数，保留格式与暂停态
+- `runtime.TerminalBuffer.decoder` · RX 流的增量解码器对象（errors='replace'），供字节增量转文本
+- `runtime.TerminalBuffer.encoding` · 更换 RX 编码并以保留原始字节重解码显示文本
+- `runtime.TerminalBuffer.events` · 按到达序读取双向保留分片事件
+- `runtime.TerminalBuffer.feed` · 向 rx 或 tx 通道追加字节并解码更新显示
+- `runtime.TerminalBuffer.frozen` · 显示暂停时冻结的 RX 快照前两项（文本与原始字节）
+- `runtime.TerminalBuffer.pause` · 冻结或恢复显示快照，不暂停源端采集
+- `runtime.TerminalBuffer.raw` · RX 已保留的原始字节（bytearray 活引用）
+- `runtime.TerminalBuffer.state` · 读取双向完整状态：显示文本、hex、计数与格式
+- `runtime.TerminalBuffer.state_summary` · 读取不物化完整 hex/文本的有界双向摘要
+- `runtime.TerminalBuffer.text` · RX 当前的累计解码文本
+- `runtime.TerminalBuffer.total` · RX 累计接收字节数（含已被容量丢弃的部分）
+- `ui.connection` · 组合串口连接视图与应用自有操作控件，或直接包一排已建好的控件
+- `ui.receive` · 串口接收区：格式/编码/保存/清空控件加有界接收日志（可外置组合）
+- `ui.receive_controls` · 把接收格式/编码/保存/清空拆出放到外层工具条
+- `ui.receive_status` · 给外层状态条一组接收方向默认读数
+- `ui.terminal` · 完整串口终端：连接条、接收区、发送区组装在工作区中
+- `ui.transmit` · 默认发送工具条：消息、周期、格式、编码、结尾、发送与停止
+- `ui.transmit_controls` · 把发送控件拆出放到外层工具条或与接收区混排
