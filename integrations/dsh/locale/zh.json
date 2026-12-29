@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "CoRig",
+    "description": "在侧栏操作上位机。桌面版和其他 Profile 共用本体，移除插件默认保留本体。"
+  }
+}

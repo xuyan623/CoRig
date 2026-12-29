@@ -1,0 +1,35 @@
+{
+  "name": "dsh-corig",
+  "version": "0.1.0",
+  "description": "Run and inspect CoRig applications in a DSH sidebar.",
+  "type": "module",
+  "license": "LGPL-3.0-only",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "engines": {
+    "dsh": "0.4.0-rc.1"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-storage-domain": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-tools": "0.4.0-rc.1",
+    "zod": "4.6.6"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-theme",
+        "@deepseek-ai/dsh-client-ui-session",
+        "@deepseek-ai/dsh-client-ui-sidebar-right"
+      ]
+    }
+  }
+}

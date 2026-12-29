@@ -7,32 +7,36 @@
 *{box-sizing:border-box}
 body{margin:auto;max-width:1120px;background:var(--background);color:var(--text);font:var(--size) var(--family),"Microsoft YaHei UI",sans-serif;padding:22px clamp(18px,5vw,68px) 60px}
 header,nav,.row,.ops,.identity,.name{display:flex;align-items:center;gap:9px}
-header{flex-wrap:wrap;border-bottom:1px solid var(--border);padding-bottom:19px;margin-bottom:28px}
-.identity{font:650 25px "Segoe UI";letter-spacing:-1px;margin-right:auto}
-.identity svg{width:40px;color:var(--accent)}
+header{flex-wrap:wrap;border-bottom:1px solid var(--border);padding-bottom:16px;margin-bottom:18px;gap:6px}
+.identity{font:600 23px var(--family),sans-serif;letter-spacing:-.5px;margin-right:auto}
+.identity svg{width:30px}
+.identity .sample{stroke:#267473}
+:root[data-theme=dark] .identity .sample{stroke:#7bc8bd}
 button{font:inherit;border:1px solid transparent;background:none;color:inherit;cursor:pointer;border-radius:8px}
-button:hover{background:var(--hover);color:var(--accent)}
+button:hover{background:var(--hover);color:var(--text)}
 button:focus-visible{outline:2px solid var(--accent)}
 button.open{background:var(--accent);color:var(--on_accent);font-weight:600}
-nav{gap:6px;margin-bottom:16px;flex-wrap:wrap}
-nav button{margin-right:6px;color:var(--muted)}
-nav button[aria-pressed=true]{color:var(--text);background:var(--raised);border-color:var(--border)}
+button.open:hover:not(:disabled){background:color-mix(in srgb,var(--accent) 92%,var(--on_accent))}
+nav{gap:4px;margin-bottom:12px;flex-wrap:wrap}
+nav button{border:0;color:var(--muted)}
+nav button.rig-action[aria-pressed=true]{color:var(--text);background:var(--hover)}
 main{display:flex;flex-direction:column;gap:4px}
-.row{border-bottom:1px solid var(--border);padding:12px 2px}
-.name{flex:1;gap:17px;min-width:0;text-align:left;padding:7px 9px}
-.name>span:last-child{display:grid;gap:6px;min-width:0}
-strong{font-size:17px;font-weight:600}
-small{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--muted);font:12px Consolas,monospace}
-.mark{display:grid;place-items:center;background:var(--surface);border-radius:12px;border:1px solid var(--border);width:48px;height:48px;flex-shrink:0}
-.mark img{width:40px;height:40px}
+.row{padding:8px 4px;border-radius:var(--radius)}
+.row:hover{background:var(--surface)}
+.name{flex:1;gap:12px;min-width:0;text-align:left;padding:5px 8px}
+.name>span:last-child{display:grid;gap:3px;min-width:0}
+strong{font-size:1.06em;font-weight:600}
+small{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--muted);font-size:.88em}
+.mark{display:grid;place-items:center;width:34px;height:34px;flex-shrink:0}
+.mark img{width:32px;height:32px}
 .mark svg.rig-glyph{height:26px;width:26px}
-.ops{gap:3px;color:var(--muted)}
+.ops{gap:1px;color:var(--muted)}
 .ops .launch{color:var(--accent)}
 .ops .pinned{color:var(--warning)}
 .empty{color:var(--muted);padding:40px 6px}
-footer{position:fixed;bottom:0;left:0;right:0;display:flex;align-items:center;gap:12px;background:var(--surface);padding:9px 5vw;color:var(--muted);font-size:13px}
+footer{position:fixed;bottom:0;left:0;right:0;display:flex;align-items:center;gap:12px;background:var(--background);border-top:1px solid var(--border);padding:8px 20px;color:var(--muted);font-size:13px}
 footer span{flex:1;overflow-wrap:anywhere}
-select{border:0;color:var(--text);background:var(--surface);padding:4px;font:inherit}
+select{border:0;color:var(--text);background:var(--background);padding:4px;font:inherit}
 @media(max-width:630px){.row{flex-wrap:wrap}.ops{margin-left:auto}.name{flex-basis:100%}header{flex-wrap:wrap}}
 dialog{background:var(--raised);color:var(--text);border:1px solid var(--border);border-radius:12px;max-width:min(440px,90vw);padding:22px}
 dialog::backdrop{background:#0007}
@@ -45,17 +49,39 @@ button.available{color:var(--accent);border-color:var(--accent)}
 #preferences input,#preferences select{font:inherit;min-width:0;color:var(--text);background:var(--surface);padding:6px;border-radius:5px;border:1px solid var(--border)}
 #preferences input[type=checkbox]{accent-color:var(--accent);justify-self:start}
 #preferences section{position:sticky;bottom:0;background:var(--raised);padding:10px 0}
+#delivery{width:min(440px,90vw)}
+#delivery label{display:flex;gap:6px;align-items:center;margin-bottom:16px}
+/* Embedded views share the desktop list layout but take their ink from the host. */
+:root[data-embedded] body{padding:22px clamp(16px,4vw,56px) 52px;max-width:1040px}
+:root[data-embedded] .identity{font-size:21px}
+:root[data-embedded] .identity svg{width:26px}
+:root[data-embedded] .identity .sample{stroke:currentColor}
+:root[data-embedded] .mark img[data-builtin]{filter:brightness(0) invert(.13)}
+:root[data-embedded][data-theme=dark] .mark img[data-builtin]{filter:brightness(0) invert(.93)}
+:root[data-embedded] .rig-action{border-radius:8px;min-height:32px;padding:6px 9px;gap:7px}
+:root[data-embedded] .rig-action:has(svg:only-child){min-width:32px;padding:7px}
+:root[data-embedded] .rig-glyph{width:17px;height:17px}
+:root[data-embedded] button.open{background:var(--text);color:var(--background);padding-inline:13px}
+:root[data-embedded] .row{border-radius:11px}
+:root[data-embedded] [data-appearance]{display:none}
 </style>
 <header>
-<div class="identity"><svg viewBox="0 0 40 40" fill="none"><path d="M2 22h8l5-15 7 26 5-16 3 5h8" stroke="currentColor" stroke-width="3.4" stroke-linejoin="round"/></svg>CoRig</div>
+<div class="identity">
+  <svg aria-hidden="true" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7">
+    <path stroke-width="1.9" d="M15.1 5.1L9.7 1.97Q9 1.55 8.3 1.97L3.35 4.83Q2.55 5.3 2.55 6.2V11.8Q2.55 12.7 3.35 13.17L8.3 16.03Q9 16.45 9.7 16.03L15.1 12.9"/>
+    <path d="M7 7.6V10.4M10.6 5.8V12.2"/>
+    <path class="sample" d="M14.2 8V10"/>
+  </svg>CoRig
+</div>
 </header>
 <nav></nav>
 <dialog id="updater"></dialog>
 <dialog id="preferences"><form></form></dialog>
+<dialog id="delivery"></dialog>
 <main></main>
 <footer><span role="status"></span><select data-language></select><select data-appearance></select></footer>
 <script>
-const bridge=window.chrome.webview,ui=window.rigUI
+const bridge=window.rigBridge??window.chrome.webview,ui=rigUI
 const area=document.querySelector('main'),nav=document.querySelector('nav'),head=document.querySelector('header')
 let records=[],selected='',pending=false,signature=''
 function command(kind,target=''){
@@ -67,11 +93,12 @@ function create(parent,tag,cls='',text=''){
 }
 function icon(parent,glyph,key,fn,label=false){
   const b=ui.action(create(parent,'button'),glyph,'@tr:'+key,label?'@tr:'+key:'')
+  b.dataset.action=key
   b.onclick=fn
   return b
 }
 function group(r){
-  return r.running?'running':r.example?'examples':'recent'
+  return r.running?'running':r.example?'examples':r.recent==='0'?'favorites':'recent'
 }
 let feed={}
 const modal=document.getElementById('updater')
@@ -89,6 +116,16 @@ function updates(){
   const info=feed.available?feed.latest+' · '+(feed.download_bytes/1048576).toFixed(2)+' MB · '+feed.components.join(', '):ui.t('kit_current')
   create(modal,'p','',pending?ui.t('busy'):feed.error||(feed.latest?info:'—'))
   if(feed.notes&&!feed.error&&!pending)create(modal,'p','',feed.notes).style.whiteSpace='pre-line'
+  if(feed.root){
+    const location=create(modal,'p','',ui.t('maint_path')+' · '+feed.root)
+    location.style.overflowWrap='anywhere'
+    const removal=create(modal,'section')
+    const plugin=window.pluginRemoval
+    if(!plugin)create(removal,'span','',ui.t('maint_launcher'))
+    const remove=create(removal,'button','',(plugin?plugin.label:ui.t('setup_remove'))+'…')
+    remove.dataset.action=plugin?'plugin-removal':'remove-toolkit'
+    remove.onclick=()=>{modal.close();if(plugin)plugin.open();else command('remove_toolkit')}
+  }
   const actions=create(modal,'section')
   create(actions,'button','',ui.t('kit_later')).onclick=()=>modal.close()
   if(feed.previous)create(actions,'button','',ui.t('kit_rollback')+' '+feed.previous).onclick=()=>{modal.close();command('rollback')}
@@ -153,12 +190,51 @@ function preferencePanel(data){
   }
   prefs.showModal()
 }
+const delivery=document.getElementById("delivery")
+function deliveryPanel(row,result){
+  delivery.replaceChildren()
+  const title=create(delivery,"section")
+  create(title,"strong","",result?ui.t(result.kind==="share"?"delivery_share":"delivery_export"):row.name)
+  const close=create(title,"button","",ui.t("pref_close"))
+  close.style.marginLeft="auto"
+  close.onclick=()=>delivery.close()
+  if(!result){
+    create(delivery,"p","",ui.t("delivery_hint"))
+    const label=create(delivery,"label")
+    const picker=create(label,"input")
+    picker.type="checkbox"
+    picker.checked=!!row.example
+    label.append(ui.t("destination"))
+    const actions=create(delivery,"section")
+    for(const kind of ["share","export"]){
+      const b=create(actions,"button",kind==="share"?"open":"",ui.t("delivery_"+kind))
+      b.onclick=()=>{delivery.close();waiting="delivery";command(kind+(picker.checked?"_to":""),row.id)}
+    }
+    delivery.showModal()
+    actions.firstChild.focus()
+    return
+  }
+  create(delivery,"p","",result.output+" · "+result.bytes.toLocaleString()+" B")
+  const trial=result.checks.launch==="isolated-preview"
+  create(delivery,"p","",ui.t(result.kind==="export"?"delivery_source":trial?"delivery_preview":"delivery_zip"))
+  const actions=create(delivery,"section")
+  const keys=["delivery_folder","delivery_copy"]
+  if(result.kind==="share"&&!trial)keys.push("delivery_try")
+  for(const key of keys){
+    create(actions,"button","",ui.t(key)).onclick=()=>{
+      delivery.close()
+      if(key==="delivery_try")waiting="delivery"
+      command(key)
+    }
+  }
+  delivery.showModal()
+}
 function paint(){
 
   head.querySelectorAll('button').forEach(b=>b.remove())
   for(const [glyph,key] of [['sliders-horizontal','creation'],['database','storage']])icon(head,glyph,key,()=>{waiting=key;command(key)})
   if(feed.current){
-    const u=icon(head,'download','kit_updates',()=>{updates();modal.showModal();if(!feed.latest)command('check_update',feed.channel||'beta')})
+    const u=icon(head,'download','kit_updates',()=>{updates();modal.showModal();if(!feed.latest&&!window.pluginRemoval)command('check_update',feed.channel||'beta')})
     if(feed.available)u.classList.add('available')
   }
   for(const [glyph,key] of [['boxes' ,'skill'],['library','library'],['settings','appearance'],['file-code-2','open_file'],['folder-open','open_dir']]){
@@ -170,28 +246,37 @@ function paint(){
   area.replaceChildren()
   for(const [glyph,key] of [['clock-3','recent'],['star','favorites'],['activity','running'],['layers','examples']]){
     const b=icon(nav,glyph,key,()=>{selected=key;paint()},true)
+    b.dataset.group=key
     b.ariaPressed=String(selected===key)
   }
   for(const r of records.filter(row=>selected==='favorites'?row.fav==='1':group(row)===selected)){
     const row=create(area,'div','row')
     const name=create(row,r.running?'div':'button','name')
     const mark=create(name,'span','mark')
+    row.dataset.entry=r.running||r.id
     if(r.icon){
       const image=create(mark,'img')
       image.alt=''
+      if(r.builtin==='1')image.dataset.builtin=''
       image.src=r.icon
     }else mark.append(ui.glyph(r.running?'activity':'app-window'))
     const lines=create(name,'span')
     create(lines,'strong','',r.example==='controls'?ui.t('motor'):r.name)
-    create(lines,'small','',r.running?'PID '+r.pid:r.path)
-    if(r.running)continue
+    const detail=r.surface==='browser'?'DSH':ui.t('standalone_window')
+    create(lines,'small','',r.running?detail+' · PID '+r.pid:r.path)
+    if(r.running){
+      icon(create(row,'div','ops'),'square','stop',()=>command('stop',r.running))
+      continue
+    }
     if(!r.id){name.disabled=true;create(row,'small','',ui.t('missing'));continue}
     name.onclick=()=>command('run',r.id)
     const ops=create(row,'div','ops')
     const favorite=r.fav==='1'
     icon(ops,'star',favorite?'unfavorite':'favorite',()=>command(favorite?'unfavorite':'favorite',r.id)).classList.toggle('pinned',favorite)
-    for(const [glyph,key] of [['arrow-up-right','shortcut'],['package','build'],['play','run']]){
-      const b=icon(ops,glyph,key,()=>command(key,r.id))
+    const actions=[['folder','folder'],['arrow-up-right','shortcut'],['package','build'],['play','run']]
+    if(selected==='recent')actions.unshift(['x','forget'])
+    for(const [glyph,key] of actions){
+      const b=icon(ops,glyph,key,()=>key==="build"?deliveryPanel(r):command(key,r.id))
       if(key==='run')b.classList.add('launch')
     }
   }
@@ -206,14 +291,17 @@ bridge.addEventListener('message',e=>{
     pending=busy==='1'
     feed=JSON.parse(meta)
     const data=JSON.parse(choices)
-    if(waiting&&!pending&&data.mode===waiting){waiting='';preferencePanel(data)}
+    if(waiting==="delivery"&&!pending){
+      waiting=""
+      if(data.mode==="delivery"&&notice===data.result.output)deliveryPanel(null,data.result)
+    }else if(waiting&&!pending&&data.mode===waiting){waiting='';preferencePanel(data)}
     if(modal.open)updates()
     records=rows.map(row=>Object.fromEntries(new URLSearchParams(row)))
     if(!selected)selected=records.some(r=>group(r)==='recent')?'recent':'examples'
     document.querySelector('footer span').textContent=notice
     paint()
   }
-  requestAnimationFrame(()=>requestAnimationFrame(()=>bridge.postMessage('painted')))
+  requestAnimationFrame(()=>requestAnimationFrame(()=>e.lastEventId?bridge.postMessage('painted',e.lastEventId):bridge.postMessage('painted')))
 })
 bridge.postMessage('ready')
 </script>

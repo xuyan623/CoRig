@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "CoRig",
+    "description": "Open CoRig in the sidebar. The desktop and other profiles share the application. Removing this plugin keeps it by default."
+  }
+}
