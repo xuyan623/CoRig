@@ -31,6 +31,7 @@ def prepare(dist: Path, bundle: Path, source: Path):
     if code.count("const release = null") != 1:
         raise ValueError("Expected an unbound plugin source")
     shutil.copytree(source,bundle,ignore=shutil.ignore_patterns("node_modules","*.tgz"))
+    shutil.copyfile(Path(__file__).resolve().parents[1]/"LICENSE",bundle/"LICENSE")
     (bundle / "setup.mjs").write_text(code.replace("const release = null", "const release = " + json.dumps(asset)),"utf8")
     return asset
 

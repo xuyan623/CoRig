@@ -2,9 +2,13 @@
 
 ## 多宿主隔离联调
 
-先准备本地构建、运行时和仪表资源。`python -B tests/dsh_discovery.py` 临时签名并验证安装、版本路由和篡改拒绝。`python -B tests/dsh_sidebar.py "<DeepSeek Harness.exe 的本机绝对路径>"` 要求 DSH 0.4.0-rc.1、Node 24 和 Chromium，串行运行。脚本以 Node 模式调用自带 CLI，使用临时数据根、Profile 和动态回环端口，调用该 Host 的插件管理器安装本地测试副本（只在副本替换公钥、配置临时安装路径）。不连接日常 Web 服务。结果见 `build/verification/dsh_sidebar/latest/`；仅覆盖手动接管、隐藏恢复和断线恢复，不代替正式安装、完整生命周期或负载验收。
+先准备本地构建、运行时和仪表资源。`python -B tests/dsh_discovery.py` 临时签名并验证安装、版本路由和篡改拒绝。`python -B tests/dsh_sidebar.py "<DeepSeek Harness.exe 的本机绝对路径>"` 要求 满足插件 `engines.dsh` 的 DSH、Node 24 和 Chromium，串行运行。脚本以 Node 模式调用自带 CLI，使用临时数据根、Profile 和动态回环端口，调用该 Host 的插件管理器安装本地测试副本（只在副本替换公钥、配置临时安装路径）。不连接日常 Web 服务。结果见 `build/verification/dsh_sidebar/latest/`；仅覆盖手动接管、隐藏恢复和断线恢复，不代替正式安装、完整生命周期或负载验收。
 
 `python -B tools/dsh_bundle.py <可信的同次发行目录> <全新插件目录>` 仅从构建者自己生成的发行输出绑定 Setup，检查预置发布者、宿主能力和 SHA256SUMS，不信任外部目录及其自带校验表。只生成 Bundle，不签名、不安装、不发布。隔离验证用临时签名的发行目录，依次运行 `python -B tests/dsh_setup.py <目录>` 与 `python -B tests/dsh_guide.py <目录> "<DeepSeek Harness.exe 的本机绝对路径>"`。仅测试副本替换测试公钥、注册发现及 `--no-register`，关闭用户级集成；不代表真实 HKCU、多 Profile 或在线首装通过。
+
+`dsh-corig` 独立版本号。不要直接从 `integrations/dsh` 发布，源码尚未绑定 Setup。用同次正式签名发行目录绑定到全新暂存目录，核对公开附件摘要、预置公钥和版本，用 `npm pack <暂存目录> --ignore-scripts --pack-destination <输出目录>` 打包。仅发布核对过的归档；确认 npm 的 `latest`、版本和 `dist.integrity`。插件版本变更不覆盖已有发行附件。
+
+DSH 原生版本列表需要同名注册表依赖。市场通过 `dsh plugin add dsh-corig` 识别 npm 包名的功能需要支持安装命令反向索引的客户端。分别核对查新、更新、安装后版本及市场卡片。回环源与模拟条目不代替公开源和市场验收。
 
 `python -B tests/dsh_online.py <目录> "<DeepSeek Harness.exe 的本机绝对路径>"` 使用同一临时签名候选和隔离 Host，在测试副本中将发行地址指向本机 HTTPS 服务并仅为该请求信任临时证书，覆盖重定向限制、连接中断、长度和摘要错误、重试、下载进度与安装后进入启动器，记录 Setup 调用次数。不访问公开附件，不证明线上可用。
 

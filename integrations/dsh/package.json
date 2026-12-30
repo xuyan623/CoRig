@@ -1,9 +1,17 @@
 {
   "name": "dsh-corig",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Run and inspect CoRig applications in a DSH sidebar.",
   "type": "module",
   "license": "LGPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/xuyan623/CoRig.git",
+    "directory": "integrations/dsh"
+  },
+  "homepage": "https://github.com/xuyan623/CoRig#readme",
+  "keywords": ["dsh-plugin", "deepseek-harness", "corig", "hmi"],
+  "files": ["*.js", "*.mjs", "cordis.patch.yml", "locale/*.json"],
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -11,11 +19,11 @@
     "./locale/*.json": "./locale/*.json"
   },
   "engines": {
-    "dsh": "0.4.0-rc.1"
+    "dsh": "^0.4.0-rc.1"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-storage-domain": "0.4.0-rc.1",
-    "@deepseek-ai/dsh-tools": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-storage-domain": "^0.4.0-rc.1",
+    "@deepseek-ai/dsh-tools": "^0.4.0-rc.1",
     "zod": "4.6.6"
   },
   "dsh": {
