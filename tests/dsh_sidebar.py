@@ -48,7 +48,12 @@ def host_environment(tmp,exe):
     work = tmp/"workspace"
     work.mkdir()
     version = subprocess.check_output(command + ["--version"], cwd=work, env=env, timeout=20)
-    assert b"0.4.0-rc.1" in version, version[:80]
+    required = json.loads((ROOT/"integrations/dsh/package.json").read_bytes())["engines"]["dsh"]
+    # Match the shipping manifest with the Host’s semver, including prereleases.
+    check = ("const semver=require(require.resolve('semver',{paths:[process.argv[1]]}));"
+             "if(!semver.satisfies(process.argv[2],process.argv[3],{includePrerelease:true})) process.exit(1)")
+    subprocess.run([exe, "-e", check, cli.parents[2]/"dsh-plugin-manager", version.decode().strip(), required],
+                   cwd=work, env=env, timeout=20, check=True)
     return node,browser,command,env,work
 
 

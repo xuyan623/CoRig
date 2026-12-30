@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { readFile, rename, writeFile } from "node:fs/promises"
 import path from "node:path"
 
-export async function profiles({tmp,host,app,sessionId,refs,cli,state,evaluate,edit,value,attach,wait,replace,frames}) {
+export async function profiles({tmp,host,app,sessionId,refs,cli,state,evaluate,edit,value,attach,wait,versions,replace,frames}) {
   const base=path.dirname(tmp), name=path.basename(tmp)
   assert.ok(path.basename(base).startsWith("test-dsh_profiles-") && ["A","B"].includes(name))
   async function signal(key,data) {
@@ -43,6 +43,13 @@ export async function profiles({tmp,host,app,sessionId,refs,cli,state,evaluate,e
   let current=name+"-before"
   if(name==="A") {
     await receive("watching")
+    const listing=await versions()
+    assert.equal(listing.status,"listed", JSON.stringify(listing))
+    assert.equal(listing.installed,"0.1.0")
+    const latest=listing.versions.find(row=>row.tags.includes("latest"))
+    assert.ok(latest?.bundle && !latest.incompatible)
+    assert.equal(latest.version,"0.2.0")
+    assert.ok(listing.versions.find(row=>row.version==="0.3.0")?.incompatible)
     const refusal=await replace("0.3.0")
     assert.deepEqual([refusal.from,refusal.step,refusal.result.application,refusal.result.error?.code],
       ["0.1.0","check","failed","incompatible-version"])
@@ -82,6 +89,10 @@ export async function profiles({tmp,host,app,sessionId,refs,cli,state,evaluate,e
       steps.push({target:to,active,application:result.application,reason:result.error?.code,
         missingService:restore?"corigFutureViews":undefined,restore:restore?.application,generation:generation+1})
     }
+    const updated=await versions()
+    assert.equal(updated.status,"listed")
+    assert.equal(updated.installed,latest.version)
+    assert.deepEqual(updated.versions.map(row=>row.version),["0.3.0"])
     await signal("upgraded",true)
   } else {
     await signal("watching",true)

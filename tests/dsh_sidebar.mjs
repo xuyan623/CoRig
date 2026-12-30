@@ -927,7 +927,7 @@ async function bundleChange(cookies,action,args){
   const {result}=await response.json()
   assert.ok(result?.ok,`${action} RPC failed: ${response.status} ${result?.error?.code}`)
   const receipt=result.value
-  if(action==="updateBundle") return receipt
+  if(action==="updateBundle" || action==="listVersions") return receipt
   assert.equal(receipt.application,"applied",`${action}: ${receipt.application} ${receipt.error?.code||receipt.restartReason||""} ${receipt.error?.diagnostic?.slice(0,180)||""}`)
   return receipt
 }
@@ -1163,7 +1163,8 @@ async function run(){
   await attach(app)
   if(fixture==="profiles"){
     const {profiles}=await import("./dsh_profiles.mjs")
-    return profiles({tmp,host,app,sessionId,refs,cli,state,evaluate,edit,value,attach,wait,frames:()=>frames,
+    const versions=()=>bundleChange(cookies,"listVersions",{name:"dsh-corig",options:{registry:process.env.TEST_REGISTRY}})
+    return profiles({tmp,host,app,sessionId,refs,cli,state,evaluate,edit,value,attach,wait,versions,frames:()=>frames,
       replace:version=>bundleChange(cookies,"updateBundle",{name:"dsh-corig",version,options:{registry:process.env.TEST_REGISTRY}})})
   }
   if(fixture==="host_exit" || fixture==="retire")return hostExit(cookies,liveSockets)
