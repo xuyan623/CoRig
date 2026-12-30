@@ -8,9 +8,21 @@ CoRig combines serial communication, live plots, parameter editing and recording
 
 > **DeepSeek Harness (DSH) support in Beta 12**
 >
-> With the companion plugin, operate your HMI in the chat sidebar or move the same running instance back to the desktop without restarting acquisition. An agent can also add a project to the session list. Each click opens a new instance. [Download the DSH plugin](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.12/dsh-corig-0.1.0.tgz) · [How it works](#work-in-dsh-or-on-the-desktop)
+> With the companion plugin, operate your HMI in the chat sidebar or move the same running instance back to the desktop without restarting acquisition. An agent can also add a project to the session list. Each click opens a new instance. [Install the DSH plugin](#install-the-dsh-plugin) · [How it works](#work-in-dsh-or-on-the-desktop)
 
 **CoRig 1.0.0 Beta 12 · Windows x64 prerelease** · [Setup](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.12/CoRig-1.0.0-beta.12-win-x64-Setup.exe) · [Portable ZIP](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.12/CoRig-1.0.0-beta.12-win-x64.zip) · [Release notes and checksums](https://github.com/xuyan623/CoRig/releases/tag/v1.0.0-beta.12)
+
+## Install the DSH plugin
+
+On Windows x64, enter [`dsh-corig`](https://www.npmjs.com/package/dsh-corig) under **Plugins → Add plugin**, or run this in the target DSH profile:
+
+```powershell
+dsh plugin add dsh-corig
+```
+
+Plugin 0.1.1 supports DSH `^0.4.0-rc.1`. Restart DSH if prompted, then select **CoRig** in the upper left. The plugin reuses a compatible local installation or asks before downloading CoRig. No API key is needed.
+
+Moving from the Beta 12 tarball? Save your work and stop running instances. Remove only the plugin, keep CoRig installed, and reinstall by package name to enable update checks. The plugin and CoRig update independently.
 
 > Show six channels from my microcontroller. Keep recording while I pause the display, then export the selected interval to CSV. Start with offline data.
 
@@ -50,7 +62,7 @@ Check `verdict`, `complete`, `failures`, `unverified_reasons` and `not_covered`.
 
 ## Work in DSH or on the desktop
 
-The separate Windows plugin targets local DSH 0.4.0-rc.1. Open a project in the sidebar, or hand the running instance back to the desktop without restarting it. The session list stores project references, not copies. Each click opens a new instance. Reopen after editing code; collapsing the sidebar does not stop acquisition.
+Open a project in the sidebar, or hand the running instance back to the desktop without restarting it. The session list stores project references, not copies. Each click opens a new instance. Reopen after editing code; collapsing the sidebar does not stop acquisition.
 
 Removing the plugin affects only the current profile by default. Removing the shared CoRig installation requires a separate confirmation and affects other profiles. Run `corig uninstall --check` to review installed versions and active users of the runtime without deleting files.
 

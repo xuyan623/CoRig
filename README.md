@@ -10,13 +10,25 @@ Build Windows HMI and data acquisition tools with Python and AI. · [English](RE
 
 > **Beta 12 支持 DeepSeek Harness（DSH）**
 >
-> 通过配套插件，你可以在对话侧栏操作上位机，把正在采集的实例移回桌面继续运行，也可以让 AI 把工程交付到当前会话。点击交付列表里的工程会新开一个实例。[下载 DSH 插件](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.12/dsh-corig-0.1.0.tgz) · [查看使用方法](docs/USAGE.md#在桌面和-dsh-间切换)
+> 通过配套插件，你可以在对话侧栏操作上位机，把正在采集的实例移回桌面继续运行，也可以让 AI 把工程交付到当前会话。点击交付列表里的工程会新开一个实例。[安装 DSH 插件](#安装-dsh-插件) · [查看使用方法](docs/USAGE.md#在桌面和-dsh-间切换)
 
 <!-- downloads -->
 **[CoRig 1.0.0 Beta 12](https://github.com/xuyan623/CoRig/releases/tag/v1.0.0-beta.12)** · [Windows x64 安装包](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.12/CoRig-1.0.0-beta.12-win-x64-Setup.exe) · [便携 ZIP](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.12/CoRig-1.0.0-beta.12-win-x64.zip) · [扩展资源](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.12/CoRig-resources-1.0.0-beta.12.zip) · [SHA-256](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.12/SHA256SUMS.txt)
 <!-- /downloads -->
 
 本版为 Windows x64 预发布版，需要 WebView2。升级前请保存工程和采集记录。[Beta 11 使用指南](https://github.com/xuyan623/CoRig/blob/v1.0.0-beta.11/docs/USAGE.md)
+
+## 安装 DSH 插件
+
+在本机 Windows x64 的 DSH **插件 → 添加插件** 中输入 [`dsh-corig`](https://www.npmjs.com/package/dsh-corig)，也可以在目标 Profile 中运行：
+
+```powershell
+dsh plugin add dsh-corig
+```
+
+插件 0.1.1 支持 DSH `^0.4.0-rc.1`，与 CoRig 本体分别更新。按提示重启 DSH，点击左上角 **CoRig**。已有兼容版本会直接复用，否则确认后下载安装。无需 API Key。
+
+之前通过 Beta 12 的压缩包安装？请先保存工程、停止运行实例，仅移除旧插件，保留 CoRig 本体，再按包名安装。之后可在 DSH 插件页检查更新。
 
 > 我想看单片机发来的六路波形。暂停查看时继续记录，选一段数据导出 CSV。先用离线样本试一下。
 
