@@ -314,6 +314,7 @@
 "skill_title" = "AI 技能"
 "skill" = "安装或更新上位机 Skill"
 "skill_ok" = "上位机 Skill 已就绪"
+"skill_retained" = "已保留旧技能，请检查修改或占用："
 "x_min" = "X 下限"
 "x_max" = "X 上限"
 "y_min" = "Y 下限"

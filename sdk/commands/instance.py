@@ -176,7 +176,7 @@ def instances(*, entries=False):
             # never get relabelled or synthesised by the client.
             row = {key: state[key] for key in ("app", "title", "pid", "view", "visible")}
             row.update({key: state[key] for key in ("host", "role", "launcher", "host_running", "state",
-                                                   "managed", "entry", "surface", "version", "generation") if key in state})
+                                                   "managed", "entry", "surface", "view_host", "version", "generation") if key in state})
             active.append(row)
         except (FileNotFoundError, EOFError, BrokenPipeError):
             path.unlink(missing_ok=True)

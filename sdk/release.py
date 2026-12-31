@@ -115,6 +115,7 @@ def publish(output: Path, entry: Path | None, archive: bool = False, *, transfer
         for name in ("sdk", "web", "themes", "locales"):
             shutil.copytree(ROOT / name, stage / name, ignore=ignore)
         if entry is None:
+            shutil.copyfile(ROOT/"build/deps/launcher.html",stage/"web/launcher.html")
             shutil.copytree(ROOT/"build/deps/branding",stage/"branding",ignore=ignore)
             from branding import stamp
             stamp(stage / filename, {"name":"CoRig", "icon":"web/brand/corig.svg",

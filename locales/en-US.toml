@@ -314,6 +314,7 @@
 "skill_title" = "AI Skill"
 "skill" = "Install or update app skill"
 "skill_ok" = "App skill ready"
+"skill_retained" = "Old skills kept; check edits or locks: "
 "x_min" = "X MIN"
 "x_max" = "X MAX"
 "y_min" = "Y MIN"

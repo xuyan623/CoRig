@@ -49,6 +49,8 @@ def prepare() -> None:
         branding = root / "build/deps/branding"
         shutil.copytree(temp, branding, dirs_exist_ok=True)
     from branding import icon_bytes
+    from web.view import launcher_html
+    (cache.parent/"launcher.html").write_bytes(launcher_html().encode("utf8"))
     for name in ("corig", "application"):
         icon = icon_bytes(root / "web/brand" / (name+".svg"))
         target = cache.parent / (name+".ico")

@@ -451,6 +451,11 @@ def serve(app: App, cleanup: ExitStack) -> None:
                                       "unavailable" if surfaces.restore_error else
                                       "pending" if not surfaces.active else
                                       "browser" if hasattr(surfaces.active, "peer") else "desktop")
+                        if result["surface"] == "browser":
+                            # Display provenance only; never authorize from the label or expose a ticket.
+                            name = surfaces.active.peer.view.partition("-")[0]
+                            if name in ("vscode", "dsh"):
+                                result["view_host"] = "VS Code" if name == "vscode" else "DSH"
                 except Exception as exc:
                     result = {"error": str(exc)}
                     if finish:

@@ -10,8 +10,6 @@ header,nav,.row,.ops,.identity,.name{display:flex;align-items:center;gap:9px}
 header{flex-wrap:wrap;border-bottom:1px solid var(--border);padding-bottom:16px;margin-bottom:18px;gap:6px}
 .identity{font:600 23px var(--family),sans-serif;letter-spacing:-.5px;margin-right:auto}
 .identity svg{width:30px}
-.identity .sample{stroke:#267473}
-:root[data-theme=dark] .identity .sample{stroke:#7bc8bd}
 button{font:inherit;border:1px solid transparent;background:none;color:inherit;cursor:pointer;border-radius:8px}
 button:hover{background:var(--hover);color:var(--text)}
 button:focus-visible{outline:2px solid var(--accent)}
@@ -28,7 +26,7 @@ main{display:flex;flex-direction:column;gap:4px}
 strong{font-size:1.06em;font-weight:600}
 small{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--muted);font-size:.88em}
 .mark{display:grid;place-items:center;width:34px;height:34px;flex-shrink:0}
-.mark img{width:32px;height:32px}
+.mark img,.mark svg[data-builtin]{width:32px;height:32px}
 .mark svg.rig-glyph{height:26px;width:26px}
 .ops{gap:1px;color:var(--muted)}
 .ops .launch{color:var(--accent)}
@@ -55,9 +53,6 @@ button.available{color:var(--accent);border-color:var(--accent)}
 :root[data-embedded] body{padding:22px clamp(16px,4vw,56px) 52px;max-width:1040px}
 :root[data-embedded] .identity{font-size:21px}
 :root[data-embedded] .identity svg{width:26px}
-:root[data-embedded] .identity .sample{stroke:currentColor}
-:root[data-embedded] .mark img[data-builtin]{filter:brightness(0) invert(.13)}
-:root[data-embedded][data-theme=dark] .mark img[data-builtin]{filter:brightness(0) invert(.93)}
 :root[data-embedded] .rig-action{border-radius:8px;min-height:32px;padding:6px 9px;gap:7px}
 :root[data-embedded] .rig-action:has(svg:only-child){min-width:32px;padding:7px}
 :root[data-embedded] .rig-glyph{width:17px;height:17px}
@@ -66,13 +61,8 @@ button.available{color:var(--accent);border-color:var(--accent)}
 :root[data-embedded] [data-appearance]{display:none}
 </style>
 <header>
-<div class="identity">
-  <svg aria-hidden="true" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7">
-    <path stroke-width="1.9" d="M15.1 5.1L9.7 1.97Q9 1.55 8.3 1.97L3.35 4.83Q2.55 5.3 2.55 6.2V11.8Q2.55 12.7 3.35 13.17L8.3 16.03Q9 16.45 9.7 16.03L15.1 12.9"/>
-    <path d="M7 7.6V10.4M10.6 5.8V12.2"/>
-    <path class="sample" d="M14.2 8V10"/>
-  </svg>CoRig
-</div>
+<div class="identity"><!-- brand:corig -->CoRig</div>
+<template id="default-project-icon"><!-- brand:application --></template>
 </header>
 <nav></nav>
 <dialog id="updater"></dialog>
@@ -83,6 +73,8 @@ button.available{color:var(--accent);border-color:var(--accent)}
 <script>
 const bridge=window.rigBridge??window.chrome.webview,ui=rigUI
 const area=document.querySelector('main'),nav=document.querySelector('nav'),head=document.querySelector('header')
+const defaultIcon=document.querySelector('#default-project-icon').content.firstElementChild
+defaultIcon.dataset.builtin=''
 let records=[],selected='',pending=false,signature=''
 function command(kind,target=''){
   bridge.postMessage('action choose?'+new URLSearchParams({kind,target}))
@@ -254,15 +246,15 @@ function paint(){
     const name=create(row,r.running?'div':'button','name')
     const mark=create(name,'span','mark')
     row.dataset.entry=r.running||r.id
-    if(r.icon){
+    if(r.builtin==='1')mark.append(defaultIcon.cloneNode(true))
+    else if(r.icon){
       const image=create(mark,'img')
       image.alt=''
-      if(r.builtin==='1')image.dataset.builtin=''
       image.src=r.icon
     }else mark.append(ui.glyph(r.running?'activity':'app-window'))
     const lines=create(name,'span')
     create(lines,'strong','',r.example==='controls'?ui.t('motor'):r.name)
-    const detail=r.surface==='browser'?'DSH':ui.t('standalone_window')
+    const detail=r.surface==='browser'?(r.view_host || 'DSH'):ui.t('standalone_window')
     create(lines,'small','',r.running?detail+' · PID '+r.pid:r.path)
     if(r.running){
       icon(create(row,'div','ops'),'square','stop',()=>command('stop',r.running))

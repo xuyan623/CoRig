@@ -84,6 +84,8 @@ class Surfaces:
         if previous:
             if notify:
                 previous.finished("desktop")
+            elif hasattr(previous, "peer") and hasattr(view, "peer") and previous.peer.view != view.peer.view:
+                previous.finished("transferred")
             previous.close()
         self.metrics.clear()
         self.page_errors.clear()

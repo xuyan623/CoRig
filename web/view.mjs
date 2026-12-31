@@ -132,7 +132,7 @@ export function mount(container, {transport, hostTheme, surface="dashboard", lau
 }
 
 // One socket belongs to one view. Only the host receives the single-use grant.
-export function connect(container, grant, {hostTheme, onTitle, onDisconnect, onDraw, pluginRemoval, launcher=false}={}) {
+export function connect(container, grant, {hostTheme, onTitle, onDisconnect, onTransfer, onDraw, pluginRemoval, launcher=false}={}) {
   const socket=new WebSocket(`ws://127.0.0.1:${grant.port}/view`)
   socket.binaryType="arraybuffer"
   let view, resume, sequence, disposed=false, visible=true, mounted=false
@@ -205,7 +205,8 @@ export function connect(container, grant, {hostTheme, onTitle, onDisconnect, onD
       }
       if(packet.type==="finished"){
         const done=pending;pending=null
-        if(packet.outcome==="stop"||packet.outcome==="desktop")dispose()
+        if(packet.outcome==="transferred"){dispose();onTransfer?.()}
+        else if(packet.outcome==="stop"||packet.outcome==="desktop")dispose()
         done?.(packet.outcome)
       }
       if(packet.type==="message"){

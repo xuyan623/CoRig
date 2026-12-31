@@ -59,7 +59,8 @@ def thumbnail(path: Path, modified: int) -> str:
 
 
 class Launcher:
-    page = ROOT/"web/launcher.html"
+    # Development builds keep the compiled page outside the source tree.
+    page = ROOT/("web" if (ROOT/"runtime/python.exe").is_file() else "build/deps")/"launcher.html"
     devices = {}
     global_settings = True
     refresh_seconds = .3
@@ -165,9 +166,11 @@ class Launcher:
                 title = info.get("name",script.stem if script.stem!="main" else script.parent.name)
                 key = str(path)
                 targets[key] = path
-                icon = desktop.project_icon(script.parent,info)
-                image = thumbnail(icon,icon.stat().st_mtime_ns)
                 builtin = not info.get("icon")
+                image = ""
+                if not builtin:
+                    icon = desktop.project_icon(script.parent,info)
+                    image = thumbnail(icon,icon.stat().st_mtime_ns)
             except (OSError,ValueError,RuntimeError):
                 title, key, image = path.name, "", ""
             rows.append(urlencode(dict(id=key,name=title,path=path,icon=image,fav=int(item["favorite"]),
@@ -192,6 +195,7 @@ class Launcher:
                 status = cli.request(file.name,op="status")
                 if status.get("role") != "launcher":
                     running.append((file.name,urlencode(dict(running=file.name,name=status["title"],pid=status["pid"],
+                                                            view_host=status.get("view_host", ""),
                                                             surface=status.get("surface", "desktop")))))
             except (OSError,EOFError,ValueError):
                 continue
@@ -270,8 +274,11 @@ class Launcher:
                 return
             if kind=="skill":
                 from app_skill import manage
-                manage("update")
-                self.notice=tr("skill_ok")
+                result=manage("update")
+                if result.get("legacy"):
+                    self.notice=tr("skill_retained")+", ".join(result["legacy"])
+                else:
+                    self.notice=tr("skill_ok")
                 return
             if kind in ("appearance","library"):
                 start_application(exe, ROOT/"builtin"/kind/"main.py")
