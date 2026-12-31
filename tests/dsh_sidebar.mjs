@@ -212,7 +212,7 @@ async function delivery(rpc,refs,sessionId,workspace){
   assert.notEqual(displayed,null,"visible delivery")
   console.log("Panel click to visible reference (ms)",displayed)
   await writeFile(path.join(tmp,"list.json"),JSON.stringify({latency,displayed}))
-  await wait(()=>evaluate(`document.querySelector("[data-corig-reference] img")?.naturalWidth`),"real icon before menu")
+  await wait(()=>evaluate(`document.querySelector("[data-corig-reference] svg[data-builtin] path")?.getTotalLength()>0`),"local line icon before menu")
   await press("[data-corig-more]")
   await wait(()=>evaluate(`document.querySelector("[data-corig-action=unfavorite]")?.offsetWidth>0`),"favorite state")
   assert.ok(await evaluate(`${panel}.offsetWidth>0`))
@@ -224,7 +224,7 @@ async function delivery(rpc,refs,sessionId,workspace){
   await wait(()=>evaluate(`document.body.innerText.includes("Offline delivery check")`),"test transcript")
   await sessionPanel(true)
   const selector=`[data-corig-reference="${row.id}"]`
-  await wait(()=>evaluate(`document.querySelector('${selector}')?.querySelector("img")?.naturalWidth`),"reference icon")
+  await wait(()=>evaluate(`document.querySelector('${selector}')?.querySelector("svg[data-builtin] path")?.getTotalLength()>0`),"reference icon")
   const collapse=`document.querySelector("[data-corig-deliveries] [aria-expanded]")`
   assert.match(await evaluate(`${collapse}.innerText`),/(工程|Projects) · 1/)
   assert.match(await evaluate(`${collapse}.closest("section").innerText`),/上位机|Applications/)
@@ -806,28 +806,41 @@ async function checkThemes(root,name){
   await wait(()=>evaluate(`![...document.querySelectorAll("button")].some(b=>b.offsetWidth && /API Key/i.test(b.innerText))`),"unobscured artwork")
   const view=`${root}.querySelector(".view-root")`
   const samples=[]
-  let lightFilter
+  let lightStroke
   for(const mode of ["light","dark"]){
     await evaluate(`window.previewTheme("${mode}")`)
     await wait(()=>evaluate(`(()=>{const v=${view}, s=getComputedStyle(v);
       return v.dataset.theme==="${mode}" && s.colorScheme==="${mode}" &&
         v.style.getPropertyValue("--background").trim()===s.getPropertyValue("--dsw-alias-bg-base").trim()})()`),name+" "+mode)
     samples.push(await evaluate(`getComputedStyle(${view}).backgroundColor`))
-    // Check the decoded artwork in its real slot, not only the palette of the surrounding view.
+    // Check the visible, single layer geometry in the actual slots, not just the page palette.
     const icon=await evaluate(`(()=>{
       const r=${root}, launcher="${name}"==="launcher"
-      const el=launcher ? r.querySelector(".mark img[data-builtin]") : document.querySelector("[data-corig-reference] img[data-builtin]")
-      const custom=r.querySelector(".mark img:not([data-builtin])")
+      const el=launcher ? r.querySelector(".mark svg[data-builtin]") : document.querySelector("[data-corig-reference] svg[data-builtin]")
+      const custom=r.querySelector(".mark img")
       const logo=r.querySelector(".identity svg")
-      return {size:el?.width,decoded:!!el?.naturalWidth,filter:el && getComputedStyle(el).filter,
-        paths:logo?.querySelectorAll("path").length,custom:custom?.naturalWidth>0 && getComputedStyle(custom).filter==="none",
-        local:el?.src.startsWith("data:image/svg+xml,")}
+      const entry=document.querySelector("[data-corig-launcher-icon]")
+      function strokes(svg){
+        if(!svg || !svg.getBoundingClientRect().width || svg.querySelectorAll("path").length!==3)return null
+        const style=getComputedStyle(svg)
+        if(style.filter!=="none" || style.stroke!==style.color || style.fill!=="none")return null
+        const paths=[...svg.querySelectorAll("path")]
+        if(!paths.every(p=>p.getTotalLength()>0 && getComputedStyle(p).stroke===style.color))return null
+        return {d:paths.map(p=>p.getAttribute("d")),size:svg.getBoundingClientRect().width,
+          color:style.stroke,weight:parseFloat(style.strokeWidth)}
+      }
+      return {mark:strokes(el),logo:strokes(logo),entry:strokes(entry),
+        custom:custom?.naturalWidth>0 && getComputedStyle(custom).filter==="none"}
     })()` )
-    assert.ok(icon.decoded && icon.size===(name==="launcher"?32:18),JSON.stringify(icon))
-    if(name==="launcher")assert.ok(icon.paths===3 && icon.custom,JSON.stringify(icon))
-    else assert.ok(icon.local,"Default icon must not wait for the CLI")
-    if(mode==="light")lightFilter=icon.filter
-    else assert.notEqual(icon.filter,lightFilter)
+    assert.equal(icon.mark?.size,name==="launcher"?32:18,JSON.stringify(icon))
+    assert.ok(icon.mark.weight>0 && icon.mark.weight<=1.4 && icon.mark.d[0].endsWith("Z"))
+    if(name==="launcher"){
+      assert.ok(icon.custom && icon.logo && icon.entry,JSON.stringify(icon))
+      assert.deepEqual(icon.logo.d,icon.entry.d)
+      assert.ok(!icon.logo.d[0].endsWith("Z") && icon.logo.weight===icon.entry.weight)
+    }
+    if(mode==="light")lightStroke=icon.mark.color
+    else assert.notEqual(icon.mark.color,lightStroke)
     const {data}=await cdp("Page.captureScreenshot",{format:"png"})
     await writeFile(path.join(tmp,`${name}-${mode}.png`),Buffer.from(data,"base64"))
   }
@@ -1145,6 +1158,31 @@ async function run(){
   }
   await cdp("Page.navigate",{url:origin})
   await wait(()=>evaluate("document.body?.innerText.length>50").catch(()=>false),"Web UI")
+  if (["shared_apply","shared_dismiss"].includes(fixture)) {
+    assert.ok(path.basename(path.dirname(tmp)).startsWith("test-dsh_shared-"))
+    const selector=`document.querySelector("dialog[data-corig-shared]")`
+    const status=()=>evaluate(`${selector}?.dataset.corigShared`)
+    await wait(async()=>await status()==="offer","signed shared update offer",30000)
+    const text=await evaluate(`${selector}.innerText`)
+    assert.match(text,/1[.]0[.]0-beta[.]12 → /)
+    assert.match(text,/VS Code/)
+    assert.equal((await refs(undefined,"shared-check")).status,"update-none")
+    assert.equal((await refs(undefined,"shared-apply",{ticket:"invalid"})).status,"update-stale")
+    const accept=fixture==="shared_apply"
+    await evaluate(`${selector}.querySelectorAll("button")[${accept?1:0}].click()` )
+    if(accept){
+      await wait(async()=>await status()!=="busy","confirmed shared upgrade",85000)
+      assert.equal(await status(),"shared-done")
+      await evaluate(`${selector}.querySelector("button").click()`)
+    }
+    await wait(async()=>!await status(),"prompt closed")
+    await bundleChange(cookies,"setBundleEnabled",{name:"dsh-corig",enabled:false})
+    await bundleChange(cookies,"setBundleEnabled",{name:"dsh-corig",enabled:true})
+    assert.equal((await refs(undefined,"shared-check")).status,"update-none")
+    assert.equal(await status(),undefined)
+    console.log("PASS: one prompt, fake ticket refused, persisted across reactivation",fixture)
+    return
+  }
   await sleep(1000)
   await click("^继续|^Continue")
   await sleep(450)
@@ -1161,6 +1199,46 @@ async function run(){
   await wait(()=>click("^新会话|^New session"),"session")
   if(fixture==="reconnect")await interruptible()
   await attach(app)
+  if(fixture==="cross"){
+    const first=await state()
+    assert.equal(first.view_host,"DSH")
+    const other=await cli("run","--hidden","--managed",process.cwd())
+    assert.notEqual(other.app,app); assert.notEqual(other.pid,first.pid)
+    assert.equal(other.title,first.title)
+    await cli("ui","set","ch1_name","independent","--app",other.app)
+    await edit(app,"fromDesktop","fromDSH")
+    await wait(()=>frames>1,"DSH live frames")
+    assert.equal((await refs(sessionId,"attach",{app,transfer:first.generation})).status,"unavailable")
+    await writeFile(path.join(tmp,"dsh-ready"),"ok")
+    const seen=file=>readFile(path.join(tmp,file)).then(()=>true,()=>false)
+    await wait(()=>seen("editor-ready"),"real VS Code handoff",42000)
+    const editor=await state()
+    assert.equal(editor.view_host,"VS Code");assert.equal(editor.pid,first.pid)
+    assert.equal((await refs(sessionId,"attach",{app,transfer:first.generation})).status,"unavailable")
+    await wait(()=>evaluate(`${panel}?.dataset.corig==="ready"`),"old DSH released")
+    // The hidden Webview may have obtained another grant. Select the current generation explicitly.
+    assert.ok(await evaluate(`(()=>{const button=${panel}.querySelector("section button");button?.click();return !!button})()`))
+    const prior=frames
+    await attach(app)
+    await wait(()=>frames>prior+1,"DSH resumed rendering")
+    await edit(app,"来自编辑器","backInDSH")
+    await writeFile(path.join(tmp,"dsh-back"),"ok")
+    await wait(()=>seen("editor.json"),"stale VS Code tab removed")
+    const back=await state();assert.equal(back.pid,first.pid);assert.equal(back.view_host,"DSH")
+    await choose("desktop")
+    const desktop=await wait(async()=>{const r=await state();return r.surface==="desktop" && r},"desktop restored")
+    assert.equal(desktop.pid,first.pid);assert.equal(await value(app),"backInDSH")
+    const separate=await cli("status","--app",other.app)
+    assert.equal(separate.pid,other.pid);assert.equal(separate.surface,"desktop")
+    assert.equal(await value(other.app),"independent")
+    await cli("stop","--app",other.app)
+    await wait(async()=> (await cli("list")).length===1,"only primary left")
+    await writeFile(path.join(tmp,"desktop-ready"),"ok")
+    await wait(()=>seen("last.json"),"editor reattached",35000)
+    await writeFile(path.join(tmp,"cross.json"),JSON.stringify({first,editor,back,desktop,separate,frames}))
+    console.log("PASS: DSH -> VS Code -> DSH -> desktop; stale transfer refused, second instance unchanged")
+    return
+  }
   if(fixture==="profiles"){
     const {profiles}=await import("./dsh_profiles.mjs")
     const versions=()=>bundleChange(cookies,"listVersions",{name:"dsh-corig",options:{registry:process.env.TEST_REGISTRY}})

@@ -3,7 +3,10 @@ window.__ModuleLoader__.load({ id: "dsh-corig", factory(require) {
   const {createElement: h, useEffect, useRef, useState, useSyncExternalStore} = require("react")
   const id = "dsh-corig"
   const labels = {
-    en: { guide:"Open a CoRig instrument panel", refresh:"Refresh", attach:"Open",
+    en: { guide:"Open a CoRig instrument panel", refresh:"Refresh", attach:"Open", transfer:"Move from VS Code",
+      "shared-title":"Update the shared CoRig application?",
+      "shared-scope":"Save your work first. This updates CoRig for the desktop and all profiles, not VS Code or other extensions.",
+      "shared-later":"Later", "shared-accept":"Update CoRig", "shared-close":"Close", "shared-done":"CoRig updated and verified.",
       "setup-note":"CoRig is shared with desktop apps and other profiles. Removing the plugin keeps CoRig by default.",
       "remove-entry":"Remove plugin and CoRig",
       "remove-title":"Remove the CoRig plugin",
@@ -35,7 +38,7 @@ window.__ModuleLoader__.load({ id: "dsh-corig", factory(require) {
       "setup-confirm":"Verify and install",
       installing:"Installing…",
       "setup-busy":"Installation in progress. Refresh when it finishes.",
-      "setup-unavailable":"This bundle has no compatible installer. Install CoRig independently, then refresh.",
+      "setup-unavailable":"No signed online installer available. Place setup.json beside the official installer, or install CoRig manually.",
       "invalid-path":"Use absolute local paths without links. Keep installation and data separate.",
       "wrong-setup":"Setup size or SHA-256 mismatch. Nothing executed.",
       "target-not-empty":"Choose an empty installation folder.",
@@ -66,10 +69,14 @@ window.__ModuleLoader__.load({ id: "dsh-corig", factory(require) {
       "update-none":"No suitable update on this channel. Check the plugin and release channel.",
       "update-stale":"The installation or offer changed. Refresh and check again.",
       "update-failed":"Update unsuccessful. Refresh to check the active version or use the desktop launcher.",
+      "request-rejected":"DSH rejected the connection. Check the plugin version and refresh.",
       invalid:"Installation verification failed. Repair the installation before opening it.",
       reconnecting:"Connection lost. Restoring this view…",
       disconnected:"The view disconnected. Refresh the list to check the running instance." },
-    zh: { guide:"打开 CoRig 上位机", refresh:"刷新", attach:"打开",
+    zh: { guide:"打开 CoRig 上位机", refresh:"刷新", attach:"打开", transfer:"从 VS Code 移至此处",
+      "shared-title":"更新共享的 CoRig 本体？",
+      "shared-scope":"请先保存工程和采集记录。桌面和各 Profile 共用这份本体。不会更新 VS Code 或其他平台的扩展。",
+      "shared-later":"稍后", "shared-accept":"更新本体", "shared-close":"关闭", "shared-done":"CoRig 本体已更新并通过校验。",
       "setup-note":"桌面版和其他 Profile 共用 CoRig 本体。移除插件默认保留本体。",
       "remove-entry":"卸载插件及本体",
       "remove-title":"卸载 CoRig 插件",
@@ -101,7 +108,7 @@ window.__ModuleLoader__.load({ id: "dsh-corig", factory(require) {
       "setup-confirm":"校验并安装",
       installing:"正在安装…",
       "setup-busy":"正在安装，请在完成后刷新。",
-      "setup-unavailable":"此插件未绑定兼容的安装包。请单独安装 CoRig 后刷新。",
+      "setup-unavailable":"未找到可验证的在线安装包。请将签名清单 setup.json 放在官方安装包旁，或手动安装后刷新。",
       "invalid-path":"请使用不含链接的本机绝对路径，安装与数据目录不能互相包含。",
       "wrong-setup":"安装包大小或 SHA-256 不符，未执行。",
       "target-not-empty":"请选择空的安装目录。",
@@ -131,12 +138,14 @@ window.__ModuleLoader__.load({ id: "dsh-corig", factory(require) {
       "update-stale":"安装或更新计划已变化，请刷新后重新检查。",
       "update-failed":"更新未成功，请刷新确认当前版本，或打开桌面启动器处理。",
       reconnecting:"连接中断，正在恢复原视图…",
+      "request-rejected":"DSH 拒绝了连接，请核对插件版本后刷新。",
       invalid:"安装校验失败，请修复后重试。", disconnected:"视图连接已断开，请刷新列表确认实例状态。" },
   }
 
+  const desktop = location.protocol === "dsh-app:" && location.host === "app"
   function post(data,signal) {
     return fetch("/api/corig", {method:"POST", signal, cache:"no-store",
-      headers:{"Content-Type":"application/json", "X-CoRig":"1"}, body:JSON.stringify(data)})
+      headers:{"Content-Type":"application/json", "X-CoRig":desktop ? "desktop" : "1"}, body:JSON.stringify(data)})
   }
 
   async function request(data, signal) {
@@ -165,7 +174,7 @@ window.__ModuleLoader__.load({ id: "dsh-corig", factory(require) {
     } finally { reader.releaseLock() }
   }
 
-  // A null source selects the pinned release. The form cannot supply a download URL.
+  // A null source selects the confirmed release. The form cannot supply a download URL.
   function Setup({t,refresh}) {
     const [offer,setOffer]=useState(null)
     const [phase,setPhase]=useState("loading")
@@ -176,11 +185,22 @@ window.__ModuleLoader__.load({ id: "dsh-corig", factory(require) {
     useEffect(()=>{
       const controller=lifetime.current=new AbortController()
       request({op:"setup-offer"},controller.signal).then(result=>{
-        setOffer(result.offer);setPhase("")
+        setOffer(result.offer);setPhase(result.offer?"":"setup-unavailable")
       }).catch(()=>{if(!controller.signal.aborted)setPhase("setup-unavailable")})
       return ()=>controller.abort()
     },[])
-    if (!offer) return h("p",{role:"status"},t(phase))
+    if (!offer && phase==="loading") return h("p",{role:"status"},t(phase))
+    if (!offer) return h("form",{onSubmit:async event=>{
+      event.preventDefault()
+      const source=new FormData(event.currentTarget).get("source")
+      try {
+        const result=await request({op:"setup-offer",source},lifetime.current.signal)
+        if (!result.offer) throw Error("wrong-setup")
+        setLocal(true);setOffer({...result.offer,source});setPhase("")
+      } catch {setPhase("wrong-setup")}
+    }},h("p",{role:"status"},t(phase)),h("label",null,t("setup-source"),
+      h("input",{name:"source",required:true,placeholder:"Setup.exe + setup.json"})),
+      h("button",{type:"submit"},t("verifying").replace("…","")))
     async function submit(event){
       event.preventDefault()
       if (busy) return
@@ -341,20 +361,16 @@ window.__ModuleLoader__.load({ id: "dsh-corig", factory(require) {
         status!=="loading" && h("button",{type:"button",onClick:()=>reload(n=>n+1)},t("refresh"))))
   }
 
-  // A short monochrome oscilloscope trace at sidebar scale, not a shrunken app tile.
-  function LauncherIcon({size=18}) {
-    return h("svg",{width:size,height:size,viewBox:"0 0 24 24",fill:"none",stroke:"currentColor",
-      strokeWidth:1.8,strokeLinecap:"round",strokeLinejoin:"round","aria-hidden":true,"data-corig-launcher-icon":""},
-      h("rect",{x:2,y:4,width:20,height:16,rx:4}),
-      h("path",{d:"M5.5 12h3l2-4 3 8 2-4h3"}))
+  // The bundle embeds only the three strokes from each brand SVG, available before discovery.
+  const marks = /* brand-icons */ null
+  function brandIcon({viewBox,strokeWidth,paths},size,attrs) {
+    return h("svg",{width:size,height:size,viewBox,fill:"none",stroke:"currentColor",strokeWidth,
+      strokeLinecap:"round",strokeLinejoin:"round","aria-hidden":true,...attrs},
+      paths.map((d,i)=>h("path",{key:i,d})))
   }
-
-  // Always available offline, including before kit discovery. The 18 px glyph uses a lighter stroke.
-  const sampleIcon="data:image/svg+xml,"+encodeURIComponent(
-    '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18">'+
-    '<path fill="none" stroke="#303338" stroke-width="1.28" stroke-linecap="round" stroke-linejoin="round" '+
-    'd="M9.75 1.9L14.7 4.75Q15.5 5.22 15.5 6.14V11.86Q15.5 12.78 14.7 13.25L9.75 16.1Q9 16.53 8.25 16.1L3.3 13.25Q2.5 12.78 2.5 11.86V6.14Q2.5 5.22 3.3 4.75L8.25 1.9Q9 1.47 9.75 1.9Z'+
-    'M6 7.6V10.8M12 7.1V9.5M9 5.9V12.1"/></svg>')
+  function LauncherIcon({size=18}) {
+    return brandIcon(marks.corig,size,{"data-corig-launcher-icon":""})
+  }
 
   // Use resolved DSH aliases, including custom themes and the system setting.
   const aliases={background:"bg-base",surface:"bg-layer-1",raised:"bg-layer-2",input:"bg-base",
@@ -412,7 +428,6 @@ window.__ModuleLoader__.load({ id: "dsh-corig", factory(require) {
     [data-corig-deliveries] button[data-corig-fold]{padding-inline:4px;gap:4px;color:var(--dsw-alias-label-secondary);font-size:.92em}
     [data-corig-deliveries] button[data-corig-more]{justify-content:center;width:30px;padding:0}
     [data-corig-reference] img{flex:none}
-    body[data-ds-dark-theme] [data-corig-reference] img[data-builtin]{filter:brightness(0) invert(.88)}
     [data-corig-reference] small{flex:none;color:var(--dsw-alias-state-error-primary)}
     [data-corig-deliveries] fieldset{display:grid;gap:4px;min-width:0;margin:3px 0 5px 14px;padding:0 0 0 8px;
       border:0;border-inline-start:1px solid var(--dsw-alias-border-l3);overflow-wrap:anywhere}
@@ -534,8 +549,8 @@ window.__ModuleLoader__.load({ id: "dsh-corig", factory(require) {
           columnGap:6,alignItems:"center",paddingBlock:3}},
           h("button",{type:"button","data-corig-reference":row.id,disabled:!row.exists,
             title:row.entry,onClick:()=>activate(row)},
-            h("img",{alt:"",width:18,height:18,"data-builtin":icon?undefined:"",
-              src:icon ? "data:image/x-icon;base64,"+icon : sampleIcon}),
+            icon ? h("img",{alt:"",width:18,height:18,src:"data:image/x-icon;base64,"+icon})
+              : brandIcon(marks.application,18,{"data-builtin":""}),
             h("span",{title:row.entry,style:{whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}},row.name),
             live && h("span",{title:t("running"),"aria-label":t("running"),style:{flex:"none",width:6,height:6,
               borderRadius:"50%",background:"var(--dsw-alias-state-success-primary)"}}),
@@ -608,7 +623,7 @@ window.__ModuleLoader__.load({ id: "dsh-corig", factory(require) {
       active.current?.setVisible(visible)
     }, [visible])
 
-    async function open(app,delivery,resume) {
+    async function open(app,delivery,resume,transfer) {
       if (delivery && task.current?.launching) return
       task.current?.abort()
       const controller = task.current = new AbortController()
@@ -623,7 +638,7 @@ window.__ModuleLoader__.load({ id: "dsh-corig", factory(require) {
           if (action.action!=="attach") throw Error("failed")
           app=action.app
         }
-        const operation=app ? {op:"attach",app} : {op:"list"}
+        const operation=app ? {op:"attach",app,transfer} : {op:"list"}
         const result = resume ?? await request({...operation,sessionId},signal)
         if (signal.aborted) return
         if (!app) {
@@ -639,6 +654,11 @@ window.__ModuleLoader__.load({ id: "dsh-corig", factory(require) {
         if (signal.aborted) return
         const view = active.current = connect(container.current, result.grant, {
           hostTheme:registry.hostTheme,
+          onTransfer() {
+            if (signal.aborted || active.current!==view) return
+            active.current=null;project.current=null
+            void open()
+          },
           onTitle(title) {
             const key=identity(sessionId,tab.id)
             const control=registry.get(key)
@@ -652,8 +672,10 @@ window.__ModuleLoader__.load({ id: "dsh-corig", factory(require) {
             if (!grant) return setState({status:"disconnected"})
             // Only the same tab may use the in-memory successor. Never replay launch or input.
             setState({status:"reconnecting"})
+            // The worker issues a new ticket, not a new Desktop relay.
+            const next = desktop ? {...grant,port:result.grant.port} : grant
             const timer=setTimeout(()=>{
-              if (!signal.aborted) void open(app,null,{...result,grant})
+              if (!signal.aborted) void open(app,null,{...result,grant:next})
             },300)
             signal.addEventListener("abort",()=>clearTimeout(timer),{once:true})
           },
@@ -709,6 +731,8 @@ window.__ModuleLoader__.load({ id: "dsh-corig", factory(require) {
             h("div", {key:row.app,style:{display:"flex",alignItems:"center",gap:10,paddingBlock:8}},
               h("div", {style:{flex:1,overflowWrap:"anywhere"}},row.title,h("br"),h("small",null,row.app)),
               row.surface === "reconnecting" ? t("reconnecting") :
+              row.surface === "browser" && row.view_host === "VS Code" ? h("button", {type:"button",style:button,
+                "data-corig-open":row.app,onClick:()=>open(row.app,null,null,row.generation)},t("transfer")) :
               row.surface !== "desktop" ? t("unavailable") : h("button", {type:"button",style:button,
                 "data-corig-open":row.app,onClick:()=>open(row.app)},t("attach"))))))
   }
@@ -766,9 +790,65 @@ window.__ModuleLoader__.load({ id: "dsh-corig", factory(require) {
     return ()=>{unsubscribe();controller?.abort();clearTimeout(timer)}
   }
 
+  // Mounted once per DSH client, independent of how many sessions and sidebar tabs are open.
+  function checkSharedCore(t) {
+    const controller=new AbortController()
+    const {signal}=controller
+    const dialog=document.createElement("dialog")
+    dialog.dataset.corigShared="offer"
+    dialog.style.cssText="max-width:min(440px,85vw);padding:24px;border:1px solid GrayText;border-radius:12px;background:Canvas;color:CanvasText;font:inherit"
+    const node=(tag,text)=>{
+      const el=document.createElement(tag)
+      el.textContent=text
+      dialog.append(el)
+      return el
+    }
+    const close=()=>{dialog.close();dialog.remove()}
+    async function offer() {
+      const {plan}=await request({op:"shared-check"},signal)
+      if (!plan || signal.aborted) return
+      dialog.setAttribute("aria-label",t("shared-title"))
+      node("strong",t("shared-title"))
+      node("p",`${plan.current} → ${plan.latest} · ${plan.channel} · ${(plan.bytes/1048576).toFixed(1)} MiB`)
+      const message=node("p",t("shared-scope"))
+      message.setAttribute("role","status")
+      const later=node("button",t("shared-later"))
+      const accept=node("button",t("shared-accept"))
+      accept.style.marginInlineStart="12px"
+      const dismiss=()=>{
+        if (accept.disabled) return
+        close()
+        void request({op:"shared-dismiss",ticket:plan.ticket},signal).catch(()=>{})
+      }
+      later.onclick=dismiss
+      dialog.oncancel=event=>{event.preventDefault();later.onclick()}
+      accept.onclick=async()=>{
+        later.disabled=accept.disabled=true
+        dialog.dataset.corigShared="busy"
+        message.textContent=t("update-busy")
+        let result="shared-done"
+        try {await request({op:"shared-apply",ticket:plan.ticket},signal)}
+        catch(error) {result=error.message==="update-stale"?error.message:"update-failed"}
+        if (signal.aborted) return
+        message.textContent=t(result)
+        dialog.dataset.corigShared=result
+        accept.remove()
+        later.textContent=t("shared-close")
+        later.disabled=false
+        later.onclick=close
+        later.focus()
+      }
+      document.body.append(dialog)
+      dialog.showModal()
+    }
+    void offer().catch(close)
+    return ()=>{controller.abort();close()}
+  }
+
   return {inject:["slots","sidebarRightTabs","sidebarRight","uiSession","locale","theme"], apply(ctx) {
     ctx.effect(()=>ctx.locale.register(id, labels))
     const t = ctx.locale.bind(id)
+    ctx.effect(()=>checkSharedCore(t))
     const hostTheme=hostPalette.bind(null,ctx)
     ctx.effect(()=>ctx.slots.register({name:"main",key:id,locale:id},()=>h(Launcher,{t,hostTheme})))
     ctx.effect(()=>ctx.slots.inject("sidebar.panellist",()=>ctx.slots.register(

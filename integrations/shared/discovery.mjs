@@ -6,6 +6,8 @@ import { verifyInstallation } from "./verify.mjs"
 
 const publisher = "a3bd23f64c7225494bbadb8fe0cf3a2a9e3c1f2f2bd616fef471b563a05c0f6830f126d572297db3a0779b36a113ce3c5eef75ffb3824fd1cc6c1c1c055e5a5c"
 
+export { publisher }
+
 // No shell interpolation or PATH lookup. Reading HKCU must not create an uninstall key.
 async function registeredRoots() {
   const system = path.join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")

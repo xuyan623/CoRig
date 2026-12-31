@@ -2,8 +2,8 @@ import assert from "node:assert/strict"
 import { readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
-import { discover } from "../integrations/dsh/discovery.mjs"
-import { verifyInstallation } from "../integrations/dsh/verify.mjs"
+import { discover } from "../integrations/shared/discovery.mjs"
+import { verifyInstallation } from "../integrations/shared/verify.mjs"
 
 const [root, publisher] = process.argv.slice(2)
 assert.match(publisher, /^[0-9a-f]{128}$/)

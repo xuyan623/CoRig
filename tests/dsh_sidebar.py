@@ -10,6 +10,7 @@ import time
 import evidence
 from beta10_b12_verify import which_chrome, which_node
 from dsh_discovery import install_test_kit, ROOT, installer
+from dsh_bundle import copy_plugin
 
 
 def inventory(target):
@@ -94,7 +95,7 @@ def bind_installation(tmp, env, suite):
     kit_tmp.mkdir()
     target, key, kit_env, _ = install_test_kit(kit_tmp)
     plugin = tmp/"plugin"
-    shutil.copytree(ROOT/"integrations/dsh", plugin)
+    copy_plugin(ROOT/"integrations/dsh", plugin)
     # Test-only publisher substitution in the isolated copy; production has no override.
     source = plugin/"discovery.mjs"
     lines = source.read_text("utf8").splitlines()
@@ -104,7 +105,7 @@ def bind_installation(tmp, env, suite):
     return target,kit_env
 
 
-def main(exe, *, suite=None, lifecycle=False, delivery=False, reopen=False, sessions=False, launcher=False, agent=False, reconnect=False, host_exit=False, retire=False):
+def main(exe, *, suite=None, lifecycle=False, delivery=False, reopen=False, sessions=False, launcher=False, agent=False, reconnect=False, host_exit=False, retire=False, cross=None):
     tmp = evidence.workspace()
     runtime = host_environment(tmp,exe)
     node,_,command,env,work = runtime
@@ -195,11 +196,18 @@ def main(exe, *, suite=None, lifecycle=False, delivery=False, reopen=False, sess
 
     if reconnect:
         kit_env["HANDOFF_HOLD_LOG"] = str(work/"hold.log")
+    if cross:
+        kit_env["HANDOFF_RECORD"] = str(tmp)
     before = corig("run", "--hidden", "--managed", work)
     app = before["app"]
     try:
         corig("ui", "set", "ch1_name", "fromDesktop", "--app", app)
         assert corig("list")[0]["app"] == app
+        if cross:
+            from cross_host import exercise
+            # Only the original process writes the recording.
+            kit_env.pop("HANDOFF_RECORD")
+            return exercise(tmp,runtime,target,app,cross)
         if launcher:
             history = Path(env["CORIG_DATA"])/"config/projects.toml"
             assert not history.exists()
@@ -261,7 +269,7 @@ def main(exe, *, suite=None, lifecycle=False, delivery=False, reopen=False, sess
         if lifecycle:
             (work/"allow").touch()
         for row in corig("list"):
-            if launcher or row["app"] == app or ((retire or delivery or lifecycle or reopen or sessions or agent) and row.get("managed")):
+            if launcher or row["app"] == app or ((cross or retire or delivery or lifecycle or reopen or sessions or agent) and row.get("managed")):
                 corig("stop", "--app", row["app"])
 
 

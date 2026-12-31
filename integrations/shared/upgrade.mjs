@@ -2,6 +2,7 @@
 // checks, component reuse, the installation lock, activation, and recovery.
 import { execFile } from "node:child_process"
 import { randomUUID } from "node:crypto"
+import { compareVersions, versionStatus } from "./verify.mjs"
 import path from "node:path"
 import { promisify } from "node:util"
 
@@ -16,7 +17,8 @@ async function update(root,check) {
 
 // One short-lived offer per Host. Only the current channel, never a URL, switch or
 // destination from the client. Legacy update resolves latest again during activation.
-export function coreUpdater(getKit) {
+export function coreUpdater(getKit, allowCurrent=false) {
+  const eligible = kit => kit.status==="upgrade-core" || (allowCurrent && kit.status==="ready")
   let offer, busy=false
   return async function upgrade(input) {
     const check=input.op==="update-check"
@@ -31,7 +33,7 @@ export function coreUpdater(getKit) {
     busy=true
     try {
       const kit=await getKit()
-      if (kit.status!=="upgrade-core" || kit.active!==kit.version) return {status:"update-stale"}
+      if (!eligible(kit) || kit.active!==kit.version) return {status:"update-stale"}
       const {root,version,channel}=kit
       if (!check && (root!==previous.root || version!==previous.current || channel!==previous.channel))
         return {status:"update-stale"}
@@ -39,6 +41,7 @@ export function coreUpdater(getKit) {
       if (feed!==channel || current!==version) return {status:"update-stale"}
       if (!available) return {status:"update-none"}
       if (typeof latest!=="string" || !Number.isSafeInteger(bytes) || bytes<0) return {status:"update-failed"}
+      if (versionStatus(latest)!=="ready" || compareVersions(latest,version)<=0) return {status:"incompatible"}
       if (check) {
         const plan={current,latest,channel,bytes,ticket:randomUUID()}
         offer={...plan,root,expires:Date.now()+300000}
@@ -46,11 +49,11 @@ export function coreUpdater(getKit) {
       }
       if (latest!==previous.latest || bytes!==previous.bytes) return {status:"update-stale"}
       const active=await getKit()
-      if (active.status!=="upgrade-core" || active.root!==root || active.version!==version || active.channel!==channel)
+      if (!eligible(active) || active.root!==root || active.version!==version || active.channel!==channel)
         return {status:"update-stale"}
       const result=await update(root,false)
       const installed=await getKit()
-      if (installed.root!==root || installed.version!==result.version || installed.channel!==channel)
+      if (installed.root!==root || installed.version!==latest || installed.version!==result.version || installed.channel!==channel)
         return {status:"update-stale"}
       return {status:installed.status==="upgrade-core"?"update-none":installed.status}
     } catch {

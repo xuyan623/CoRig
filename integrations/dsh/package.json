@@ -1,6 +1,6 @@
 {
   "name": "dsh-corig",
-  "version": "0.1.1",
+  "version": "0.1.3",
   "description": "Run and inspect CoRig applications in a DSH sidebar.",
   "type": "module",
   "license": "LGPL-3.0-only",

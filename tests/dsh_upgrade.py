@@ -8,6 +8,7 @@ import sys
 import evidence
 from dsh_discovery import ROOT, install_test_kit, installer
 from dsh_sidebar import host_environment, session
+from dsh_bundle import copy_plugin
 
 
 def feed(folder, kit, key, api):
@@ -50,7 +51,7 @@ def main(exe):
     cli.write_text(text.replace(marker,marker.replace("CoRig ","Bad probe ")),"utf8")
     feed(tmp/"broken",base/"kit",key,dict(api,version=broken))
     plugin = tmp/"plugin"
-    shutil.copytree(ROOT/"integrations/dsh",plugin)
+    copy_plugin(ROOT/"integrations/dsh",plugin)
     # Only the scratch Host trusts this run’s key and uses the local signed feed.
     disc = plugin/"discovery.mjs"
     lines = disc.read_text("utf8").splitlines()

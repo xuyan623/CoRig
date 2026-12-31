@@ -37,7 +37,7 @@ def instrument(plugin,version):
     icon = '"data-corig-launcher-icon":""'
     assert code.count(icon)==1
     client.write_text(code.replace(icon,icon+',"data-test-version":"'+version+'"'),"utf8")
-    for name,marker in [("setup.mjs","async function download(signal) {"),
+    for name,marker in [("setup.mjs","async function request(url,signal,size) {"),
                         ("upgrade.mjs","async function update(root,check) {")]:
         module = plugin/name
         text = module.read_text("utf8")

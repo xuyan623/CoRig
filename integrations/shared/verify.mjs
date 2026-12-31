@@ -3,7 +3,40 @@ import { createHash, createPublicKey, verify } from "node:crypto"
 import { lstat, readFile, readdir, realpath } from "node:fs/promises"
 import path from "node:path"
 
-const versionPattern = /^[0-9]+[.][0-9]+[.][0-9]+(?:-beta[.][0-9]+)?$/
+// CoRig publishes numeric releases and beta.N only. Stable follows every beta of the same release.
+const versionPattern = /^(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)(?:-beta[.](0|[1-9][0-9]*))?$/
+function parts(version) {
+  const match = typeof version === "string" && versionPattern.exec(version)
+  if (!match) return null
+  const numbers = match.slice(1).map(n => n === undefined ? Infinity : Number(n))
+  return numbers.every((n,i) => Number.isSafeInteger(n) || match[i+1] === undefined) ? numbers : null
+}
+
+export function compareVersions(a,b) {
+  const left = parts(a), right = parts(b)
+  if (!left || !right) throw Error("invalid-version")
+  for (let i=0;i<left.length;i++) {
+    if (left[i] !== right[i]) return left[i] < right[i] ? -1 : 1
+  }
+  return 0
+}
+
+// Both integrations share the same host API. Exclude even prereleases of the next major.
+export function versionStatus(version) {
+  const value = parts(version)
+  if (!value || value[0] >= 2) return "incompatible"
+  return compareVersions(version,"1.0.0-beta.12") < 0 ? "upgrade-core" : "ready"
+}
+
+export function hostStatus(version,host) {
+  const status = versionStatus(version)
+  if (status !== "ready") return status
+  if (!host || host.protocol < 1) return "upgrade-core"
+  if (host.protocol !== 1 || host.platform !== "win-x64" || host.module !== "web/corig.mjs"
+      || !Array.isArray(host.features) || !["managed", "view-grant", "desktop", "binary-snapshots", "identity", "reuse", "independent-sidebar", "web-launcher", "project-menu", "view-owner"]
+        .every(feature => host.features.includes(feature))) return "incompatible"
+  return "ready"
+}
 const digest = bytes => createHash("sha256").update(bytes).digest("hex")
 
 function requireValid(condition, reason) {
@@ -25,7 +58,7 @@ async function regular(file, limit) {
 }
 
 // Same raw P-256 key and fixed-width signature as sdk/updates.py.
-function manifest(raw, publisher) {
+export function signedPayload(raw, publisher) {
   const { payload, signature } = JSON.parse(raw)
   const bytes = Buffer.from(payload, "base64")
   requireValid(bytes.toString("base64") === payload && /^[a-f0-9]{128}$/.test(signature), "invalid-envelope")
@@ -34,7 +67,11 @@ function manifest(raw, publisher) {
     x: key.subarray(0, 32).toString("base64url"), y: key.subarray(32).toString("base64url") } })
   requireValid(verify("sha256", bytes, { key: publicKey, dsaEncoding: "ieee-p1363" },
     Buffer.from(signature, "hex")), "untrusted-manifest")
-  const data = JSON.parse(bytes)
+  return JSON.parse(bytes)
+}
+
+function manifest(raw, publisher) {
+  const data = signedPayload(raw,publisher)
   requireValid(Object.keys(data.parts).sort().join() === "core,instruments,python,resources", "invalid-components")
   const files = new Map()
   for (const part of Object.values(data.parts)) {
@@ -106,11 +143,9 @@ export async function verifyInstallation(location, publisher, pinned) {
   requireValid(pointer.equals(await read("current.json")) && record.equals(await read("installation.json")), "installation-changed")
   const identity = digest(Buffer.concat([record, Buffer.from([0]), pointer]))
   const info = { root, identity, version, active, channel: state.channel, cli: path.join(kit, "corig.exe") }
-  const host = caps?.host
-  if (!host || host.protocol < 1) return { ...info, status: "upgrade-core" }
-  if (host.protocol !== 1 || host.platform !== "win-x64" || host.module !== "web/corig.mjs"
-      || !Array.isArray(host.features) || !["managed", "view-grant", "desktop", "binary-snapshots", "identity", "reuse", "independent-sidebar", "web-launcher", "project-menu", "view-owner"]
-        .every(feature => host.features.includes(feature))) return { ...info, status: "incompatible" }
+  const status = hostStatus(version,caps?.host)
+  if (status !== "ready") return { ...info, status }
+  const host = caps.host
   requireValid(files.has(host.module), "missing-view")
   return { ...info, status: "ready", protocol: host.protocol, module: path.join(kit, host.module),
     moduleHash: files.get(host.module) }

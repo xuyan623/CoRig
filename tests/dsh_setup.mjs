@@ -2,14 +2,27 @@ import assert from "node:assert/strict"
 import { pathToFileURL } from "node:url"
 import path from "node:path"
 import { access, readFile, copyFile, open, writeFile, mkdir, symlink } from "node:fs/promises"
-import * as checkout from "../integrations/dsh/setup.mjs"
+import * as checkout from "../integrations/shared/setup.mjs"
 
 const [root,data,source] = process.argv.slice(2)
-assert.equal(checkout.setupOffer(),null)
+assert.equal(await checkout.setupOffer(),null)
 await assert.rejects(checkout.installCore({root,data,source}),/setup-unavailable/)
 assert.ok(path.basename(process.cwd()).startsWith("test-dsh_setup-"))
-const {installCore,setupOffer}=await import(pathToFileURL(path.resolve("plugin/setup.mjs")))
-assert.equal(path.basename(source),setupOffer().filename)
+const plugin=await import(pathToFileURL(path.resolve("plugin/setup.mjs")))
+const offer=await plugin.setupOffer()
+assert.equal(path.basename(source),offer.filename)
+assert.ok(Object.isFrozen(offer))
+const receipt=await readFile("setup.json")
+assert.deepEqual(await plugin.localOffer(source),offer)
+assert.throws(()=>plugin.verifiedOffer(receipt,"1.99.99"),/invalid-setup-receipt/)
+const tampered=JSON.parse(receipt)
+tampered.signature="0".repeat(128)
+await writeFile("setup.json",JSON.stringify(tampered))
+await assert.rejects(plugin.localOffer(source),/untrusted-manifest/)
+await writeFile("setup.json",receipt)
+assert.deepEqual(await plugin.setupOffer("stable"),offer.version.includes("-")?null:offer)
+const installCore=input=>plugin.installCore(input,undefined,undefined,offer)
+await assert.rejects(plugin.installCore({root,data,source},undefined,undefined,{...offer}),/setup-unavailable/)
 const input={root,data,source}
 const changed=path.resolve("changed.exe")
 await copyFile(source,changed)
@@ -28,7 +41,7 @@ console.log("PASS: unbound checkout, altered bytes, relative, nonempty, overlapp
 const fresh=await installCore(input)
 assert.equal(fresh.status,"ready")
 assert.equal(fresh.root,root)
-assert.equal(fresh.version,setupOffer().version)
+assert.equal(fresh.version,offer.version)
 process.env.TEST_ROOT=root
 const record=path.join(root,"installation.json")
 const before=await readFile(record)

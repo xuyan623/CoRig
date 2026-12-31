@@ -9,13 +9,30 @@ from evidence import workspace
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"tools"))
-from dsh_bundle import prepare
+from dsh_bundle import copy_sources, prepare
+
+
+def use_test_feed(plugin, dist):
+    """Route metadata only to the signed fixture. No production URL or key override."""
+    module = plugin/"setup.mjs"
+    code = module.read_text("utf8")
+    receipt = (dist/"setup.json").read_bytes()
+    version = (dist/"CoRig/VERSION").read_text("ascii").strip()
+    entry = dict(tag_name="v"+version,draft=False,prerelease="-" in version,
+                 assets=[dict(name="setup.json"),dict(name=f"CoRig-{version}-win-x64-Setup.exe")])
+    marker = "async function metadata(url,signal,limit) {"
+    assert code.count(marker)==1
+    answers = [marker,
+               f'  if (url.origin===api) return Buffer.from({json.dumps(json.dumps([entry]))})',
+               f'  if (url.pathname.endsWith("/setup.json")) return Buffer.from({json.dumps(receipt.decode("ascii"))})',
+               '  throw Error("Unexpected metadata request")']
+    module.write_text(code.replace(marker,chr(10).join(answers)),"utf8")
 
 
 def bind_test_bundle(dist,tmp):
     """Bind a test-only publisher, discovery and non-registering installer in a private copy."""
     src = tmp/"src"
-    shutil.copytree(ROOT/"integrations/dsh",src)
+    copy_sources(ROOT/"integrations/dsh",src)
     try:
         prepare(dist,tmp/"wrong-publisher",src)
     except ValueError as exc:
@@ -44,7 +61,9 @@ def bind_test_bundle(dist,tmp):
     assert code.count(launch) == 1
     code = code.replace(launch, '      await (await import("node:fs/promises")).appendFile("executions.log","setup\\n")' + chr(10) + launch)
     setup.write_text(code.replace(switch, switch[:-1]+', "--no-register"]'),"utf8")
-    return prepare(dist,tmp/"plugin",src)
+    asset = prepare(dist,tmp/"plugin",src)
+    use_test_feed(tmp/"plugin",dist)
+    return asset
 
 
 def run(dist, exe=None, online=None):
@@ -55,6 +74,7 @@ def run(dist, exe=None, online=None):
     local = tmp/"local"
     local.mkdir()
     asset = bind_test_bundle(dist,tmp)
+    shutil.copyfile(dist/"setup.json",tmp/"setup.json")
     package = tmp/asset["filename"]
     shutil.copyfile(dist/package.name,package)
     env = {k:v for k,v in os.environ.items() if not k.startswith(("CORIG_","TEST_ROOT","NODE_OPTIONS"))}

@@ -11,7 +11,8 @@ import time
 from cryptography.hazmat.primitives.asymmetric import ec
 from dsh_discovery import ROOT, installer, workspace
 from dsh_sidebar import host_environment, session
-from dsh_bundle import prepare
+from dsh_bundle import copy_sources, prepare
+from dsh_setup import use_test_feed
 import evidence
 
 
@@ -34,9 +35,10 @@ def race_kit(tmp,dist):
     shutil.copyfile(tmp/"update.json",kit/"update.json")
     workspace.archive(kit,tmp/installer.PORTABLE)
     installer.create(tmp,tmp)
+    installer.sign_setup(tmp,key)
     package = tmp/installer.SETUP
     (tmp/installer.CHECKSUMS).write_text(f"{digest(package)}  {package.name}\n","ascii")
-    src = shutil.copytree(ROOT/"integrations/dsh",tmp/"src")
+    src = copy_sources(ROOT/"integrations/dsh",tmp/"src")
     discovery = src/"discovery.mjs"
     text = discovery.read_text("utf8").splitlines()
     idx, = [i for i,l in enumerate(text) if l.startswith("const publisher =")]
@@ -50,6 +52,7 @@ def race_kit(tmp,dist):
     ]
     discovery.write_text(chr(10).join(text),"utf8")
     asset = prepare(tmp,tmp/"plugin",src)
+    use_test_feed(tmp/"plugin",tmp)
     assert digest(package)==asset["sha256"]
     return asset
 

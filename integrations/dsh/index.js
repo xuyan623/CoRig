@@ -1,17 +1,20 @@
 // No generic CLI proxy: only validated local CoRig instances can be handed to the browser.
 import { execFile } from "node:child_process"
 import { promisify } from "node:util"
-import { randomUUID, createHash } from "node:crypto"
-import { readFile } from "node:fs/promises"
+import { bindView, verifiedView } from "../shared/connection.mjs"
 import path from "node:path"
-import { discover } from "./discovery.mjs"
-import { setupOffer, installCore } from "./setup.mjs"
-import { coreUpdater } from "./upgrade.mjs"
+import { discover } from "../shared/discovery.mjs"
+import { desktopPort, desktopRequest } from "./desktop.mjs"
+import { setupOffer, localOffer, installCore, sharedUpdate } from "../shared/setup.mjs"
+import { defineDomain, domainTable } from "@deepseek-ai/dsh-storage-domain"
+import { z } from "zod"
+import { readFile } from "node:fs/promises"
+import { coreUpdater } from "../shared/upgrade.mjs"
 import { removal } from "./removal.mjs"
 import { deliveries } from "./deliveries.mjs"
 import { agentTools } from "./agent.mjs"
 
-export const inject = ["webServer", "storageDomain", "workspaceRegistry", "tools", "workingDirectory", "sandboxPolicy"]
+export const inject = ["profileContext", "webServer", "storageDomain", "workspaceRegistry", "tools", "workingDirectory", "sandboxPolicy"]
 const endpoint = "/api/corig"
 const local = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"])
 
@@ -62,53 +65,15 @@ async function openProject(kit, records, {sessionId,id,confirmed,desktop}) {
   return {status:"ready",action:"attach",app:state.app}
 }
 
-// One control-free socket per attached view. Even a frozen or background page loses its
-// authority on plugin disposal or Host death. Only the exchanged browser ticket leaves Node.
-function viewOwner(ctx) {
-  const sockets = new Set()
-  let disposed = false
-  ctx.effect(()=>()=>{
-    disposed = true
-    for (const socket of sockets) socket.close()
-    sockets.clear()
-  })
-  return grant=>new Promise((resolve,reject)=>{
-    if (disposed) return reject(Error("unavailable"))
-    const socket = new WebSocket(`ws://127.0.0.1:${grant.port}/owner`)
-    sockets.add(socket)
-    const fail = ()=>{
-      clearTimeout(timer)
-      reject(Error("unavailable"))
-      socket.close()
-    }
-    const timer = setTimeout(fail,4000)
-    socket.onopen=()=>socket.send(JSON.stringify(grant))
-    socket.onmessage=event=>{
-      clearTimeout(timer)
-      try {
-        const {ticket} = JSON.parse(event.data)
-        if (disposed || typeof ticket!=="string" || !ticket || ticket===grant.ticket) return fail()
-        resolve({...grant,ticket})
-      } catch { fail() }
-    }
-    socket.onerror=fail
-    socket.onclose=()=>{
-      clearTimeout(timer)
-      sockets.delete(socket)
-      reject(Error("unavailable"))
-    }
-  })
-}
-
-// Use the same signed page module and one-use origin grant for both host surfaces.
-async function connectView(kit, state, origin, {modules,bind}) {
-  const bytes = await readFile(kit.module)
-  if (createHash("sha256").update(bytes).digest("hex") !== kit.moduleHash) throw Error("view-changed")
-  const grant = await cli(kit, "view-grant", "--app", state.app, "--view", randomUUID(),
-    "--origin", origin, "--generation", String(state.generation))
-  modules.set(kit.moduleHash, bytes)
-  if (modules.size > 4) modules.delete(modules.keys().next().value)
-  return {status:"ready",grant:await bind(grant),module:`${endpoint}/view/${kit.moduleHash}.mjs`}
+async function connectView(kit, state, origin, {modules,signal,desktop}) {
+  const bytes = await verifiedView(kit)
+  const {socket,grant} = await bindView(kit,state,origin,cli,signal,"dsh")
+  try {
+    if (desktop) grant.port = await desktopPort(socket,grant.port,origin)
+    modules.set(kit.moduleHash, bytes)
+    if (modules.size > 4) modules.delete(modules.keys().next().value)
+    return {status:"ready",grant,module:`${endpoint}/view/${kit.moduleHash}.mjs`}
+  } catch (error) { socket.close(); throw error }
 }
 
 // Global launchers never use a delivery, active workspace or conversation.
@@ -119,7 +84,7 @@ async function launcher(kit, origin, views) {
   return {...await connectView(kit,state,origin,views),launcher:views.removal.bind(kit,state.app)}
 }
 
-// This manual entry point can take over an existing desktop; never steal another browser tab.
+// A transfer from VS Code requires the generation selected by the user, never a DSH tab.
 async function dashboard(kit, input, origin, views, records) {
   if (input.op === "open") return openProject(kit,records,input)
   if (input.op === "relocate") return records.relocate(kit,input.sessionId,input.id,input.entry)
@@ -139,11 +104,11 @@ async function dashboard(kit, input, origin, views, records) {
   }
   if (input.op === "list") {
     const apps=[]
-    for (const {app,title,surface,version,managed,entry} of await cli(kit,"list","--entries")) {
+    for (const {app,title,surface,view_host,generation,version,managed,entry} of await cli(kit,"list","--entries")) {
       if (!managed || !entry) continue
       try {
         await records.identify(input.sessionId,entry)
-        apps.push({app,title,surface,version})
+        apps.push({app,title,surface,view_host,generation,version})
       } catch { /* Skip missing or invalid local entries. */ }
     }
     return {status:"ready", version:kit.version, apps}
@@ -159,8 +124,10 @@ async function dashboard(kit, input, origin, views, records) {
   }
   if (state.version !== kit.version || state.app !== input.app) return { status: "incompatible" }
   if (input.op === "deliver") return records.deliver(kit,input.sessionId,state.entry,state.title)
+  if (state.surface === "browser" && state.view_host === "VS Code") {
+    if (!Number.isInteger(input.transfer) || input.transfer !== state.generation) return {status:"unavailable"}
+  } else if (state.surface !== "desktop" || input.transfer !== undefined) return {status:"unavailable"}
   const project = await records.identify(input.sessionId,state.entry)
-  if (state.surface !== "desktop") return {status:"unavailable"}
   return {...await connectView(kit,state,origin,views),id:project.id,saved:records.has(project.id)}
 }
 
@@ -170,12 +137,17 @@ export async function apply(ctx, config = {}) {
   const upgrade = coreUpdater(getKit)
   const ui = agentTools(ctx,records,getKit,selectKit,cli)
   const modules = new Map()
-  let installation
+  let installation, offeredSetup
   ctx.effect(()=>()=>installation?.abort())
   async function setup(input,res) {
-    const offer=setupOffer()
-    if (!offer || config.installation) return send(res,200,{status:"setup-unavailable"})
-    if (input.op==="setup-offer") return send(res,200,{status:"ready",offer})
+    if (config.installation) return send(res,200,{status:"setup-unavailable"})
+    if (input.op==="setup-offer") {
+      if (Object.keys(input).some(k=>k!=="op" && k!=="source")) return send(res,400,{status:"invalid"})
+      offeredSetup=await (input.source===undefined ? setupOffer() : localOffer(input.source)).catch(()=>null)
+      return send(res,200,offeredSetup ? {status:"ready",offer:offeredSetup} : {status:"setup-unavailable"})
+    }
+    const offer=offeredSetup
+    if (!offer) return send(res,400,{status:"invalid"})
     if (input.confirmed!==offer.sha256 || ![input.skill,input.shortcut,input.addPath].every(v=>typeof v==="boolean")
         || !(input.source===null || typeof input.source==="string")
         || Object.keys(input).some(k=>!["op","confirmed","source","root","data","skill","shortcut","addPath"].includes(k)))
@@ -186,7 +158,7 @@ export async function apply(ctx, config = {}) {
     try {
       res.writeHead(200,{"Content-Type":"application/x-ndjson","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"})
       const progress=event=>res.write(JSON.stringify(event)+"\n")
-      const kit=await installCore(input,progress,controller.signal)
+      const kit=await installCore(input,progress,controller.signal,offer)
       progress({status:kit.status})
     } catch (error) {
       const safe=["invalid-path","wrong-setup","download-failed","target-not-empty","setup-not-verified"]
@@ -196,23 +168,31 @@ export async function apply(ctx, config = {}) {
       res.end()
     }
   }
-  const views = {modules, removal:removal(getKit,cli), bind:viewOwner(ctx)}
+  const owner = new AbortController()
+  const ledger = await ctx.storageDomain.open(defineDomain({name:"corig_updates",version:1,
+    tables:{history:domainTable(z.object({version:z.string()}).strict())}}))
+  ctx.effect(()=>()=>ledger.close())
+  const manifest = JSON.parse(await readFile(new URL("./package.json",import.meta.url),"utf8"))
+  const shared = sharedUpdate(getKit,ledger.table("history"),manifest.version,owner.signal)
+  ctx.effect(()=>()=>owner.abort())
+  const views = {modules, removal:removal(getKit,cli), signal:owner.signal}
   async function handle(req, res, peer) {
     const host = req.headers.host
     if (!peer || !local.has(req.socket.remoteAddress) || !/^(127[.]0[.]0[.]1|localhost):[0-9]+$/.test(host))
       return send(res, 403, {status:"local-only"})
     const origin = `http://${host}`
     const url = new URL(req.url, origin)
-    if (url.origin !== origin || url.search) return send(res, 400, {status:"invalid"})
-    if (req.method === "GET" && req.headers["sec-fetch-site"] === "same-origin") {
+    const desktop = desktopRequest(ctx.profileContext.name, req.headers)
+    if (url.origin !== origin || url.search) return send(res, 400, {status:"request-rejected"})
+    if (req.method === "GET" && (req.headers["sec-fetch-site"] === "same-origin" || desktop)) {
       for (const [hash, bytes] of modules) {
         if (url.pathname === `${endpoint}/view/${hash}.mjs`) return send(res, 200, bytes, "text/javascript")
       }
       return send(res, 404, {status:"missing-view"})
     }
-    if (req.method !== "POST" || req.headers.origin !== origin || url.pathname !== endpoint
-        || req.headers["content-type"] !== "application/json" || req.headers["x-corig"] !== "1")
-      return send(res, 403, {status:"invalid"})
+    if (req.method !== "POST" || (!desktop && req.headers.origin !== origin) || url.pathname !== endpoint
+        || req.headers["content-type"] !== "application/json" || req.headers["x-corig"] !== (desktop ? "desktop" : "1"))
+      return send(res, 403, {status:"request-rejected"})
     try {
       const input = await body(req)
       if (input.op === "watch") {
@@ -223,12 +203,14 @@ export async function apply(ctx, config = {}) {
       if (input.op === "deliveries") return send(res,200,await records.list(input.sessionId,input.metadataOnly===true ? null : getKit))
       if (input.op === "remove") return send(res,200,await records.remove(input.sessionId,input.id))
       if (input.op === "setup-offer" || input.op === "setup") return await setup(input,res)
+      if (["shared-check","shared-apply","shared-dismiss"].includes(input.op)) return send(res,200,await shared(input))
       if (input.op === "update-check" || input.op === "update-apply") return send(res,200,await upgrade(input))
       if (input.op === "removal-check" || input.op === "removal-apply") return send(res,200,await views.removal.handle(input))
       const kit = await getKit()
       if (kit.status !== "ready") return send(res, 200, {status:kit.status})
-      if (input.op === "launcher") return send(res,200,await launcher(kit,origin,views))
-      send(res, 200, await dashboard(kit, input, origin, views, records))
+      const target = {...views,desktop}
+      if (input.op === "launcher") return send(res,200,await launcher(kit,origin,target))
+      send(res, 200, await dashboard(kit, input, origin, target, records))
     } catch (error) {
       // Never serialize command stderr, private credentials or local paths to a web client.
       const reason = ["unknown-session","workspace-changed","unknown-delivery","lost","bad-entry","conflict"].includes(error.message)
