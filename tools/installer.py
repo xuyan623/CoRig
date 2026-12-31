@@ -1,6 +1,6 @@
 """Produce a self-extracting host and deterministic, independently reusable update archives."""
 import base64
-from hashlib import sha256
+from hashlib import file_digest, sha256
 import json
 import os
 from pathlib import Path
@@ -19,7 +19,7 @@ EXTRAS = f"CoRig-resources-{VERSION}.zip"
 CHECKSUMS = "SHA256SUMS.txt"
 PARTS = ("core","resources","python","instruments")
 UPDATES = ("update.json", *(name+".zip" for name in PARTS))
-ASSETS = (PORTABLE, EXTRAS, SETUP, *UPDATES)
+ASSETS = (PORTABLE, EXTRAS, SETUP, "setup.json", *UPDATES)
 
 
 def signing_key():
@@ -64,11 +64,30 @@ def components(kit, folder, key):
                     z.writestr(ZipInfo(rel.as_posix()),data,ZIP_DEFLATED,compresslevel=3)
         parts[name] = dict(files=inventory,size=artifact.stat().st_size,sha256=sha256(artifact.read_bytes()).hexdigest())
     notes=(ROOT/"docs/RELEASE.md").read_text("utf8").split("## 主要变化")[-1].split("## ")[0].strip()
-    payload = json.dumps(dict(version=version,parts=parts,notes=notes),sort_keys=True).encode()
-    r,s = utils.decode_dss_signature(key.sign(payload,ec.ECDSA(hashes.SHA256())))
-    (folder/"update.json").write_text(json.dumps(dict(payload=base64.b64encode(payload).decode(),
-        signature=(r.to_bytes(32,"big")+s.to_bytes(32,"big")).hex())),"ascii")
+    write_signed(folder/"update.json",dict(version=version,parts=parts,notes=notes),key)
     return parts
+
+
+def write_signed(target, data, key):
+    """Use the same issuer and envelope for component inventories and installer receipts."""
+    payload = json.dumps(data,sort_keys=True).encode()
+    r,s = utils.decode_dss_signature(key.sign(payload,ec.ECDSA(hashes.SHA256())))
+    target.write_text(json.dumps(dict(payload=base64.b64encode(payload).decode(),
+        signature=(r.to_bytes(32,"big")+s.to_bytes(32,"big")).hex())),"ascii")
+
+
+def sign_setup(folder, key):
+    """Sign the completed executable separately: the component manifest lives inside it."""
+    kit = folder/"CoRig"
+    version = (kit/"VERSION").read_text("ascii").strip()
+    caps = json.loads((kit/"api/capabilities.json").read_bytes())
+    if version!=VERSION or caps["version"]!=version or (kit/"update.pub").read_text().strip()!=public(key):
+        raise ValueError("Inconsistent Setup publisher or version")
+    package = folder/SETUP
+    with package.open("rb") as stream:
+        digest = file_digest(stream,"sha256").hexdigest()
+    write_signed(folder/"setup.json",dict(version=version,filename=package.name,host=caps["host"],
+                                          size=package.stat().st_size,sha256=digest),key)
 
 
 def create(work,folder):

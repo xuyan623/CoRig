@@ -64,7 +64,12 @@ jobs:
           $files = @($names | ForEach-Object { (Get-Item -LiteralPath "dist/$_").FullName })
           $flags = @()
           if ($tag -match '-beta\.') { $flags += '--prerelease' }
-          gh release create $tag --verify-tag --draft --title "CoRig $tag" --notes-file docs/RELEASE.md @flags @files
+          # Never upload local candidate notes or append older release sections.
+          $notes = (Get-Content docs/RELEASE.md -Raw -Encoding utf8) -split '(?m)^## Beta \d+ 历史说明', 2 | Select-Object -First 1
+          if (!$notes.Trim() -or $notes.Contains('本地候选版')) { throw "Finalize release notes before upload" }
+          $notesFile = Join-Path $env:RUNNER_TEMP "corig-$tag.md"
+          Set-Content -LiteralPath $notesFile -Value $notes.TrimEnd() -Encoding utf8NoBOM
+          gh release create $tag --verify-tag --draft --title "CoRig $tag" --notes-file $notesFile @flags @files
           if ($LASTEXITCODE) { throw "Draft upload failed" }
           $draft = gh release view $tag --json assets,isDraft | ConvertFrom-Json
           if (!$draft.isDraft -or $draft.assets.Count -ne $files.Count) { throw "Unexpected draft" }

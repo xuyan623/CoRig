@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT/"sdk"))
 import catalog
 import release
 import installer
-from web.view import bundle as bundle_view
+from web.view import bundle as bundle_view, launcher_html
 
 OUTPUTS = {"CoRig",installer.CHECKSUMS,*installer.ASSETS}
 LEGACY_OUTPUTS = {"CoRig", "CoRig.zip", "CoRig-resources.zip", "SignalDesk.zip", "SignalDesk-project.zip"}
@@ -82,7 +82,10 @@ def verify_distribution(folder, *, previous=False):
         if not re.fullmatch(r"[0-9]+[.][0-9]+[.][0-9]+(?:-[a-z]+[.][0-9]+)?",old):
             raise ValueError("Unexpected previous release version")
         outputs = {name.replace(installer.VERSION,old) for name in OUTPUTS}
-    # Beta 1/2 distributions predate component archives. Retire this branch after migration.
+        # Pre-receipt builds: only accept the original inventory when replacing an intact old dist.
+        if "setup.json" not in names and "setup.json" not in tomllib.loads((folder/RECEIPT).read_text("utf8")):
+            outputs.discard("setup.json")
+        # Beta 1/2 distributions predate component archives. Retire this branch after migration.
         if old in ("1.0.0-beta.1","1.0.0-beta.2"):
             outputs.difference_update(installer.UPDATES)
     if names!=outputs|{RECEIPT}:
@@ -173,6 +176,8 @@ def publish(directory):
     """Stage on the same volume. Replacement is restricted to unchanged managed outputs."""
     check_public_sources()
     directory=directory.absolute()
+    if (BUILD/"deps/launcher.html").read_bytes() != launcher_html().encode("utf8"):
+        raise ValueError("Rebuild after changing the launcher or brand SVGs")
     if directory!=DIST and directory.exists():
         raise ValueError("Choose a new staging directory")
     if directory.exists():
@@ -235,6 +240,7 @@ def publish(directory):
             raise ValueError(result.stderr.decode("utf8","replace"))
         smoke(kit,work,work/"SignalDesk.zip")
         installer.create(work,stage)
+        installer.sign_setup(stage,key)
         hashes = {"CoRig":catalog.fingerprint(kit)}
         for name in installer.ASSETS:
             item = stage/name
@@ -318,7 +324,8 @@ def check_docs():
     for folder in ("sdk","web","locales","themes","resources","builtin","examples","skills"):
         for path in (ROOT/folder).rglob("*"):
             if path.is_file() and "__pycache__" not in path.parts and path.suffix!=".pyc" and path.name!="AGENTS.md" and ".agent" not in path.parts:
-                if path.read_bytes()!=(DIST/"CoRig"/path.relative_to(ROOT)).read_bytes():
+                expected = launcher_html().encode("utf8") if path == ROOT/"web/launcher.html" else path.read_bytes()
+                if expected!=(DIST/"CoRig"/path.relative_to(ROOT)).read_bytes():
                     raise ValueError(f"Rebuild release after changing {path}")
     for source in (ROOT/"VERSION", ROOT/"LICENSE", ROOT/"licenses/THIRD_PARTY_NOTICES.md"):
         if source.read_bytes()!=(DIST/"CoRig"/source.name).read_bytes():
@@ -370,9 +377,9 @@ def clean(all_caches=False):
                     remove_tree(path,tmp)
     deps=BUILD/"deps"
     if deps.exists():
-        for name in ("webview.zip","corig.ico","application.ico"):
+        for name in ("webview.zip","corig.ico","application.ico","launcher.html"):
             ordinary(deps/name,deps)
-            if all_caches or name.endswith(".ico"):
+            if all_caches or name != "webview.zip":
                 (deps/name).unlink(missing_ok=True)
     sizes()
 
