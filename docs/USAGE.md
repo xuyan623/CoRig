@@ -1,6 +1,6 @@
 # CoRig Windows x64
 
-> **CoRig 1.0.0 Beta 12 · Windows x64 预发布版。** 正式安装和更新请从 GitHub Releases 获取已发布版本。升级前保存工程与采集记录。现有脚本继续使用 [Beta 11 回执契约](#beta-11-回执契约)。
+> **[CoRig 1.0.0 Beta 13](https://github.com/xuyan623/CoRig/releases/tag/v1.0.0-beta.13) · Windows x64 预发布版。** 升级前保存工程与采集记录。已启用技能的 Beta 12 用户请用新版 Setup 升级。现有脚本继续使用 [Beta 11 回执契约](#beta-11-回执契约)。
 
 | 你想做什么 | 从这里开始 |
 |---|---|
@@ -9,6 +9,20 @@
 | 在侧栏打开、交付或移回桌面 | [在桌面和 DSH 间切换](#在桌面和-dsh-间切换) |
 | 查接口、示例和使用限制 | [按任务查开发契约](#按任务查开发契约) |
 | 检查布局和实际操作 | [选择验证范围](#选择验证范围) · [验证回执与诊断](#验证回执与诊断) |
+
+## 在 VS Code 中运行（开发预览）
+
+本地 Windows x64 桌面 VS Code 1.100+，从 [Marketplace](https://marketplace.visualstudio.com/items?itemName=xuyan623.corig) 安装 `xuyan623.corig`。只在可信的本机工作区使用。复用通过签名与宿主能力校验的 1.x 受管本体（从 1.0.0-beta.12 开始）。无安装时按范围选择兼容版本，确认后安装；没有可信安装清单时请先手动安装官方版本。更新本体影响共享安装，不会自动重启已打开的工程。
+
+打开 Python 入口，选择 `CoRig: Run` 在右侧运行。也可从 CoRig 活动栏选择工作区工程或正在运行的实例。`Open in VS Code` 和 `Open in Desktop` 交接主视图，不复制实例。保存源码不自动执行；`Restart` 先请求正常停止。关闭标签遭拒后，在运行列表中找回原实例。
+
+多根工作区中，可从资源管理器对目标入口执行运行命令。同一入口的目录联接别名会复用已运行实例；指向工作区外的联接、UNC 和远程 URI 不受支持。
+
+在支持跨宿主交接的版本中，从 DSH 的 CoRig 侧栏选择「从 VS Code 移至此处」即可接回同一实例；反向使用 VS Code 的 `Open in VS Code`。原视图交出控制后不再接收输入。旧版若没有直接入口，先移至桌面再接回。
+
+DSH 插件 `dsh-corig` 从 0.1.3 起，在新插件版本首次启用时检查已安装的共享本体。发现当前通道兼容新版时，同一 Profile 对同一安装和目标版本只提示一次。确认后下载并验证官方 Setup，在原位置升级；选择「稍后」后仍可手动升级。不会更新 VS Code 等其他扩展。
+
+`Inspect` 读取当前聚焦的真实视图。`Deliver` 选择独立 ZIP 或可编辑工程和新目标路径。卸载扩展保留 CoRig 及用户数据。远程、虚拟工作区和浏览器版不在预览范围。
 
 ## 安装与更新
 
@@ -73,7 +87,7 @@ new 创建可运行的离线起点。业务完成后按规格另行验证、打�
 
 **CoRig 工具自身**：安装时第二个目录为数据根目录，可用 --data 指定。使用 storage status 查看分项占用，storage set --data 路径 切换位置，storage migrate --data 路径 复制现有数据并切换。关闭实例后执行迁移。--legacy 从 Beta 2 复制配置、记录及已装资源，不复制缓存、会话或日志。源数据保留。可分别指定 --config、--resources、--cache、--logs、--temp、--recordings 和 --views。切换后重启，不要把缓存位置指向用户工程。storage clean 只清理已标记的专用缓存；带 `.corig-cache` 标记的受管验证缓存另按每工程单池只回收超出最近 8 份的已发布受管快照：自动发布（publish）淘汰与显式 `storage clean` 共用同一受管安全路径（同一把每工程锁、只选同时带 `.managed` 与 `manifest.json` 的真实已发布快照，保护最新 8 份、刚发布的当前快照、未完成预留、无清单、非受管目录、用户 `--output` 输出与链接）；publish 淘汰旧快照失败仅最佳努力跳过、不中断或回滚已完成发布，clean 删除失败外抛、不静默当作已清理，且只回收超额快照、不清空全部也不清理最新 8 份（重复执行幂等）。CORIG_DATA 临时覆盖持久配置。
 
-技能安装提供 corig-app 和 corig-create、quick、tool、portable、product、modify、review、deliver 对应的 corig- 前缀入口。skill plugin 输出插件目录，按需选择插件或独立安装方式，避免重复。用户自定义入口独立保留。旧安装升级时未修改的技能随包更新，修改过的保留。
+技能插件与独立安装二选一。Beta 12 的在线更新器要求九个目录，已启用技能的用户请用新版 Setup 升级。手动安装的技能用新版 `corig skill update`，自选目录沿用 `--dest`。旧 `corig-app` 和分支由安装器核对后清理。同名未受管目录和本地修改会保留；如有冲突或 `skill status` 返回 `legacy`，请核对修改或占用后重试。
 
 ## 便携版
 
@@ -81,7 +95,9 @@ new 创建可运行的离线起点。业务完成后按规格另行验证、打�
 
 ## 配套上位机 Skill
 
-工具包的 skills 下有九个同级技能。corig-app 负责分派，四项操作各自限定权限与完成条件，四种规格按生效配置确定产物。插件根目录包含 .codex-plugin/plugin.json 和 skills，复制插件时只需这两项并保留相对位置。启动器右上方的 AI 技能按钮安装或更新，命令行可以先检查再安装。默认目录是用户主目录下的 .agents/skills/corig-app，和旧版 corig 分开。可用 --dest 指定技能目录的父级，即存放多个 Skill 的目录。已有本地改动时保留原件。新会话中指定 corig-app，并告诉 AI 本次使用的工具包路径。交付应用无需安装它。
+默认只有 `corig` 一个技能。说明要创建、修改、审查或交付即可；新建可显式选择 quick、tool、portable、product。操作、规格和详细工作流按需读取。自定义规格入口仅在显式执行 `skill expose` 后出现。
+
+插件根目录包含 .codex-plugin/plugin.json 和 skills，复制插件时只需这两项并保留相对位置。启动器右上方的 AI 技能按钮安装或更新，命令行可以先检查再安装。默认目录是用户主目录下的 .agents/skills/corig。可用 --dest 指定技能目录的父级，即存放多个 Skill 的目录。已有本地改动时保留原件。新会话中指定 corig，并告诉 AI 本次使用的工具包路径。交付应用无需安装它。
 
 ```powershell
 $c = (Resolve-Path .\corig.exe).Path
@@ -508,9 +524,13 @@ fetch 默认从对应 GitHub Release 获取签名清单，离线目录需包含 
 
 在本机 DSH 的**插件 → 添加插件**中输入 [`dsh-corig`](https://www.npmjs.com/package/dsh-corig)，或用目标 Profile 执行 `dsh plugin add dsh-corig`。0.1.1 起兼容范围为 `^0.4.0-rc.1`，按提示重启。DSH 的插件页检查 npm 包更新，CoRig 本体单独更新。
 
+在 DSH 桌面版上请使用 0.1.2 或更高版本的插件。若旧版显示“安装校验失败”，请先更新插件并按提示重新加载，再判断是否需要修复 CoRig 本体。
+
 从旧版 GitHub 压缩包切换到 npm：先保存工程并停止实例，只移除插件，保留 CoRig 本体与用户数据，再按包名安装。旧版社区市场可能无法把仓库名 `CoRig` 和包名 `dsh-corig` 对应起来，遇到这种情况请在 DSH 自带的插件页检查更新。
 
 在 DSH 左上角点 **CoRig**，主区直接打开启动器，不用先建会话。最近使用、收藏与桌面启动器共享；运行列表显示所在宿主和进程号。从这里打开工程会启动独立窗口，切回对话不会关闭该窗口。
+
+启动器中的开口六边形 C 表示 CoRig，闭合六边形表示使用默认图标的工程。线稿随主题变色；工程自定义图标保留原色。
 
 首次使用时，已绑定发行包的插件会先查找兼容的 CoRig。未找到时，打开 CoRig，核对版本与下载大小，指定分开的安装目录和数据目录，再点“下载并安装”。插件从 GitHub Releases 获取固定版本的 Setup；也可选择“使用本地文件”，填写同版安装包的完整路径并点“校验并安装”。默认安装配套 AI 技能，不加 PATH、不建快捷方式，可在确认前调整。下载中断或校验不符时不会运行安装包，可重试或切换来源。未绑定的源码插件不能自动安装。DSH 插件与 AI 技能插件不是同一个包。
 
@@ -609,7 +629,7 @@ ui.plot 接收一个 Series 历史（或其 Selection：`ui.plot(selection)` 直
 
 ## Beta 7 服务、界面与验证
 
-先用 corig runtime describe 核对 App、Job、ParameterGrid、Series。corig search --capability export 按描述和接口筛选，默认最多 12 项，--limit 0 查看全部。corig project inspect . --capabilities 静态读取工程声明。corig skill path corig-tool 定位独立技能。固定版本使用 corig runtime pin 入口 --version 版本或 [corig].runtime。
+先用 corig runtime describe 核对 App、Job、ParameterGrid、Series。corig search --capability export 按描述和接口筛选，默认最多 12 项，--limit 0 查看全部。corig project inspect . --capabilities 静态读取工程声明。corig skill path corig-tool 定位 Tool 规格文档。固定版本使用 corig runtime pin 入口 --version 版本或 [corig].runtime。
 
 app.service("motor", obj, actions={"reset": obj.reset}) 返回绑定。状态读取 snapshot() 或 state()，用绑定的 state.speed 作为值回调。可显式传入 start、stop 和以秒计的 poll 周期调用 tick，退出调用 close。app.on_close 注册额外回收。Station 启动后使用 node = station.node("axis")，在独立周期调用 node.tick，向服务传入 actions=node.actions。app.claim("tcp:地址:端口") 仅协调同一临时目录下主动声明的实例。submit(key=...) 拒绝忙碌键，超时只通知调用者，线程应检查 job.cancel，外部写入没有自动撤销。app.process 在 Windows 作业对象中管理自己的进程树。
 

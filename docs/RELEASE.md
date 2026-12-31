@@ -1,31 +1,28 @@
-# CoRig 1.0.0 Beta 12
+# CoRig 1.0.0 Beta 13
 
-**Windows x64 预发布版** · 需要 Microsoft Edge WebView2 Runtime。安装工具请选择 Setup，免安装使用请选择便携 ZIP。升级前请备份工程与采集数据。
-
-**DeepSeek Harness 用户**：下载 [DSH 插件 dsh-corig-0.1.0.tgz](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.12/dsh-corig-0.1.0.tgz)，通过本机 DSH 的插件管理器安装。已有兼容的 CoRig 时直接复用；首次安装本体需要确认。此附件独立于工具箱和 AI 技能，未发布到插件市场。
+**Windows x64 预发布版** · 需要 WebView2。使用受管安装的用户请先保存工程与采集记录。
 
 ## 主要变化
 
-- **本机打开、分享应用和导出源码分开了。** 新建 Quick 工程默认带轻量 EXE，双击即用本机 CoRig 运行。`corig share` 生成可解压运行的 ZIP；`corig export` 生成可继续编辑的工程。
-- **业务文件跟着工程走。** 默认在工程或便携应用旁保存数据，显式选择和工程配置优先。旧数据先查询、再按需复制，不自动迁移或删除。
-- **在 DSH 和桌面之间工作。** 配套插件可在本机 DSH 侧栏打开上位机，把运行中的实例交回桌面，或把工程入口留在会话里。每次点击交付条目都新开实例。
-- **按任务查接口。** 技能、命令行和 API 参考共用开发契约。可查控件、运行时、资源和命令的参数、使用条件、示例与验证要点。
-- **窄窗口保留关键操作。** 工作区根据中心内容安排网格和侧栏；没有工具栏时仍能从边缘展开面板。修正了两项监视布局回归。
-- **安装维护更可控。** 可先检查占用，再修复缺失文件或卸载；中断后可明确续卸。移除 DSH 插件默认保留共享本体。
+- **一个上位机技能入口。** 只注册 `corig`，操作和规格按需读取。Beta 12 已启用技能的用户请用新版 Setup 升级；手动安装的技能使用新版 `corig skill update`。同名未受管目录和本地修改不会被覆盖。
+- **在 VS Code 里运行上位机。** 在可信本机工作区打开 Python 入口，执行 `CoRig: Run`，在源码旁观察波形、修改参数，用 `Inspect` 查看当前实例。保存代码不会重启采集。
+- **在桌面、DSH 和 VS Code 之间交接。** 选择正在运行的实例，明确交接后原视图停止接收输入。隐藏标签时继续采集；关闭被工程拒绝时，可从运行列表找回实例。
+- **共用本机安装。** 两个宿主复用兼容的受管 CoRig。DSH 插件 `dsh-corig` 从 0.1.3 起，在新插件版本首次启用时检查已安装的共享本体。发现当前通道兼容新版时，同一 Profile 对同一安装和目标版本只提示一次。确认后下载并验证官方 Setup，在原位置升级；选择「稍后」后仍可手动升级。不会更新 VS Code 等其他扩展。
 
-## 从 Beta 11 升级前
+## 从 Beta 12 升级前
 
-1. 保存工程和采集记录，关闭正在使用待维护版本的实例。已有安装可用 `corig update --channel beta --check` 查看已发布版本；确认后用 `corig update` 安装。
-2. 旧工程可继续使用原入口，或用 `corig enhance Lab --launcher` 补建本机 EXE。工程可整目录移动；若本机工具换了位置，先备份并移走旧入口，再用新的 CoRig 补建。
-3. 在移动工程前用 `corig storage status --project Lab` 核对旧文件。需要迁移时运行 `corig storage migrate --project Lab`。共享录制文件需逐个指定，目标同名但内容不同时停止。
-4. 已交付的便携应用不会随开发工具升级。需要新能力时重新分享，完整解压到可写目录；不要用新版包覆盖现场数据。
+1. 停止正在使用待维护版本的实例。已启用技能的 Beta 12 请下载本版 Setup，在原安装位置升级。其他受管安装可先用 `corig update --channel beta --check` 检查更新。
+2. 在 DSH 插件管理中更新 [dsh-corig](https://www.npmjs.com/package/dsh-corig)，已有兼容本体无需重复安装。旧插件没有直接交接入口时，请先移至桌面。
+3. 已分享的便携应用不随本机工具更新。如需新功能，请重新分享并解压到新目录，保留原数据。
 
 ## 范围与验证
 
-- DSH 插件面向本机 DSH 0.4.0-rc.1。打开工程会执行 Python，交付会话引用不会启动程序。请只打开可信工程。
-- 真实 Windows 注册卸载与快捷方式归属、断电恢复、原生确认窗口、干净 Windows 离线双击以及真实设备尚未完成实机验收。
-- Beta 11 遗留的 `monitor_tiny` 和 `monitor_dashboard` 已在开发阶段通过原始回归断言。旧版性能数字和技能对照不代表本版发行包性能。
-- 更新清单签名用于校验组件来源和完整性，不等同于 Windows 发布者签名或 SmartScreen 信誉。
+- [VS Code 扩展 0.1.0](https://marketplace.visualstudio.com/items?itemName=xuyan623.corig) 支持 Windows x64 桌面版 VS Code 1.100+，仅用于可信的本机工程。运行 Python 可访问设备。已验证市场搜索、下载及安装；扩展更新需等后续版本验证。
+- 本机隔离验证采用离线数据，不代表真实设备、系统注册或干净系统验收。组件更新签名不等同于 Windows 发布者签名。
+
+## Beta 12 历史说明
+
+[Beta 12 发行记录](https://github.com/xuyan623/CoRig/releases/tag/v1.0.0-beta.12) · [工程入口、便携分享与旧数据迁移](https://github.com/xuyan623/CoRig/blob/v1.0.0-beta.12/docs/USAGE.md)。
 
 ## Beta 11 历史说明
 

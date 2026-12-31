@@ -135,7 +135,7 @@ tools/web/
     scene.js、services.js → primitives.js
 ```
 
-宿主按固定顺序内嵌离线 Web 模块。仪器构建入口和展示模块只向下引用公共原语。Skill 由 corig-app 按显式操作分派 create、modify、review、deliver，规格入口分为 quick、tool、portable、product。验证按静态、业务、布局、画面、交互、文件、交付和硬件分层，具体用法见[使用指南](USAGE.md)。
+宿主按固定顺序内嵌离线 Web 模块。仪器构建入口和展示模块只向下引用公共原语。Skill 由 corig 按显式操作分派 create、modify、review、deliver，规格入口分为 quick、tool、portable、product。验证按静态、业务、布局、画面、交互、文件、交付和硬件分层，具体用法见[使用指南](USAGE.md)。
 
 
 ## 构建期发现与知识边界
@@ -147,29 +147,19 @@ Griffe 静态扫描 `sdk/corig` 包和公开子包的函数、类、继承方法
 ## 技能源码与交付
 
 ```text
-skills/
-├── corig-app/SKILL.md
-│   └── 公共决策与操作分派
-├── corig-app/references/
-│   ├── api/（自动生成的功能索引、签名与演练）
-│   ├── interface.md
-│   ├── integration.md
-│   ├── customization.md
-│   └── troubleshooting.md
-├── corig-create/SKILL.md
-├── corig-modify/SKILL.md
-├── corig-review/SKILL.md
-├── corig-deliver/SKILL.md
-├── corig-quick/SKILL.md
-├── corig-tool/SKILL.md
-├── corig-portable/SKILL.md
-└── corig-product/SKILL.md
+skills/corig/
+├── SKILL.md（唯一入口：分派与安全边界）
+└── references/
+    ├── routes/（四项操作、四种规格，按需读取）
+    ├── workflow.md（详细验证和失败分支）
+    ├── api/（自动生成的功能索引、签名与演练）
+    └── interface.md、integration.md、customization.md、troubleshooting.md
 
 VERSION → release.py → .codex-plugin/plugin.json
 skills/ → 随包 skills/ → 普通安装、插件发现、Lab 候选组
 ```
 
-公开技能独立可选。规格入口传入 profile，创建读取实际配置，操作入口复用公共规则但不重复分派。安装器按目录指纹保护本地修改。插件清单随版本生成，声明同级 skills 目录。项目资料、设备驱动与复杂专题按需加载。可执行组合由 describe --guide 供给。
+普通安装、插件和 Lab 候选组只发现 corig。旧分支名供 skill path/status 查询，指向普通文档而非独立技能。安装器按目录指纹保护修改；升级清退规则见[交付](design/DELIVERY.md)。可执行组合由 describe --guide 供给。
 
 验证使用当前工具包、工程依赖、原始回放输入和文件摘要判断证据是否可用。样式变更复核布局、画面和交互。只有静态可识别的独立用例变化、交付选项变化可以进一步缩小范围。未识别的代码变更使所有相关已测层失效，保持失败证据。已挂载用例的动作类型决定失败层，忽略错误文案的语言。
 
@@ -216,4 +206,4 @@ Serial、Terminal、TerminalBuffer 与 Loopback 共用 traffic.py 的有界缓�
 - 副窗口业务状态与实例标识：sdk/runtime_ops/lifecycle.py 以宿主原生窗口状态为可见性权威，记录每个表面的逻辑 request（show|hide|close）与宿主创建的存活状态，区分 requested_visible、visible、active_hidden、closed、environment 与 environment_hidden；隐藏验证环境可接受 show 请求但不显示 OS 窗口，可见环境手动关闭报 closed=true 且 active_hidden=false。主窗口关闭或应用停止释放所属副窗、计时器、后台任务和 worker。runtime_ops/commands.py 为 status/list 补充 role（worker|launcher）、host_running、state 与实际宿主 PID；builtin/launcher 打开应用时通过环境传递来源启动器 app/pid，派生宿主使用独立于启动器 Job 的 breakaway，启动器退出不终止已开工程。副窗口操作与宿主查询共用现有窗口状态机，不新增第二套管理器；窗口操作不是复合 UI 目标。
 - 验证回执与 Lab 计数：verification/result.py 输出 report_mode（full|issues）与 starter；--issues 仅省略通过行，不改变 reviewed 数、失败统计与证明完整性；complete 仅在 passed 且 proofs/failures/errors/unverified/not_covered 全部闭合时为真，旧回执不补造缺失字段。tests/lab/metrics.py 按同一组必需证明字段、计数一致性与来源摘要核对回执，区分完整通过、partial、失败、截断、来源不符与未验证，历史原始数据只读重统。默认、--issues 与 --summary-only 的紧凑回执对达到 8 项的 steps/asserted 各保留前 3 项预览，steps_count/asserted_count 给总数，完整数组只在 manifest.json 与 --details；`warnings` 仍为 list[dict]，每项保留 code/id/region；`ui tree`/`ui check` 的 `measurements` 在 `--summary-only`/`--slice` 时只保留身份与代码字段并以 `items_detail`/`omitted_fields` 标明省略（聚合计数不丢），`verify` 聚合 measurements 随 `--details`；声明与核对结果同样不得被投影丢弃：--declarations 返回 declarations/readonly/rendered/effects/source_sha256，--registered 在 reports[].registered 保留 scenarios/exercises（含各交互 advance），--exercise 保留 reports[].exercise/asserted/steps/layers，--impact 保留顶层 executed/reused 与 reports[].layers，通过或部分报告的紧凑回执也保留这些证明字段。
 - Lab 任务临时区：每个任务工作区使用 .lab/tmp 存放模型草稿与临时脚本，CORIG_LAB_TEMP 指向该位置；.lab/tools/tempctl.py 只清理所属任务的该目录，拒绝根目录、上级/绝对/盘符/UNC 穿越、符号链接、junction 与重解析点，发现不安全项整次拒绝。权限模板保护助手并拒绝 PowerShell/系统删除前缀与复合命令；这是任务权限策略，不是操作系统沙箱，Python 与 CoRig 仍以本机账户运行；详细规则由 tests/lab/README.md 维护。
-- 文档与技能：REQUIREMENTS/UI 记录官方默认设计规范，USAGE/RESOURCES/DELIVERY/RELEASE/README 与九技能维持按所属文档单一职责；最终候选仅构建与自验，不提交、推送、发布或更新本机。
+- 文档与技能：REQUIREMENTS/UI 记录官方默认设计规范，USAGE/RESOURCES/DELIVERY/RELEASE/README 与分层技能维持按所属文档单一职责；最终候选仅构建与自验，不提交、推送、发布或更新本机。

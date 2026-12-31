@@ -14,7 +14,7 @@
 
 `corig search waveform` 查可用资源，`corig describe resource.curves --knowledge` 查内置曲线资源的构造参数、动作、状态与使用限制。前者反映发现范围，后者是随包构建的开发契约。遇到工程内同名资源，按实际解析出的清单、示例和接口检查，不能沿用内置资源的行为保证。
 
-修改内置资源时，在[开发契约索引](../../skills/corig-app/references/api/index.md)定位所属功能域，更新源清单、实现和对应语义后[重新生成并验证](../development/BUILD.md#开发契约)。用户扩展不需要安装 CUE 或 Griffe。
+修改内置资源时，在[开发契约索引](../../skills/corig/references/api/index.md)定位所属功能域，更新源清单、实现和对应语义后[重新生成并验证](../development/BUILD.md#开发契约)。用户扩展不需要安装 CUE 或 Griffe。
 
 ## 运行边界
 
@@ -58,7 +58,7 @@ Station.node 显式轮询，Series 将原始历史与显示抽样分离。接口
 
 ## 设备接入
 
-服务快照可以通过 fields 将嵌套数据映射为控件字段。字段缺失或非有限值会附带 _invalid 路径。带连接代次的异步设备接口见 [设备集成](../../skills/corig-app/references/integration.md)。资源视图声明独立 name，勿通过读数注册第二份生命周期。
+服务快照可以通过 fields 将嵌套数据映射为控件字段。字段缺失或非有限值会附带 _invalid 路径。带连接代次的异步设备接口见 [设备集成](../../skills/corig/references/integration.md)。资源视图声明独立 name，勿通过读数注册第二份生命周期。
 
 ## 组合与模拟
 

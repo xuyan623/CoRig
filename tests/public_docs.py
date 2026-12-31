@@ -26,7 +26,7 @@ for source, other in (("README.md", "README.en.md"), ("README.en.md", "README.md
     compile(page.split("```python", 1)[1].split("```", 1)[0], source, "exec")
 assert docs.private("AGENTS.md") and docs.private("docs/local/plan.md")
 assert docs.private("docs/development/current.md")
-assert not docs.private("skills/corig-app/SKILL.md")
+assert not docs.private("skills/corig/SKILL.md")
 with workspace.scratch("docs-test-") as work:
     # Use the real release inputs and change only a disposable copy of each file.
     readme = docs.README.read_text("utf8")

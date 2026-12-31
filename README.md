@@ -8,15 +8,15 @@ Build Windows HMI and data acquisition tools with Python and AI. · [English](RE
 
 把串口收发、实时绘图、参数调试和数据记录组合成 Windows 桌面应用。你可以直接写 Python，也可以让 AI 通过同一个 `corig.exe` 建工程、看界面、验证操作。分享给同事的便携应用自带运行环境。
 
-> **Beta 12 支持 DeepSeek Harness（DSH）**
+> **Beta 13：在桌面、DSH 和 VS Code 之间接着工作**
 >
-> 通过配套插件，你可以在对话侧栏操作上位机，把正在采集的实例移回桌面继续运行，也可以让 AI 把工程交付到当前会话。点击交付列表里的工程会新开一个实例。[安装 DSH 插件](#安装-dsh-插件) · [查看使用方法](docs/USAGE.md#在桌面和-dsh-间切换)
+> 在源码旁查看实时波形，把正在采集的实例交给桌面或对话侧栏，无需重新启动。[安装 VS Code 扩展](https://marketplace.visualstudio.com/items?itemName=xuyan623.corig) · [安装 DSH 插件](#安装-dsh-插件)
 
 <!-- downloads -->
-**[CoRig 1.0.0 Beta 12](https://github.com/xuyan623/CoRig/releases/tag/v1.0.0-beta.12)** · [Windows x64 安装包](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.12/CoRig-1.0.0-beta.12-win-x64-Setup.exe) · [便携 ZIP](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.12/CoRig-1.0.0-beta.12-win-x64.zip) · [扩展资源](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.12/CoRig-resources-1.0.0-beta.12.zip) · [SHA-256](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.12/SHA256SUMS.txt)
+**[CoRig 1.0.0 Beta 13](https://github.com/xuyan623/CoRig/releases/tag/v1.0.0-beta.13)** · [Windows x64 安装包](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.13/CoRig-1.0.0-beta.13-win-x64-Setup.exe) · [便携 ZIP](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.13/CoRig-1.0.0-beta.13-win-x64.zip) · [扩展资源](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.13/CoRig-resources-1.0.0-beta.13.zip) · [SHA-256](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.13/SHA256SUMS.txt)
 <!-- /downloads -->
 
-本版为 Windows x64 预发布版，需要 WebView2。升级前请保存工程和采集记录。[Beta 11 使用指南](https://github.com/xuyan623/CoRig/blob/v1.0.0-beta.11/docs/USAGE.md)
+本版为 Windows x64 预发布版，需要 WebView2。已启用技能的 Beta 12 用户请用新版安装包升级。[升级说明](docs/RELEASE.md#从-beta-12-升级前)
 
 ## 安装 DSH 插件
 
@@ -26,7 +26,7 @@ Build Windows HMI and data acquisition tools with Python and AI. · [English](RE
 dsh plugin add dsh-corig
 ```
 
-插件 0.1.1 支持 DSH `^0.4.0-rc.1`，与 CoRig 本体分别更新。按提示重启 DSH，点击左上角 **CoRig**。已有兼容版本会直接复用，否则确认后下载安装。无需 API Key。
+插件支持 DSH `^0.4.0-rc.1`，与 CoRig 本体分别更新。按提示重启 DSH，点击左上角 **CoRig**。已有兼容版本会直接复用，否则确认后下载安装。无需 API Key。
 
 之前通过 Beta 12 的压缩包安装？请先保存工程、停止运行实例，仅移除旧插件，保留 CoRig 本体，再按包名安装。之后可在 DSH 插件页检查更新。
 
@@ -67,16 +67,16 @@ dsh plugin add dsh-corig
 
 ## 让 AI 创建上位机
 
-在启动器安装 [corig-app](skills/corig-app/SKILL.md) 和配套技能，在支持本地技能和命令行的智能体里开启新会话。提供工具所在位置、协议、交付规格和验收动作。已有工程先用 `corig-modify`，只核查结果可用 `corig-review`。
+在启动器安装 [corig](skills/corig/SKILL.md)，在支持本地技能和命令行的智能体里开启新会话。提供工具所在位置、协议、交付规格和验收动作。已有工程说明要修改还是只读审查。
 
-> 使用 corig-app 和 corig-tool，在当前工程创建六通道记录器。每帧是 6 个连续的小端 float32，串口默认 921600。允许勾选通道，暂停显示时继续记录。先用工程里的样本回放，不连接设备。检查宽窄两种窗口和两次通道切换，给我截图、源码和双击启动入口。
+> 使用 corig，选择 tool 规格，在当前工程创建六通道记录器。每帧是 6 个连续的小端 float32，串口默认 921600。允许勾选通道，暂停显示时继续记录。先用工程里的样本回放，不连接设备。检查宽窄两种窗口和两次通道切换，给我截图、源码和双击启动入口。
 
 | 显式选择 | 默认用途 | 交付重点 |
 |---|---|---|
-| `corig-quick` | 临时调试 | 入口脚本和本机工程 EXE |
-| `corig-tool` | 日常使用 | 可继续修改的工程和一键启动 |
-| `corig-portable` | 发给同事运行 | 可解压运行的应用 |
-| `corig-product` | 产品交付 | 按配置准备品牌、验证及发布材料 |
+| `quick` | 临时调试 | 入口脚本和本机工程 EXE |
+| `tool` | 日常使用 | 可继续修改的工程和一键启动 |
+| `portable` | 发给同事运行 | 可解压运行的应用 |
+| `product` | 产品交付 | 按配置准备品牌、验证及发布材料 |
 
 按需覆盖语言、主题、图标、打包等选项。无需从任务措辞猜规格。[创建配置](docs/USAGE.md#创建规格和存储) · [技能安装](docs/USAGE.md#配套上位机-skill)
 
@@ -108,7 +108,7 @@ $c = 'D:\Apps\CoRig\corig.exe'
 & $c ui review .\main.py --quick --output .\review
 ```
 
-要查某个控件适不适合，先按功能搜索，再看[开发契约索引](skills/corig-app/references/api/index.md)。例如 `ui.scope` 的契约说明暂停显示对采样的影响。构造示例和依赖工程变量的调用片段有不同前提。
+要查某个控件适不适合，先按功能搜索，再看[开发契约索引](skills/corig/references/api/index.md)。例如 `ui.scope` 的契约说明暂停显示对采样的影响。构造示例和依赖工程变量的调用片段有不同前提。
 
 动态页面可登记 `app.exercise`，也可用 `corig verify 工程 --steps steps.json --copy` 在副本中重放操作。先看 `verdict` 和 `complete`，再查 `failures`、`unverified_reasons` 和 `not_covered`。`ok` 只表示没有硬错误；检查通过也不代表设备动作正确。[查看验证范围与回执](docs/USAGE.md#验证回执与诊断)
 
@@ -154,12 +154,10 @@ app.run()
 ## 当前版本变化
 
 <!-- changes -->
-- **本机打开、分享应用和导出源码分开了。** 新建 Quick 工程默认带轻量 EXE，双击即用本机 CoRig 运行。`corig share` 生成可解压运行的 ZIP；`corig export` 生成可继续编辑的工程。
-- **业务文件跟着工程走。** 默认在工程或便携应用旁保存数据，显式选择和工程配置优先。旧数据先查询、再按需复制，不自动迁移或删除。
-- **在 DSH 和桌面之间工作。** 配套插件可在本机 DSH 侧栏打开上位机，把运行中的实例交回桌面，或把工程入口留在会话里。每次点击交付条目都新开实例。
-- **按任务查接口。** 技能、命令行和 API 参考共用开发契约。可查控件、运行时、资源和命令的参数、使用条件、示例与验证要点。
-- **窄窗口保留关键操作。** 工作区根据中心内容安排网格和侧栏；没有工具栏时仍能从边缘展开面板。修正了两项监视布局回归。
-- **安装维护更可控。** 可先检查占用，再修复缺失文件或卸载；中断后可明确续卸。移除 DSH 插件默认保留共享本体。
+- **一个上位机技能入口。** 只注册 `corig`，操作和规格按需读取。Beta 12 已启用技能的用户请用新版 Setup 升级；手动安装的技能使用新版 `corig skill update`。同名未受管目录和本地修改不会被覆盖。
+- **在 VS Code 里运行上位机。** 在可信本机工作区打开 Python 入口，执行 `CoRig: Run`，在源码旁观察波形、修改参数，用 `Inspect` 查看当前实例。保存代码不会重启采集。
+- **在桌面、DSH 和 VS Code 之间交接。** 选择正在运行的实例，明确交接后原视图停止接收输入。隐藏标签时继续采集；关闭被工程拒绝时，可从运行列表找回实例。
+- **共用本机安装。** 两个宿主复用兼容的受管 CoRig。DSH 插件 `dsh-corig` 从 0.1.3 起，在新插件版本首次启用时检查已安装的共享本体。发现当前通道兼容新版时，同一 Profile 对同一安装和目标版本只提示一次。确认后下载并验证官方 Setup，在原位置升级；选择「稍后」后仍可手动升级。不会更新 VS Code 等其他扩展。
 
 [历史版本](https://github.com/xuyan623/CoRig/releases)
 <!-- /changes -->

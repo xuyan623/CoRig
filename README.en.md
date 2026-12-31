@@ -6,11 +6,11 @@
 
 CoRig combines serial communication, live plots, parameter editing and recording in one desktop toolkit. Write the application in Python or ask a coding agent to build and inspect it through the same `corig.exe` that launches the GUI.
 
-> **DeepSeek Harness (DSH) support in Beta 12**
+> **Beta 13: desktop, DSH and VS Code**
 >
-> With the companion plugin, operate your HMI in the chat sidebar or move the same running instance back to the desktop without restarting acquisition. An agent can also add a project to the session list. Each click opens a new instance. [Install the DSH plugin](#install-the-dsh-plugin) · [How it works](#work-in-dsh-or-on-the-desktop)
+> Run an HMI beside your Python source in a trusted local workspace. Move the live instance to the desktop or DSH without restarting acquisition. [Install the VS Code extension](https://marketplace.visualstudio.com/items?itemName=xuyan623.corig) · [Install the DSH plugin](#install-the-dsh-plugin)
 
-**CoRig 1.0.0 Beta 12 · Windows x64 prerelease** · [Setup](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.12/CoRig-1.0.0-beta.12-win-x64-Setup.exe) · [Portable ZIP](https://github.com/xuyan623/CoRig/releases/download/v1.0.0-beta.12/CoRig-1.0.0-beta.12-win-x64.zip) · [Release notes and checksums](https://github.com/xuyan623/CoRig/releases/tag/v1.0.0-beta.12)
+**[CoRig 1.0.0 Beta 13 · Windows x64](https://github.com/xuyan623/CoRig/releases/tag/v1.0.0-beta.13)** · Requires WebView2. If skills are enabled in Beta 12, upgrade with the new Setup in the existing installation folder.
 
 ## Install the DSH plugin
 
@@ -20,7 +20,7 @@ On Windows x64, enter [`dsh-corig`](https://www.npmjs.com/package/dsh-corig) und
 dsh plugin add dsh-corig
 ```
 
-Plugin 0.1.1 supports DSH `^0.4.0-rc.1`. Restart DSH if prompted, then select **CoRig** in the upper left. The plugin reuses a compatible local installation or asks before downloading CoRig. No API key is needed.
+The plugin supports DSH `^0.4.0-rc.1`. Restart DSH if prompted, then select **CoRig** in the upper left. The plugin reuses a compatible local installation or asks before downloading CoRig. No API key is needed.
 
 Moving from the Beta 12 tarball? Save your work and stop running instances. Remove only the plugin, keep CoRig installed, and reinstall by package name to enable update checks. The plugin and CoRig update independently.
 
@@ -38,18 +38,18 @@ Moving from the Beta 12 tarball? Save your work and stop running instances. Remo
 
 ## Build with a coding agent
 
-Install the [CoRig skills](skills/corig-app/SKILL.md) from the launcher. Start a new session in an agent with local skills and shell access. Give it a protocol or sample data and describe what should happen when you operate the controls.
+Install the [corig skill](skills/corig/SKILL.md) from the launcher. Start a new session in an agent with local skills and shell access. Give it a protocol or sample data and describe what should happen when you operate the controls.
 
-> Use corig-tool to build a serial monitor for six little-endian float32 values per frame at 921600 baud. Let me select channels and pause the display without interrupting recording. Use the sample recording, stay offline and give me a double-click launcher.
+> Use corig with the tool profile to build a serial monitor for six little-endian float32 values per frame at 921600 baud. Let me select channels and pause the display without interrupting recording. Use the sample recording, stay offline and give me a double-click launcher.
 
-| Choose a skill | Delivery |
+| Choose a profile | Delivery |
 |---|---|
-| `corig-quick` | A small local debugging tool |
-| `corig-tool` | An editable project with a launcher |
-| `corig-portable` | A standalone application for another PC |
-| `corig-product` | Project-specific branding, verification and release materials |
+| `quick` | A small local debugging tool |
+| `tool` | An editable project with a launcher |
+| `portable` | A standalone application for another PC |
+| `product` | Project-specific branding, verification and release materials |
 
-Use `corig find visualization` to browse a feature area and `corig describe ui.scope --knowledge` to check how pausing the display affects acquisition. The [API index](skills/corig-app/references/api/index.md) and CLI use the same contracts for controls, runtime APIs, resources and commands.
+Use `corig find visualization` to browse a feature area and `corig describe ui.scope --knowledge` to check how pausing the display affects acquisition. The [API index](skills/corig/references/api/index.md) and CLI use the same contracts for controls, runtime APIs, resources and commands.
 
 The CLI can check a project and capture its internal UI without opening a visible window. Hidden execution can still run device code. Use offline inputs for testing. When an unlocked source project declares shared modules outside its directory via `[python].paths`, `corig verify --copy` also needs `--workspace-root DIR` containing the project and those declared paths; simple standalone projects (or locked bundles carrying `_corig_python`) can use `--copy` without it.
 

@@ -1,12 +1,22 @@
 # 构建与测试
 
+## VS Code 扩展（Windows x64）
+
+在 `integrations/vscode` 运行 `npm ci --ignore-scripts`、`npm run build`。无参数构建只供已有受管安装开发。市场包使用 `npm run build -- --marketplace`，运行时按范围选版，不嵌入具体 Setup。核对公开 `setup.json` 签名和安装文件摘要。执行 `npx --no-install vsce package --no-dependencies --pre-release --target win32-x64`，不上传。开发依赖不进包。
+
+在仓库根运行 `python -B tests/vscode_host.py "<本机 Code.exe 绝对路径>" [候选 VSIX]`。要求兼容的正式本体。串行，会显示开发窗口和短暂桌面视图；专用用户目录、扩展目录、数据及实例作用域。带 VSIX 时在隔离目录安装、核对实际文件、用安装目录启动开发宿主，最后卸载。双根离线工程覆盖目录联接别名复用、越界、远程 URI 与 UNC 拒绝；不连接远程宿主。仅对内置离线夹具禁用工作区信任提示，不据此宣称未信任工作区实测。证据在 `build/verification/vscode_host/latest/`。
+
 ## 多宿主隔离联调
+
+跨宿主：先按上节构建扩展，再运行 `python -B tests/cross_host.py <临时签名发行目录副本> "<DeepSeek Harness.exe 绝对路径>" "<Code.exe 绝对路径>"`，仅在可信的本机开发环境串行执行。隔离安装不注册，两个宿主使用私有 Profile；仅测试副本绑定临时发布者和安装目录，自动回答指定实例的交接确认。会打开开发窗口并强制结束该隔离编辑器进程树。验证同名实例、断线回桌面、参数、16 通道 CSV 全序号和零丢弃，不代替人工确认或 Marketplace 验收。证据：`build/verification/cross_host/latest/`。
 
 先准备本地构建、运行时和仪表资源。`python -B tests/dsh_discovery.py` 临时签名并验证安装、版本路由和篡改拒绝。`python -B tests/dsh_sidebar.py "<DeepSeek Harness.exe 的本机绝对路径>"` 要求 满足插件 `engines.dsh` 的 DSH、Node 24 和 Chromium，串行运行。脚本以 Node 模式调用自带 CLI，使用临时数据根、Profile 和动态回环端口，调用该 Host 的插件管理器安装本地测试副本（只在副本替换公钥、配置临时安装路径）。不连接日常 Web 服务。结果见 `build/verification/dsh_sidebar/latest/`；仅覆盖手动接管、隐藏恢复和断线恢复，不代替正式安装、完整生命周期或负载验收。
 
-`python -B tools/dsh_bundle.py <可信的同次发行目录> <全新插件目录>` 仅从构建者自己生成的发行输出绑定 Setup，检查预置发布者、宿主能力和 SHA256SUMS，不信任外部目录及其自带校验表。只生成 Bundle，不签名、不安装、不发布。隔离验证用临时签名的发行目录，依次运行 `python -B tests/dsh_setup.py <目录>` 与 `python -B tests/dsh_guide.py <目录> "<DeepSeek Harness.exe 的本机绝对路径>"`。仅测试副本替换测试公钥、注册发现及 `--no-register`，关闭用户级集成；不代表真实 HKCU、多 Profile 或在线首装通过。
+`python -B tools/dsh_bundle.py <可信的同次发行目录> <全新插件目录>` 仅用构建者自己生成的发行输出检查打包基线，不把该版本写入插件，检查预置发布者、宿主能力和 SHA256SUMS，不信任外部目录及其自带校验表。只生成 Bundle，不签名、不安装、不发布。隔离验证用临时签名的发行目录，依次运行 `python -B tests/dsh_setup.py <目录>` 与 `python -B tests/dsh_guide.py <目录> "<DeepSeek Harness.exe 的本机绝对路径>"`。仅测试副本替换测试公钥、注册发现及 `--no-register`，关闭用户级集成；不代表真实 HKCU、多 Profile 或在线首装通过。
 
-`dsh-corig` 独立版本号。不要直接从 `integrations/dsh` 发布，源码尚未绑定 Setup。用同次正式签名发行目录绑定到全新暂存目录，核对公开附件摘要、预置公钥和版本，用 `npm pack <暂存目录> --ignore-scripts --pack-destination <输出目录>` 打包。仅发布核对过的归档；确认 npm 的 `latest`、版本和 `dist.integrity`。插件版本变更不覆盖已有发行附件。
+`dsh-corig` 独立版本号。不要直接从 `integrations/dsh` 发布，源码未开启首装。用正式签名发行目录校验后生成全新暂存目录，核对公开附件摘要、预置公钥和版本，用 `npm pack <暂存目录> --ignore-scripts --pack-destination <输出目录>` 打包。仅发布核对过的归档；确认 npm 的 `latest`、版本和 `dist.integrity`。插件版本变更不覆盖已有发行附件。
+
+修改品牌图形只编辑 `web/brand/corig.svg` 或 `web/brand/application.svg` 的三条路径。`dev.ps1 build` 同时生成 Windows 图标和离线启动器页面；修改启动器模板也要重新构建。`dev.ps1 release` 生成同源嵌入视图，`tools/dsh_bundle.py` 将线稿内联到插件。不要手改构建产物。
 
 DSH 原生版本列表需要同名注册表依赖。市场通过 `dsh plugin add dsh-corig` 识别 npm 包名的功能需要支持安装命令反向索引的客户端。分别核对查新、更新、安装后版本及市场卡片。回环源与模拟条目不代替公开源和市场验收。
 
@@ -86,7 +96,7 @@ Copy-Item -LiteralPath 'dist' -Destination 'build/tmp/review' -Recurse -ErrorAct
 - 回归任务有 `test`、`test-serial`、`test-scope`、`test-instruments`、`test-resources`、`test-release` 和 `test-appearance`。命令用法如 `.\dev.ps1 test`。
 - `size` 统计磁盘占用。先停止工作区内的构建、测试和应用再执行 `clean` 清理编译输出与可识别的失效临时目录，`clean-all` 还移除可下载的依赖缓存。二者均保留正式发布件和专项证据。
 - 修改工程请使用独立工作副本。发布替换机制与故障恢复见[交付设计](../design/DELIVERY.md)。
-- [上位机开发 Skill](../../skills/corig-app/SKILL.md) 随工具包发布。用法见[使用指南](../USAGE.md#配套上位机-skill)。修改后运行 `python -B tests/app_skill.py build/tmp/review/CoRig`。
+- [上位机开发 Skill](../../skills/corig/SKILL.md) 随工具包发布。用法见[使用指南](../USAGE.md#配套上位机-skill)。修改后运行 `python -B tests/app_skill.py build/tmp/review/CoRig`。
 - `python -B tests/curve_ui.py build/tmp/review/CoRig` 使用 Node 验证频谱，再向可见测试窗口发送鼠标消息。运行期间保持该窗口无遮挡。虚拟串口记录、交付和外观分别见 tests/scope.py、tests/project_delivery.py 和 tests/appearance.py。
 
 Beta 2 使用 `python -B tests/authoring.py build/tmp/review/CoRig` 核验工程骨架、隐藏 Web 操作、只读预览、参数回滚、采样会话和多视口截图检查。用 `python -B tests/setup.py` 验证临时安装与卸载。
