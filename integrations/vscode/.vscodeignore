@@ -1,0 +1,10 @@
+**/*
+!package.json
+!README.md
+!CHANGELOG.md
+!media/icon.png
+!out/extension.cjs
+!out/mark.svg
+!out/page/adapter.js
+!LICENSE.txt
+!out/ws-LICENSE.txt

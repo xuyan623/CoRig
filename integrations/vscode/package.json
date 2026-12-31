@@ -1,0 +1,254 @@
+{
+  "name": "corig",
+  "displayName": "CoRig",
+  "description": "Run Python HMIs beside your code, plot serial data and move a live session to the desktop. 上位机开发、串口调试与实时波形。",
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#171D25",
+    "theme": "dark"
+  },
+  "homepage": "https://github.com/xuyan623/CoRig",
+  "bugs": {
+    "url": "https://github.com/xuyan623/CoRig/issues"
+  },
+  "keywords": [
+    "CoRig",
+    "Python",
+    "HMI",
+    "serial port",
+    "data acquisition",
+    "real-time plotting",
+    "embedded",
+    "上位机",
+    "串口调试",
+    "数据采集",
+    "实时波形"
+  ],
+  "version": "0.1.0",
+  "publisher": "xuyan623",
+  "license": "LGPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/xuyan623/CoRig.git",
+    "directory": "integrations/vscode"
+  },
+  "engines": {
+    "vscode": "^1.100.0"
+  },
+  "categories": [
+    "Visualization"
+  ],
+  "extensionKind": [
+    "ui"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    },
+    "virtualWorkspaces": {
+      "supported": false
+    }
+  },
+  "main": "./out/extension.cjs",
+  "scripts": {
+    "check": "tsc --noEmit",
+    "build": "npm run check && node build.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "22.15.30",
+    "@types/vscode": "1.100.0",
+    "@types/ws": "8.18.2",
+    "@vscode/vsce": "3.6.2",
+    "esbuild": "0.25.12",
+    "typescript": "5.9.3",
+    "ws": "8.23.4"
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "corig.run",
+        "category": "CoRig",
+        "title": "Run",
+        "enablement": "isWorkspaceTrusted && !remoteName && !isWeb && isWindows",
+        "icon": "$(play)"
+      },
+      {
+        "command": "corig.attach",
+        "category": "CoRig",
+        "title": "Open in VS Code",
+        "enablement": "isWorkspaceTrusted && !remoteName && !isWeb && isWindows",
+        "icon": "$(open-preview)"
+      },
+      {
+        "command": "corig.stop",
+        "category": "CoRig",
+        "title": "Stop",
+        "enablement": "isWorkspaceTrusted && !remoteName && !isWeb && isWindows",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "corig.restart",
+        "category": "CoRig",
+        "title": "Restart",
+        "enablement": "isWorkspaceTrusted && !remoteName && !isWeb && isWindows",
+        "icon": "$(debug-restart)"
+      },
+      {
+        "command": "corig.desktop",
+        "category": "CoRig",
+        "title": "Open in Desktop",
+        "enablement": "isWorkspaceTrusted && !remoteName && !isWeb && isWindows",
+        "icon": "$(link-external)"
+      },
+      {
+        "command": "corig.inspect",
+        "category": "CoRig",
+        "title": "Inspect",
+        "enablement": "isWorkspaceTrusted && !remoteName && !isWeb && isWindows",
+        "icon": "$(inspect)"
+      },
+      {
+        "command": "corig.deliver",
+        "category": "CoRig",
+        "title": "Deliver",
+        "enablement": "isWorkspaceTrusted && !remoteName && !isWeb && isWindows",
+        "icon": "$(package)"
+      },
+      {
+        "command": "corig.refresh",
+        "category": "CoRig",
+        "title": "Refresh",
+        "enablement": "isWorkspaceTrusted && !remoteName && !isWeb && isWindows",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "corig.setup",
+        "category": "CoRig",
+        "title": "Manage CoRig Installation",
+        "enablement": "isWorkspaceTrusted && !remoteName && !isWeb && isWindows",
+        "icon": "$(gear)"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "corig",
+          "title": "CoRig",
+          "icon": "out/mark.svg"
+        }
+      ]
+    },
+    "views": {
+      "corig": [
+        {
+          "id": "corig.projects",
+          "name": "Workspace Projects"
+        },
+        {
+          "id": "corig.instances",
+          "name": "Running Instances"
+        }
+      ]
+    },
+    "menus": {
+      "explorer/context": [
+        {
+          "command": "corig.run",
+          "when": "resourceScheme == file && (resourceExtname == .py || resourceFilename == corig.toml || explorerResourceIsFolder)",
+          "group": "corig@0"
+        },
+        {
+          "command": "corig.deliver",
+          "when": "resourceScheme == file && (resourceExtname == .py || resourceFilename == corig.toml || explorerResourceIsFolder)",
+          "group": "corig@1"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "corig.run",
+          "when": "resourceScheme == file && (resourceExtname == .py || resourceFilename == corig.toml)",
+          "group": "navigation"
+        },
+        {
+          "command": "corig.restart",
+          "when": "activeWebviewPanelId == corig.dashboard",
+          "group": "navigation@0"
+        },
+        {
+          "command": "corig.stop",
+          "when": "activeWebviewPanelId == corig.dashboard",
+          "group": "navigation@1"
+        },
+        {
+          "command": "corig.desktop",
+          "when": "activeWebviewPanelId == corig.dashboard",
+          "group": "corig@2"
+        },
+        {
+          "command": "corig.inspect",
+          "when": "activeWebviewPanelId == corig.dashboard",
+          "group": "corig@3"
+        },
+        {
+          "command": "corig.deliver",
+          "when": "activeWebviewPanelId == corig.dashboard",
+          "group": "corig@4"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "corig.refresh",
+          "when": "view == corig.instances || view == corig.projects",
+          "group": "navigation"
+        },
+        {
+          "command": "corig.setup",
+          "when": "view == corig.projects",
+          "group": "navigation@2"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "corig.run",
+          "when": "view == corig.projects",
+          "group": "inline"
+        },
+        {
+          "command": "corig.deliver",
+          "when": "view == corig.projects",
+          "group": "corig"
+        },
+        {
+          "command": "corig.attach",
+          "when": "view == corig.instances",
+          "group": "inline@0"
+        },
+        {
+          "command": "corig.restart",
+          "when": "view == corig.instances && viewItem == attached",
+          "group": "inline@1"
+        },
+        {
+          "command": "corig.stop",
+          "when": "view == corig.instances && viewItem == attached",
+          "group": "inline@2"
+        },
+        {
+          "command": "corig.desktop",
+          "when": "view == corig.instances",
+          "group": "corig@3"
+        },
+        {
+          "command": "corig.inspect",
+          "when": "view == corig.instances && viewItem == attached",
+          "group": "corig@4"
+        },
+        {
+          "command": "corig.deliver",
+          "when": "view == corig.instances && viewItem == attached",
+          "group": "corig@5"
+        }
+      ]
+    }
+  }
+}
