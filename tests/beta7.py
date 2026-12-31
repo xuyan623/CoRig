@@ -73,7 +73,10 @@ def run(*args):
 
 assert len(run("describe","plot","waveform","scope","--brief","--events","--examples","--limitations"))==3
 assert "progress" in run("runtime","describe")["JobState"]
-assert run("skill","path","corig-tool")["path"].endswith("tool")
+# A legacy logical profile must resolve to its actual bundled document, not a second skill.
+tool=run("skill","path","corig-tool")
+assert tool["name"]=="corig-tool" and Path(tool["path"])==kit/"skills/corig/references/routes/tool.md"
+assert Path(tool["path"]).read_text("utf8").splitlines()[0]=="# Tool"
 assert run("search","--capability","export")
 project=out/"locales-test"
 run("new",project,"--profile","quick")

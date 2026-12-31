@@ -2555,7 +2555,8 @@
       "path": "工具箱落盘目录，缺省为 LOCALAPPDATA 下 Programs/CoRig",
       "data": "用户数据与缓存根",
       "first_install_only": "目标已变更（迁移/升级痕迹）时拒绝",
-      "skill": "为当前用户安装随包九个技能目录，已有本地修改保留；不控制快捷方式或 PATH"
+      "skill": "为当前用户安装随包九个技能目录，已有本地修改保留；不控制快捷方式或 PATH",
+      "upgrade_if": "Upgrade only the previously verified installation"
     },
     "returns": "工具箱激活回 activate {version, path, skill, previous}（Beta2 迁移另含 backup）；--repair 回 {version, path, restored:补回文件数, modified:[保留的改写文件名]}；--resume-uninstall 回 uninstall 结果 {removed, phase, completed, retained 等}；GUI 取消回 {cancelled:true}。资源模式回 catalog {id, version, installed:目标路径}",
     "constraints": "危险：写程序目录并可能改 PATH、快捷方式和登记，须获授权。双模式分流：带 source 位置参数即资源模式且须为命令的唯一参数（len(args)==2），出现任何工具箱选项由参数个数校验拒绝（Do not combine a resource and toolkit install）；资源 id 与内置/已装重复或依赖未装拒绝，依赖须已能被 find 到。工具箱拒绝：--resume-uninstall 与 --path 解析层互斥，且不得带 gui/first-install-only/repair/data/shortcut/skill/add-path（no-register 除外），该处无中断标记、或离线包版本/宿主签名与中断记录不符时拒绝（Use the matching signed Setup to resume uninstall）；--repair 只许与 --path 及可选 --no-register 组合，要求 installation.json 存在、签名与版本和随包一致、无运行占用，根目录 corig.exe 被改写拒绝覆盖而普通文件改写保留不覆盖；--first-install-only 在目标非空时拒绝；安装根须为独立普通目录（非链接、其解析路径等于自身、与安装包目录互不包含、无分号），--data 须与安装根分离且非链接；关闭应用后以同一签名 Setup 修复。GUI 已装时经维护对话框选升级/修复/卸载，取消回 cancelled。仅用户再次明确要求时用 --resume-uninstall，普通安装不续删。",
@@ -2565,7 +2566,7 @@
     "lifecycle": "工具箱：安装锁内 stage 完整候选并校验签名清单 → 原子写状态（previous/versions）→ 换宿主、写 current.json、--version 自检、配集成，失败回滚旧指针并保留候选目录供重试；--repair 只补缺失文件；--resume-uninstall 只续 removal 阶段标记。",
     "group": "工程与交付",
     "domain": "delivery",
-    "signature": "corig install [-h] [--data DATA] [--path PATH | --resume-uninstall DIR] [--first-install-only] [--repair] [--skill] [--shortcut] [--add-path] [--gui] [--no-register] [source]",
+    "signature": "corig install [-h] [--data DATA] [--path PATH | --resume-uninstall DIR] [--first-install-only] [--upgrade-if IDENTITY] [--repair] [--skill] [--shortcut] [--add-path] [--gui] [--no-register] [source]",
     "options": {
       "data": [
         {
@@ -2623,6 +2624,18 @@
           "default": false,
           "value": true,
           "help": "Refuse migration or upgrade if the target changed"
+        }
+      ],
+      "upgrade_if": [
+        {
+          "flags": [
+            "--upgrade-if"
+          ],
+          "required": false,
+          "count": null,
+          "type": "str",
+          "default": null,
+          "help": "Upgrade only the previously verified installation"
         }
       ],
       "repair": [

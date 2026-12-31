@@ -9,6 +9,7 @@ Candidate mode additionally proves packaged bytes, fingerprints and a real
 installation into an isolated temporary directory (never a user profile).
 """
 from collections import Counter
+import hashlib
 import importlib.util
 import json
 import os
@@ -24,8 +25,8 @@ TREE = REPO / "skills"
 OUT = REPO / "build" / "verification" / "b10-final-rework" / "evidence" / "P1-3" / "latest"
 ARG = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else None
 KIT = ARG if ARG and (ARG.is_file() or (ARG / "corig.exe").is_file()) else None
-BRANCHES = ("corig-app", "corig-create", "corig-deliver", "corig-modify", "corig-portable", "corig-product", "corig-quick", "corig-review", "corig-tool")
-REFERENCES = ("customization.md", "integration.md", "interface.md", "troubleshooting.md")
+BRANCHES = ("corig", "corig-create", "corig-deliver", "corig-modify", "corig-portable", "corig-product", "corig-quick", "corig-review", "corig-tool")
+REFERENCES = ("customization.md", "integration.md", "interface.md", "troubleshooting.md", "workflow.md")
 MARKER = ".corig-sha256"
 REPORT = {"mode": "packaged" if KIT else "source", "checks": {}, "sizes": {}}
 COUNT = {"value": 0}
@@ -39,33 +40,39 @@ def check(name, condition, detail=""):
 
 def main():
     branches = tuple(sorted(p.name for p in TREE.iterdir() if p.is_dir()))
-    check("branches", set(branches) == set(BRANCHES), branches)
-    refs = tuple(sorted(p.name for p in (TREE / "corig-app" / "references").glob("*.md")))
+    check("no-residual-skill-dir", not (TREE / "corig-app").exists(), branches)
+    check("branches", branches == ("corig",), branches)
+    refs = tuple(sorted(p.name for p in (TREE / "corig" / "references").glob("*.md")))
     check("references", set(refs) == set(REFERENCES), refs)
     markdown = {str(p.relative_to(TREE)).replace(os.sep, "/"): p.read_text("utf8") for p in sorted(TREE.rglob("*.md"))}
-    expected_files = {f"{b}/SKILL.md" for b in BRANCHES} | {f"corig-app/references/{r}" for r in REFERENCES}
-    expected_files.update(f"corig-app/references/api/{name}.md" for name in ("button", "custom", "index", "parameter_table", "scope", "signatures", "cli", "runtime", "resources", "acquisition", "application", "communication", "controls", "customization", "delivery", "layout", "parameters", "persistence", "verification", "visualization"))
+    expected_files = {"corig/SKILL.md"} | {f"corig/references/{r}" for r in REFERENCES}
+    expected_files.update(f"corig/references/routes/{b[6:]}.md" for b in BRANCHES if b!="corig")
+    expected_files.update(f"corig/references/api/{name}.md" for name in ("button", "custom", "index", "parameter_table", "scope", "signatures", "cli", "runtime", "resources", "acquisition", "application", "communication", "controls", "customization", "delivery", "layout", "parameters", "persistence", "verification", "visualization"))
     check("tree", set(markdown) == expected_files, (sorted(markdown), sorted(expected_files)))
     REPORT["checks"]["files"] = len(markdown)
-    app = markdown["corig-app/SKILL.md"]
-    main_size = (TREE / "corig-app" / "SKILL.md").stat().st_size
-    REPORT["sizes"]["corig-app/SKILL.md"] = main_size
-    check("main-size", 8400 <= main_size <= 8950, main_size)
+    app = markdown["corig/SKILL.md"] + "\n" + markdown["corig/references/workflow.md"]
+    main_size = (TREE / "corig" / "SKILL.md").stat().st_size
+    REPORT["sizes"]["corig/SKILL.md"] = main_size
+    check("main-size", 0 < main_size < 3000, main_size)
+    check("workflow-budget", len(app.encode()) <= 9500, len(app.encode()))
     for name in BRANCHES:
-        text = markdown[f"{name}/SKILL.md"]
+        text = markdown["corig/SKILL.md" if name=="corig" else f"corig/references/routes/{name[6:]}.md"]
         front = re.match(r"^---\nname: ([^\n]+)\ndescription: ([^\n]+)\n---\n", text)
-        check("front-matter", bool(front) and front.group(1) == name, name)
-        check("role-boundary", "CoRig" in front.group(2) and "排除 CoRig 自身开发" in front.group(2), name)
+        if name!="corig":
+            check("route", not front and text.startswith("# ") and f"routes/{name[6:]}.md" in app, name)
+        else:
+            check("front-matter", bool(front) and front.group(1) == name, name)
+            check("role-boundary", "CoRig" in front.group(2) and "排除 CoRig 自身开发" in front.group(2), name)
         check("branching", "IF " in text and "FINISH " in text, name)
-        if name != "corig-app":
+        if name != "corig":
             check("requirements", "REQUIRE " in text and "复用" in text and "紧凑能力查询" in text and ("结构化错误" in text or "首个失败点" in text), name)
     # Explicit creation profiles stay distinct and cannot be inferred from wording.
     for kind in ("quick", "tool", "portable", "product"):
-        text = markdown[f"corig-{kind}/SKILL.md"]
+        text = markdown[f"corig/references/routes/{kind}.md"]
         check("profile", f"--profile {kind}" in text and "用户明确选择本规格" in text and "禁止按措辞推断" in text, kind)
     for kind in ("create", "modify", "review", "deliver"):
-        check("composite-pointer", "../corig-app/SKILL.md#公共规则" in markdown[f"corig-{kind}/SKILL.md"], kind)
-    check("review-role", "FORBID" in markdown["corig-review/SKILL.md"] and "禁止覆盖" in markdown["corig-create/SKILL.md"], "role boundaries")
+        check("composite-pointer", "../../SKILL.md#公共规则" in markdown[f"corig/references/routes/{kind}.md"], kind)
+    check("review-role", "FORBID" in markdown["corig/references/routes/review.md"] and "禁止覆盖" in markdown["corig/references/routes/create.md"], "role boundaries")
     for rule in (
         "创建规格依次取本次覆盖项、显式选择、个人默认、Quick，禁止按措辞猜测",
         "官方完整组件已满足 → 直接组合", "在现有资源之外补业务", "保留自定义",
@@ -81,7 +88,7 @@ def main():
     ):
         check("workflow-rule", rule in app, rule)
     check("evidence-branch-unique", app.count("IF 已有证据 →") == 1, "duplicate evidence branch")
-    integration = markdown["corig-app/references/integration.md"]
+    integration = markdown["corig/references/integration.md"]
     for rule in (
         "批量计划与失败边界", "对象身份", "context", "ticket", "字段类型集合", "冻结值",
         "preview_valid", "status=\"stale\"", "selection", "commit(names=当前集合)",
@@ -91,7 +98,7 @@ def main():
         "不等于设备确认", "不存在跨设备原子提交或回滚",
     ):
         check("batch-skill", rule in integration, rule)
-    interface = markdown["corig-app/references/interface.md"]
+    interface = markdown["corig/references/interface.md"]
     for rule in (
         "同一控件对象", "只能挂载一次", "空工具栏也抛 ValueError", "同档后出现者先收纳",
         "`primary` 永不收起", "overflow=\"auto\"", "窗口/语言/主题/宿主槽位变化",
@@ -99,7 +106,7 @@ def main():
         "最小可读宽度", "长选项文字可能被裁切",
     ):
         check("interface-skill", rule in interface, rule)
-    review = markdown["corig-review/SKILL.md"]
+    review = markdown["corig/references/routes/review.md"]
     for rule in ("coverage_layers", "project_completion=not_evaluated", "也不派生业务完成标记", "--evidence DIR --details", "请求范围 complete 不代表", "`warnings` 始终为 list[dict]", "不改成按 code 索引的对象", "`measurements`（每项 id/component/region/code/reason_code/reason/recoverable/size/effective/required）", "镜像到 `issues`", "不按等级或建议判读", "steps/asserted 达到 8 项起各只预览前 3 项", "steps_count/asserted_count 给总数", "完整数组用 --details 或 manifest", "reports[].registered 保留 scenarios/exercises", "reports[].exercise/asserted/steps/layers", "executed/reused", "不再附 not_applicable/uncovered/failed 派生数组", "直接读对应层状态值"):
         check("review-skill", rule in review, rule)
     check("review-skill", "business_complete" not in review and "warnings/advice" not in review and "usability" not in review, "no legacy receipt fields")
@@ -159,6 +166,7 @@ def main():
         pkg = KIT if KIT.is_dir() else KIT.parent
         packaged = pkg / "skills"
         check("package-tree", packaged.is_dir(), packaged)
+        check("package-no-residual-skill-dir", not (packaged / "corig-app").exists() and {p.name for p in packaged.iterdir() if p.is_dir()} == {"corig"}, sorted(p.name for p in packaged.iterdir()))
         packaged_md = {str(p.relative_to(packaged)).replace(os.sep, "/") for p in packaged.rglob("*.md")}
         check("package-files", set(markdown) == packaged_md, (sorted(markdown), sorted(packaged_md)))
         for rel in sorted(markdown):
@@ -175,8 +183,9 @@ def main():
         spec = importlib.util.spec_from_file_location("b13_candidate_app_skill", official_path)
         official = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(official)
-        expected = {name: official.fingerprint(packaged / name) for name in BRANCHES}
-        check("fingerprint-distinct", len(set(expected.values())) == len(expected), expected)
+        expected = {name: official.fingerprint(packaged / name) for name in ("corig",)}
+        digests={hashlib.sha256(markdown[f"corig/references/routes/{b[6:]}.md"].encode()).digest() for b in BRANCHES if b!="corig"}
+        check("fingerprint-distinct", len(digests)==8, len(digests))
         exe = str(KIT) if KIT.is_file() else str(KIT / "corig.exe")
         with tempfile.TemporaryDirectory(prefix="b13-skills-") as tmp:
             temp = Path(tmp)
@@ -188,22 +197,22 @@ def main():
                 check("installer-cli", process.returncode == 0, (args, process.returncode, process.stderr.decode("utf8", "replace")[-800:]))
                 return json.loads(process.stdout.decode("utf8"))
             receipt = run_cli("skill", "install", "--dest", str(dest))
-            check("install-status", receipt.get("name") == "corig-app" and receipt.get("status") == "current", receipt)
-            check("install-branches", set(receipt.get("branches", {})) == set(BRANCHES) - {"corig-app"} and all(v == "current" for v in receipt.get("branches", {}).values()), receipt.get("branches"))
-            check("install-tree", {p.name for p in dest.iterdir() if p.is_dir()} == set(BRANCHES), sorted(p.name for p in dest.iterdir()))
-            for name in BRANCHES:
+            check("install-status", receipt.get("name") == "corig" and receipt.get("status") == "current", receipt)
+            check("install-branches", set(receipt.get("branches", {})) == set(BRANCHES) - {"corig"} and all(v == "current" for v in receipt.get("branches", {}).values()), receipt.get("branches"))
+            check("install-tree", {p.name for p in dest.iterdir() if p.is_dir()} == {"corig"}, sorted(p.name for p in dest.iterdir()))
+            for name in expected:
                 check("installed-marker", (dest / name / MARKER).read_text("ascii") == expected[name], name)
                 check("installed-fingerprint", official.fingerprint(dest / name) == expected[name], name)
                 for original in sorted((packaged / name).rglob("*.md")):
                     copied = dest / name / original.relative_to(packaged / name)
                     check("installed-bytes", copied.read_bytes() == original.read_bytes(), (name, original.name))
             status = run_cli("skill", "status", "--dest", str(dest))
-            check("installed-status", status.get("status") == "current" and set(status.get("branches", {})) == set(BRANCHES) - {"corig-app"} and all(v == "current" for v in status.get("branches", {}).values()), status)
-            tampered = dest / "corig-tool" / "SKILL.md"
+            check("installed-status", status.get("status") == "current" and set(status.get("branches", {})) == set(BRANCHES) - {"corig"} and all(v == "current" for v in status.get("branches", {}).values()), status)
+            tampered = dest / "corig/references/routes/tool.md"
             tampered.write_bytes(tampered.read_bytes() + b"\nlocal edit status probe\n")
             changed = run_cli("skill", "status", "--dest", str(dest))
             check("tamper-detected", changed.get("status") != "current" and changed.get("branches", {}).get("corig-tool") != "current", changed.get("branches"))
-            check("tamper-isolated", all(changed.get("branches", {}).get(name) == "current" for name in set(BRANCHES) - {"corig-app", "corig-tool"}), changed.get("branches"))
+            check("tamper-isolated", all(changed.get("branches", {}).get(name) == "current" for name in set(BRANCHES) - {"corig", "corig-tool"}), changed.get("branches"))
         REPORT["checks"].update(package="byte-identical", fingerprints=len(expected), installer="verified-and-tamper-detected")
     REPORT["assertions"] = COUNT["value"]
     REPORT["ok"] = True

@@ -896,8 +896,9 @@ def verify_contract():
         check("verify", flag in help_text, (flag, help_text[-1800:]))
     check("verify", "--brief" not in help_text and "--json-details" not in help_text, help_text[-1800:])
     usage = (REPO / "docs" / "USAGE.md").read_text("utf8")
-    skill = (REPO / "skills" / "corig-app" / "SKILL.md").read_text("utf8")
-    review = (REPO / "skills" / "corig-review" / "SKILL.md").read_text("utf8")
+    refs = REPO / "skills/corig/references"
+    skill = (refs/"workflow.md").read_text("utf8")
+    review = (refs/"routes/review.md").read_text("utf8")
     for term in ("--summary-only", "--issues", "--details", "--evidence", "coverage_layers", "project_completion", "steps_detail", "failure_page"):
         check("verify", term in usage, ("USAGE missing", term))
     check("verify", "仅证明请求范围" in skill and "coverage_layers" in skill and "project_completion=not_evaluated" in skill, skill[skill.find("VERIFY"):skill.find("FINISH")][:1200])

@@ -28,9 +28,9 @@ else:
 SOURCE_SKILLS = REPO / "skills"
 TREE = pkg / "skills"
 
-BRANCHES = ("corig-app", "corig-create", "corig-deliver", "corig-modify",
+BRANCHES = ("corig", "corig-create", "corig-deliver", "corig-modify",
             "corig-portable", "corig-product", "corig-quick", "corig-review", "corig-tool")
-REFERENCES = ("customization.md", "integration.md", "interface.md", "troubleshooting.md")
+REFERENCES = ("customization.md", "integration.md", "interface.md", "troubleshooting.md", "workflow.md")
 MARKER = ".corig-sha256"
 
 
@@ -57,17 +57,19 @@ assert SOURCE_SKILLS.is_dir(), "missing source skills"
 assert TREE.is_dir(), f"missing packaged skills: {TREE}"
 assert exe.is_file(), f"missing candidate executable: {exe}"
 
-# 1. Shipped tree: nine branches, four references, byte-identical to source.
+# One index, eight routes and five references; exact candidate bytes.
 source_files = files(SOURCE_SKILLS)
 packaged_files = files(TREE)
-assert sorted(p.name for p in TREE.iterdir() if p.is_dir()) == sorted(BRANCHES)
-references = TREE / "corig-app" / "references"
+assert [p.name for p in TREE.iterdir() if p.is_dir()] == ["corig"]
+assert [p.name for p in SOURCE_SKILLS.iterdir() if p.is_dir()] == ["corig"], "source skills root must contain only the corig skill directory"
+assert not (SOURCE_SKILLS / "corig-app").exists() and not (TREE / "corig-app").exists(), "residual corig-app skill directory"
+references = TREE / "corig" / "references"
 assert sorted(p.name for p in references.iterdir() if p.is_file()) == sorted(REFERENCES)
 assert {p.relative_to(SOURCE_SKILLS).as_posix() for p in source_files} == {
     p.relative_to(TREE).as_posix() for p in packaged_files}
-api_pages = {f"corig-app/references/api/{name}.md" for name in ("button", "custom", "index", "parameter_table", "scope", "signatures", "cli", "runtime", "resources", "acquisition", "application", "communication", "controls", "customization", "delivery", "layout", "parameters", "persistence", "verification", "visualization")}
+api_pages = {f"corig/references/api/{name}.md" for name in ("button", "custom", "index", "parameter_table", "scope", "signatures", "cli", "runtime", "resources", "acquisition", "application", "communication", "controls", "customization", "delivery", "layout", "parameters", "persistence", "verification", "visualization")}
 assert {p.relative_to(TREE).as_posix() for p in files(references/"api")} == api_pages
-assert len(packaged_files) == 13 + len(api_pages), len(packaged_files)
+assert len(packaged_files) == 14 + len(api_pages), len(packaged_files)
 for rel in sorted(p.relative_to(SOURCE_SKILLS) for p in source_files):
     src, dst = SOURCE_SKILLS / rel, TREE / rel
     if not dst.is_file() or dst.read_bytes() != src.read_bytes():
@@ -75,26 +77,29 @@ for rel in sorted(p.relative_to(SOURCE_SKILLS) for p in source_files):
 
 markdown = {p.relative_to(TREE).as_posix(): p.read_text("utf8") for p in packaged_files}
 all_text = "\n".join(markdown.values())
-app = markdown["corig-app/SKILL.md"]
+app = markdown["corig/SKILL.md"] + "\n" + markdown["corig/references/workflow.md"]
 
 # 2. Classification, explicit configuration and role boundaries stay intact.
 for name in BRANCHES:
-    text = markdown[f"{name}/SKILL.md"]
+    text = markdown["corig/SKILL.md" if name=="corig" else f"corig/references/routes/{name[6:]}.md"]
     front = re.match(r"^---\nname: ([^\n]+)\ndescription: ([^\n]+)\n---\n", text)
-    assert front, f"bad front matter: {name}"
-    assert front.group(1) == name, name
-    assert "CoRig" in front.group(2) and "排除 CoRig 自身开发" in front.group(2), name
+    if name!="corig":
+        assert not front and text.startswith("# ") and f"routes/{name[6:]}.md" in app, name
+    else:
+        assert front, f"bad front matter: {name}"
+        assert front.group(1) == name, name
+        assert "CoRig" in front.group(2) and "排除 CoRig 自身开发" in front.group(2), name
     assert "IF " in text and "FINISH " in text, f"missing conditional workflow: {name}"
-    if name != "corig-app":
+    if name != "corig":
         assert "REQUIRE " in text, f"missing requirement: {name}"
-assert "FORBID" in markdown["corig-review/SKILL.md"]
-assert "禁止覆盖" in markdown["corig-create/SKILL.md"]
+assert "FORBID" in markdown["corig/references/routes/review.md"]
+assert "禁止覆盖" in markdown["corig/references/routes/create.md"]
 for kind in ("quick", "tool", "portable", "product"):
-    text = markdown[f"corig-{kind}/SKILL.md"]
+    text = markdown[f"corig/references/routes/{kind}.md"]
     assert f"--profile {kind}" in text and "只依据生效配置追加检查，用户关闭的产物无需生成" in text, kind
     assert "用户明确选择本规格" in text and "禁止按措辞推断" in text, kind
 for kind in ("create", "modify", "review", "deliver"):
-    assert "../corig-app/SKILL.md#公共规则" in markdown[f"corig-{kind}/SKILL.md"], kind
+    assert "../../SKILL.md#公共规则" in markdown[f"corig/references/routes/{kind}.md"], kind
 
 # 3. Workflow branches: decide from facts/gaps and terminate on sufficient evidence.
 for rule in (
@@ -120,26 +125,26 @@ for phrase in ("内容优先", "主工作区优先", "工具栏紧凑", "对齐"
     assert phrase in app, phrase
 assert "不能靠删功能、隐藏重要内容、把文字压到不可读、改死单列或去掉正常留白来消警告" in app
 for kind in ("create", "modify", "review", "deliver", "quick", "tool", "portable", "product"):
-    text = markdown[f"corig-{kind}/SKILL.md"]
+    text = markdown[f"corig/references/routes/{kind}.md"]
     assert "复用" in text, f"missing evidence reuse branch: {kind}"
     assert "紧凑能力查询" in text, f"missing compact lookup: {kind}"
     assert "结构化错误" in text or "首个失败点" in text, f"missing structured failure branch: {kind}"
-assert "官方完整" in markdown["corig-create/SKILL.md"] and "部分覆盖" in markdown["corig-create/SKILL.md"]
-assert "克制专业" in markdown["corig-create/SKILL.md"] and "可关闭" in markdown["corig-create/SKILL.md"]
-assert "真实设备" in markdown["corig-create/SKILL.md"]
-assert "History.append" in markdown["corig-create/SKILL.md"] and "replace=True" in markdown["corig-modify/SKILL.md"]
-assert "实际画面" in markdown["corig-review/SKILL.md"]
-assert "--portable" in markdown["corig-deliver/SKILL.md"] and "不删除用户文件" in markdown["corig-deliver/SKILL.md"]
+assert "官方完整" in markdown["corig/references/routes/create.md"] and "部分覆盖" in markdown["corig/references/routes/create.md"]
+assert "克制专业" in markdown["corig/references/routes/create.md"] and "可关闭" in markdown["corig/references/routes/create.md"]
+assert "真实设备" in markdown["corig/references/routes/create.md"]
+assert "History.append" in markdown["corig/references/routes/create.md"] and "replace=True" in markdown["corig/references/routes/modify.md"]
+assert "实际画面" in markdown["corig/references/routes/review.md"]
+assert "--portable" in markdown["corig/references/routes/deliver.md"] and "不删除用户文件" in markdown["corig/references/routes/deliver.md"]
 
 # 4. Canonical composite-resource rule lives in app; role/ref documents point to it.
 assert "公开 UI 目标" in app and "直接调用业务方法不能证明" in app and "界面验证" in app
-for rel in ("corig-app/references/customization.md", "corig-create/SKILL.md",
-            "corig-modify/SKILL.md", "corig-review/SKILL.md"):
+for rel in ("corig/references/customization.md", "corig/references/routes/create.md",
+            "corig/references/routes/modify.md", "corig/references/routes/review.md"):
     text = markdown[rel]
     assert "直接调用业务方法不能证明" not in text, rel
     assert "公开 UI 目标" not in text, rel
     assert "#工作流" in text, rel
-assert "../SKILL.md#工作流" in markdown["corig-app/references/customization.md"]
+assert "workflow.md#工作流" in markdown["corig/references/customization.md"]
 
 # 5. All links and anchors resolve inside the skill tree.
 link_count = anchors = 0
@@ -200,8 +205,8 @@ assert manifest.get("name") == "corig" and manifest.get("skills") == "./skills/"
 version_file = pkg / "VERSION"
 if version_file.is_file():
     assert manifest.get("version") == version_file.read_text("utf8").strip(), "plugin version drift"
-expected = {name: official.fingerprint(TREE / name) for name in BRANCHES}
-assert len(set(expected.values())) == len(expected), "branch digests unexpectedly collide"
+expected = {name: official.fingerprint(TREE / name) for name in ("corig",)}
+assert len({markdown[f"corig/references/routes/{name[6:]}.md"] for name in BRANCHES if name!="corig"})==8
 
 with tempfile.TemporaryDirectory(prefix="corig-skills-test-") as tmp:
     temp = Path(tmp)
@@ -245,7 +250,7 @@ with tempfile.TemporaryDirectory(prefix="corig-skills-test-") as tmp:
         observed_core.update(row)
     assert "state_access" in observed_core
     # Docs must not carry a closed list missing actual keys: every observed core key is named.
-    contracts=markdown["corig-app/references/integration.md"]
+    contracts=markdown["corig/references/integration.md"]
     assert "当前核心键含" in contracts and "有值才给" in contracts and "以实际输出为准" in contracts
     core_sentence = contracts.split("当前核心键含", 1)[1].split("有值才给", 1)[0]
     for key in sorted(observed_core):
@@ -311,19 +316,19 @@ with tempfile.TemporaryDirectory(prefix="corig-skills-test-") as tmp:
     assert "才附 guide/guide_kind" not in all_text
 
     # Troubleshooting points to the canonical query contract instead of copying it.
-    troubleshooting = markdown["corig-app/references/troubleshooting.md"]
-    assert "../SKILL.md#工作流" in troubleshooting
+    troubleshooting = markdown["corig/references/troubleshooting.md"]
+    assert "workflow.md#工作流" in troubleshooting
     for duplicate in ("stdout 恒为 UTF-8", "当前核心键含", "通常 guide_kind"):
         assert duplicate not in troubleshooting, duplicate
 
     # 8. Real installer plus official sdk/app_skill behavior (no copied fingerprint algorithm).
     dest = temp / "installed-skills"
     receipt = json.loads(cli("skill", "install", "--dest", str(dest)).stdout.decode("utf-8"))
-    assert receipt["name"] == "corig-app" and receipt["status"] == "current", receipt
-    assert set(receipt.get("branches", {})) == set(BRANCHES) - {"corig-app"}, receipt.get("branches")
+    assert receipt["name"] == "corig" and receipt["status"] == "current", receipt
+    assert set(receipt.get("branches", {})) == set(BRANCHES) - {"corig"}, receipt.get("branches")
     assert all(value == "current" for value in receipt["branches"].values())
-    assert set(p.name for p in dest.iterdir() if p.is_dir()) == set(BRANCHES)
-    for name in BRANCHES:
+    assert set(p.name for p in dest.iterdir() if p.is_dir()) == {"corig"}
+    for name in expected:
         installed = dest / name
         marker = (installed / MARKER).read_text("ascii")
         assert re.fullmatch(r"[0-9a-f]{64}", marker), (name, marker)
@@ -334,14 +339,14 @@ with tempfile.TemporaryDirectory(prefix="corig-skills-test-") as tmp:
             assert copied.read_bytes() == original.read_bytes(), (name, original.name)
     status = json.loads(cli("skill", "status", "--dest", str(dest)).stdout.decode("utf-8"))
     assert status["status"] == "current", status
-    assert set(status["branches"]) == set(BRANCHES) - {"corig-app"}
+    assert set(status["branches"]) == set(BRANCHES) - {"corig"}
     assert all(value == "current" for value in status["branches"].values())
     # A local edit in the temporary installed copy must be detected by the real installer.
-    tampered = dest / "corig-tool" / "SKILL.md"
+    tampered = dest / "corig/references/routes/tool.md"
     tampered.write_bytes(tampered.read_bytes() + b"\nlocal edit status probe\n")
     changed = json.loads(cli("skill", "status", "--dest", str(dest)).stdout.decode("utf-8"))
     assert changed["status"] != "current" and changed["branches"]["corig-tool"] != "current", changed
-    for name in set(BRANCHES) - {"corig-app", "corig-tool"}:
+    for name in set(BRANCHES) - {"corig", "corig-tool"}:
         assert changed["branches"][name] == "current", (name, changed["branches"])
 
 print(f"B10 skills verified: {len(BRANCHES)} branches, {len(REFERENCES)} references, "

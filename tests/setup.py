@@ -159,13 +159,13 @@ def exercise(tmp,dist):
     run(kit/"corig.exe","install","--path",target,"--skill","--no-register")
     user=target/"user.txt"
     user.write_text("keep")
-    skill=tmp/".agents/skills/corig-app/SKILL.md"
+    skill=tmp/".agents/skills/corig/SKILL.md"
     assert skill.is_file()
     candidate=tmp/"feed"
     sys.path.insert(0,str(ROOT/"sdk"))
     from branding import stamp
     stamp(kit/"corig.exe",dict(name="CoRig",version="1.0.0-beta.4"),kit)
-    (kit/"skills/corig-app/SKILL.md").write_text("Beta 4 skill")
+    (kit/"skills/corig/SKILL.md").write_text("Beta 4 skill")
     feed(kit,candidate,key,"1.0.0-beta.4")
     args=("update","--source",candidate)
     assert not run(exe,*args,"--channel","stable","--check")["available"]
@@ -222,7 +222,7 @@ def exercise(tmp,dist):
                 assert skill.read_text()=="Beta 4 skill"
             rollback=run(exe,"update","--rollback")
             assert rollback["version"]==old.name and rollback["skill"]=="current",rollback
-            assert skill.read_bytes()==(old/"skills/corig-app/SKILL.md").read_bytes()
+            assert skill.read_bytes()==(old/"skills/corig/SKILL.md").read_bytes()
         skill.write_text("user")
         assert run(exe,*args)["skill"]=="preserved"
         assert skill.read_text()=="user"

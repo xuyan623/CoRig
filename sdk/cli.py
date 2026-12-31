@@ -492,16 +492,15 @@ def maintenance(options,exe,args):
                 raise ValueError("Use the packaged toolkit for plugin discovery")
             return dict(path=str(root))
         if options.profile:
-            from app_skill import SOURCE,install_one
+            from app_skill import SOURCE,LEGACY,NAME,OLD_NAME
             if options.operation not in ("path","status"):raise ValueError("Profiles apply to skill path/status")
+            if options.profile in (NAME,OLD_NAME,"app"):return manage(options.operation,options.dest)
             name="corig-"+options.profile.removeprefix("corig-")
-            if name=="corig-app":return install_one(options.operation,options.dest)
-            branch=SOURCE.parent/name
-            if branch.parent!=SOURCE.parent or not (branch/"SKILL.md").is_file():
-                raise ValueError("Unknown skill: "+name)
-            if options.operation=="path":return dict(name=name,path=str(branch))
-            status=manage("status",options.dest)["branches"][name]
-            return dict(name=name,status=status,path=str((options.dest or Path.home()/".agents/skills")/name))
+            if name not in LEGACY:raise ValueError("Unknown skill: "+name)
+            rel=Path("references/routes")/(name[6:]+".md")
+            if options.operation=="path":return dict(name=name,path=str(SOURCE/rel))
+            status=manage("status",options.dest)
+            return dict(name=name,status=status["branches"][name],path=str(Path(status["path"])/rel))
         return manage(options.operation,options.dest)
 
 

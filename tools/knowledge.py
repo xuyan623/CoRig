@@ -12,7 +12,7 @@ import tomllib
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
-PAGES = ROOT/"skills/corig-app/references/api"
+PAGES = ROOT/"skills/corig/references/api"
 INDEX = ROOT/"sdk/contracts/development.json"
 sys.path.insert(0, str(ROOT/"sdk"))
 from contracts.discovery import ui_api, runtime_api, ui_row, example_for

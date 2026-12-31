@@ -305,7 +305,7 @@ def verify(kit):
         compile(code, name+".py", "exec")
         report["queries"].append(name)
         if kit:
-            assert (kit/"skills/corig-app/references/api"/(name+".md")).read_text("utf8")==page
+            assert (kit/"skills/corig/references/api"/(name+".md")).read_text("utf8")==page
             entry = work/name/"main.py"
             entry.parent.mkdir()
             entry.write_text(code, "utf8")

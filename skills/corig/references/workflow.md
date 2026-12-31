@@ -1,32 +1,3 @@
----
-name: corig-app
-description: CoRig 总入口。依据明确操作、工程和已选规格分派创建、维护、审查或交付。仅用于用户的 CoRig 上位机工程，排除 CoRig 自身开发。
----
-
-# CoRig 上位机
-
-## 分派
-
-仅处理用户的 CoRig 上位机工程，不开发 CoRig 自身。已从子技能进入时只用公共规则，不再分派。选一个操作，创建时至多一个规格；不遍历技能目录，按下列顺序判断，命中即停。
-
-    IF 仅审查 → [审查](../corig-review/SKILL.md)
-    IF 仅交付 → [交付](../corig-deliver/SKILL.md)
-    IF 指定已有工程 → [修改](../corig-modify/SKILL.md)
-    IF 明确新建 → [创建](../corig-create/SKILL.md)
-    ELSE 目标或操作冲突时先澄清
-
-创建规格依次取本次覆盖项、显式选择、个人默认、Quick，禁止按措辞猜测。显式入口：[Quick](../corig-quick/SKILL.md)、[Tool](../corig-tool/SKILL.md)、[Portable](../corig-portable/SKILL.md)、[Product](../corig-product/SKILL.md)。已有工程沿用保存配置。
-
-## 公共规则
-
-只执行可信代码。未经授权不接触真实设备、外部工程或 Git。保留 CORIG_SCOPE。只控制本次启动回执中的 app；丢失回执立即停止发令，不猜 ID、不重发。依赖 SDK 的脚本用 corig python。
-离线工作区只限制验证方式，不削减交付能力：真实设备或外部路径照常实现，模拟、回环或演示只在显式选择时启用，不写死为唯一路径。
-
-DSH 提供 `corig_cli({})` 时先取已核验的 `cli` 绝对路径，替代下文的 `corig`。授权后用 `corig_open` 预览、`corig_deliver` 登记引用，详见[集成](references/integration.md)。拒绝后禁止改走 CLI。
-截图只证明画面，行为看操作和状态，文件看实际内容与可重开。关闭自己启动的实例，分开说明结果、失败与缺口。
-
-按功能领域查[能力地图](references/api/index.md)，用 `corig describe 全限定名 --knowledge` 取 ui、runtime、resource 或 cli 的开发契约与验证；用 `corig find 波形与分析` 查同域能力，完整契约用 `--contract`。仍有缺口才读[界面](references/interface.md)、[集成](references/integration.md)、[扩展](references/customization.md)、[排查](references/troubleshooting.md)。
-
 ## 工作流
 
 按当前已知事实与尚缺结果分支，命中即停；简单工程直接走所需步骤，不套完整产品流程，也不要求每次遍历目录、全示例或全组件查询。公共规则只在这里维护，分支按需引用。
@@ -62,4 +33,4 @@ DSH 提供 `corig_cli({})` 时先取已核验的 `cli` 绝对路径，替代下�
 
 用户未指定视觉时采用克制专业默认。默认原则：内容优先、主工作区优先、工具栏紧凑、对齐、分割清晰、颜色表状态，避免重复标题装饰；显式品牌、主题、特殊主题、大屏与局部样式优先。只按公开组件能力响应式调整，不能靠删功能、隐藏重要内容、把文字压到不可读、改死单列或去掉正常留白来消警告。
 主要数据和主要操作优先。比较多对象用表格、矩阵或共享曲线。明确空间归属，帮助按需，避免纯装饰，不为通过检查添加无业务内容的标题、工具栏、空白或占位。
-规则与可覆盖细节见[界面](references/interface.md)；不按固定禁标题或限色数判用户设计错。显式工程外观与定制优先。
+规则与可覆盖细节见[界面](interface.md)；不按固定禁标题或限色数判用户设计错。显式工程外观与定制优先。

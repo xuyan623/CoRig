@@ -6,29 +6,44 @@ from appearance import out, cli, events, env
 import time
 
 skills = out/"skills"
-old = skills/"corig"
-old.mkdir(parents=True)
-(old/"SKILL.md").write_text("legacy")
+# The renamed default skill now occupies "corig": a pre-existing unrelated
+# folder with that name must be preserved by both install and update.
+conflict = out/"conflict-skills"
+legacy = conflict/"corig"
+legacy.mkdir(parents=True)
+(legacy/"SKILL.md").write_text("legacy")
 source = Path(cli("skill","path")["path"])
+conflict_args = ("--dest",conflict)
+assert cli("skill","status",*conflict_args)["status"]=="modified"
+for operation in ("install","update"):
+    cli("skill",operation,*conflict_args,error="Preserving")
+    assert (legacy/"SKILL.md").read_text()=="legacy"
 args = ("--dest",skills)
 assert cli("skill","status",*args)["status"]=="missing"
 folder = Path(cli("skill","install",*args)["path"])
+assert folder==skills/"corig"
 assert (source/"SKILL.md").read_bytes()==(folder/"SKILL.md").read_bytes()
 assert cli("skill","update",*args)["status"]=="current"
 assert cli("skill","install",*args)["status"]=="current"
+# An empty pre-rename "corig-app" directory is retired by update.
+(skills/"corig-app").mkdir()
+assert cli("skill","update",*args)["status"]=="current"
+assert not (skills/"corig-app").exists()
 # Every shipped skill must be discoverable and work with relative links alone.
 plugin=Path(cli("skill","plugin")["path"])
 manifest=json.loads((plugin/".codex-plugin/plugin.json").read_bytes())
 assert manifest["version"]==(plugin/"VERSION").read_text().strip()
 tree=plugin/manifest["skills"]
 expected={"app","create","modify","review","deliver","quick","tool","portable","product"}
-assert {p.parent.name for p in tree.glob("*/SKILL.md")}=={"corig-"+k for k in expected}
+assert list(tree.rglob("SKILL.md"))==[tree/"corig/SKILL.md"]
+assert {p.stem for p in (tree/"corig/references/routes").glob("*.md")}==expected-{"app"}
 for kind in expected:
-    name="corig-"+kind
-    branch=tree/name
+    name="corig" if kind=="app" else "corig-"+kind
+    branch=tree/"corig" if kind=="app" else tree/f"corig/references/routes/{kind}.md"
     assert Path(cli("skill","path",name)["path"])==branch
-    text=(branch/"SKILL.md").read_text("utf8")
-    assert f"name: {name}\n" in text and "IF " in text
+    text=(branch/"SKILL.md" if kind=="app" else branch).read_text("utf8")
+    assert (f"name: {name}\n" in text if kind=="app" else text.startswith("# "))
+    assert "IF " in text
     assert "多代理交接" not in text and "子代理" not in text and "主代理" not in text, name
     if kind!="app":assert "REQUIRE " in text and "FINISH " in text
     if kind in {"quick","tool","portable","product"}:assert "--profile "+kind in text
@@ -39,19 +54,29 @@ for kind in expected:
             for root,page in ((tree,file),(skills,installed)):
                 target=(page.parent/link).resolve(strict=True)
                 assert target.is_relative_to(root) and target.is_file()
-assert "FORBID" in (skills/"corig-review/SKILL.md").read_text("utf8")
-assert "禁止覆盖" in (skills/"corig-create/SKILL.md").read_text("utf8")
-# Nine entries and four hand-written references, plus the generated API pages.
-api = tree/"corig-app/references/api"
+# The pre-rename profile names remain accepted aliases for the new root.
+for alias in ("app","corig-app"):
+    resolved=cli("skill","status",alias,*args)
+    assert Path(resolved["path"])==folder and resolved["status"]=="current",alias
+assert Path(cli("skill","path")["path"])==tree/"corig"
+assert Path(cli("skill","path","corig")["path"])==tree/"corig"
+resolved=cli("skill","status","corig",*args)
+assert Path(resolved["path"])==folder and resolved["status"]=="current"
+assert "FORBID" in (skills/"corig/references/routes/review.md").read_text("utf8")
+assert "禁止覆盖" in (skills/"corig/references/routes/create.md").read_text("utf8")
+# One discoverable entry, eight routes, workflow and four specialist references.
+api = tree/"corig/references/api"
 assert (api/"index.md").is_file()
-assert len([p for p in tree.rglob("*.md") if not p.is_relative_to(api)]) == 13
-assert sorted(p.name for p in (tree/"corig-app/references").glob("*.md"))==[
-    "customization.md","integration.md","interface.md","troubleshooting.md"]
-main=(tree/"corig-app/SKILL.md").read_text("utf8")
+assert len([p for p in tree.rglob("*.md") if not p.is_relative_to(api)]) == 14
+assert sorted(p.name for p in (tree/"corig/references").glob("*.md"))==[
+    "customization.md","integration.md","interface.md","troubleshooting.md","workflow.md"]
+main=(tree/"corig/SKILL.md").read_text("utf8")
+assert len(main.encode())<3000
+main+="\n"+(tree/"corig/references/workflow.md").read_text("utf8")
 for flag in ("--brief","--guide","guide_kind","--evidence latest --impact","--declarations","--registered","--exercise"):
     assert flag in main, flag
 for kind in ("create","modify","review","deliver"):
-    assert "../corig-app/SKILL.md#公共规则" in (tree/f"corig-{kind}/SKILL.md").read_text("utf8")
+    assert "../../SKILL.md#公共规则" in (tree/f"corig/references/routes/{kind}.md").read_text("utf8")
 # Result-led decisions from missing gaps, public-contract sufficiency, local
 # conflict investigation, shortest verification and preserved profile boundaries.
 for rule in ("尚缺的业务结果", "公开契约足以实现", "最小复现", "允许自定义",
@@ -60,9 +85,9 @@ for rule in ("尚缺的业务结果", "公开契约足以实现", "最小复现"
     assert rule in main, rule
 for kind in ("quick","tool","portable","product"):
     assert "只依据生效配置追加检查，用户关闭的产物无需生成" in (
-        tree/f"corig-{kind}/SKILL.md").read_text("utf8"), kind
+        tree/f"corig/references/routes/{kind}.md").read_text("utf8"), kind
 assert len(main.encode())<9500
-routed=main+"\n"+"\n".join(p.read_text("utf8") for p in (tree/"corig-app/references").glob("*.md"))
+routed=main+"\n"+"\n".join(p.read_text("utf8") for p in (tree/"corig/references").glob("*.md"))
 # Low-level contracts must stay reachable through the topic routes.
 # structured verification reasons and UI option contracts stay in the index.
 for rule in ("离线工作区只限制验证方式", "只用公开接口、常规 Python 或公开自定义视图",
@@ -81,10 +106,10 @@ for rule in ("离线工作区只限制验证方式", "只用公开接口、常�
              "tabs-only", "ui.modes", "visibility_mismatch", "unexpected_hidden"):
     assert rule in routed, rule
 # Low-level safety details live in the referenced skill files; the short main skill routes to them.
-all_skill = "\n".join(p.read_text("utf8") for p in (tree/"corig-app").rglob("*.md"))
+all_skill = "\n".join(p.read_text("utf8") for p in (tree/"corig").rglob("*.md"))
 for rule in (".corig-history.lock", "冲突/重试", "inode"):
     assert rule in all_skill, rule
-references = tree/"corig-app/references"
+references = tree/"corig/references"
 interface = (references/"interface.md").read_text("utf8")
 for rule in ("ui.file", "name_browse", "ui.plot", "corig.signals.Series", "ui.log",
              "tools=False", "HistoryChart", "configure", "channel_meta", "Waveform", "cleared",
@@ -147,13 +172,13 @@ for kind, rule in (("create", "History.append"), ("modify", "replace=True"),
                    ("modify", "--steps"),
                    ("tool", "History.append"), ("review", "hardware=uncovered"),
                    ("review", "--copy"), ("review", "--steps")):
-    assert rule in (tree/f"corig-{kind}/SKILL.md").read_text("utf8"), (kind, rule)
+    assert rule in (tree/f"corig/references/routes/{kind}.md").read_text("utf8"), (kind, rule)
 for kind, rules in (
     ("create", ("克制专业", "可关闭", "真实设备")),
     ("modify", ("操作习惯", "明确定制", "旧框架", "绕行", "过检查", "空间归属")),
     ("review", ("显式要求", "纯装饰", "帮助按需", "主要数据/操作", "空间归属", "旧框架", "不按固定禁标题", "真实设备")),
 ):
-    text = (tree/f"corig-{kind}/SKILL.md").read_text("utf8")
+    text = (tree/f"corig/references/routes/{kind}.md").read_text("utf8")
     for rule in rules:
         assert rule in text, (kind, rule)
 # Distinguish fragments requiring caller inputs from complete recipes.
@@ -194,9 +219,21 @@ assert impact["executed"]==0 and impact["reused"]
 assert impact["reports"][0]["layers"]["business"]=="asserted"
 entry = out/"main.py"
 entry.write_text(cli("describe","resource.curves","--guide")[0]["guide"],"utf8")
+# Exact old branch names include an interrupted empty directory, an edited page and unrelated files.
+assert {p.name for p in skills.glob("corig-*")}==set()
+for kind in expected-{"app"}:
+    (skills/("corig-"+kind)).mkdir()
+assert cli("skill","status",*args)["status"]=="outdated"
+assert cli("skill","update",*args)["status"]=="current"
+assert {p.name for p in skills.glob("corig-*")}==set()
+foreign=skills/"corig-tool"
+foreign.mkdir()
+(foreign/"mine").write_text("local")
+assert cli("skill","update",*args)["legacy"]=={"corig-tool":"preserved"}
+assert (foreign/"mine").read_text()=="local"
 (folder/"SKILL.md").write_text("local")
 cli("skill","update",*args,error="Preserving")
-assert (old/"SKILL.md").read_text()=="legacy" and (folder/"SKILL.md").read_text()=="local"
+assert (legacy/"SKILL.md").read_text()=="legacy" and (folder/"SKILL.md").read_text()=="local"
 # Exercise the launcher without writing into the actual user's skills directory.
 env["USERPROFILE"] = str(out/"isolated")
 location = Path(cli("skill","status")["path"])

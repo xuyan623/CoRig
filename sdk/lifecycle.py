@@ -29,6 +29,7 @@ def commands(cmds):
     location.add_argument("--path",type=Path,default=Path(os.environ["LOCALAPPDATA"])/"Programs/CoRig")
     location.add_argument("--resume-uninstall",metavar="DIR",type=Path,help="Finish an interrupted uninstall with matching signed Setup")
     install.add_argument("--first-install-only", action="store_true", help="Refuse migration or upgrade if the target changed")
+    install.add_argument("--upgrade-if",metavar="IDENTITY",help="Upgrade only the previously verified installation")
     install.add_argument("--repair",action="store_true",help="Restore missing managed files using the identical signed distribution")
     for name in ("skill","shortcut","add-path","gui","no-register"):
         install.add_argument("--"+name,action="store_true")
@@ -196,13 +197,16 @@ def collect(root,state,keep):
 def sync(folder,state):
     """A locally edited authoring skill never blocks an otherwise valid upgrade."""
     if not state["skill"]: return "disabled"
-    from app_skill import manage,NAME
+    from app_skill import manage,NAME,OLD_NAME
     base=Path.home()/".agents/skills"
-    fresh={item.parent.name for item in (folder/"skills").glob("corig-*/SKILL.md")
+    tree=folder/"skills"
+    source=tree/NAME if (tree/NAME).is_dir() else tree/OLD_NAME
+    fresh={item.parent.name for item in tree.glob("*/SKILL.md")
            if not os.path.lexists(base/item.parent.name)}
-    result=manage("update",source=folder/"skills"/NAME,preserve=True)
+    result=manage("update",source=source,preserve=True)
     # Do not adopt previously installed skills, even if they are byte-identical.
-    state["owned_skills"]=sorted(set(state.get("owned_skills",[])) | fresh)
+    owned=set(state.get("owned_skills",[])) | fresh
+    state["owned_skills"]=sorted(name for name in owned if os.path.lexists(base/name))
     return result["status"]
 
 
@@ -320,6 +324,9 @@ def repair(root,state,active):
 def install(options):
     """No merge into an arbitrary populated directory. Preserve legacy data by renaming."""
     resume=options.resume_uninstall
+    if options.upgrade_if is not None and any((resume,options.gui,options.first_install_only,options.repair,
+                                                options.data,options.shortcut,options.skill,options.add_path)):
+        raise ValueError("Use --upgrade-if with just --path and optionally --no-register")
     if resume and any((options.gui,options.first_install_only,options.repair,options.data,options.shortcut,options.skill,options.add_path)):
         raise ValueError("Use --resume-uninstall only with the interrupted installation directory")
     if resume: options.path=resume
@@ -335,6 +342,12 @@ def install(options):
         raise ValueError("Choose a separate, ordinary installation folder")
     key=(KIT/"update.pub").read_text()
     with install_lock(root, not options.no_register):
+        # The DSH confirmation binds both records. Never turn a stale upgrade into a new install.
+        if options.upgrade_if is not None:
+            if not (root/STATE).is_file() or not (root/POINTER).is_file():
+                raise ValueError("Installation target changed")
+            identity=sha256((root/STATE).read_bytes()+b"\0"+(root/POINTER).read_bytes()).hexdigest()
+            if identity!=options.upgrade_if: raise ValueError("Installation target changed")
         if resume and not (root/STATE).is_file(): raise ValueError("No interrupted removal at this location")
         if options.repair and not (root/STATE).is_file(): raise ValueError("Repair requires a managed installation")
         legacy=None
@@ -507,12 +520,12 @@ def settings_files(root,state):
 
 def skill_files(state,active):
     """Match both the installed receipt and the signed release; never sweep a skills root."""
-    from app_skill import MARKER,fingerprint
+    from app_skill import MARKER,fingerprint,NAME,OLD_NAME,LEGACY
     base=Path.home()/".agents/skills"
     signed=manifest(active,state["public"])["parts"]["core"]["files"]
     for name in state.get("owned_skills",[]):
         prefix=f"skills/{name}/"
-        if not name.startswith("corig-") or prefix+"SKILL.md" not in signed: continue
+        if name not in {NAME,OLD_NAME,*LEGACY} or prefix+"SKILL.md" not in signed: continue
         folder=base/name
         marker=folder/MARKER
         if folder.resolve()!=folder or not marker.is_file() or marker.resolve()!=marker: continue

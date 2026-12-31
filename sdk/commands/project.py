@@ -164,7 +164,7 @@ def doctor():
             [n for n in names if Path(folder).name=="__pycache__" and n.endswith(".pyc")])
         ok = catalog.fingerprint(dest)==tomllib.loads((base/"environment.toml").read_text("utf8"))["runtime_sha256"]
     return dict(ok=ok,version=(root/"VERSION").read_text().strip(),runtime=str(base/"runtime"),
-                skill=(root/"skills/corig-app/SKILL.md").is_file(),themes=sorted(p.stem for p in (root/"themes").glob("*.toml")))
+                skill=(root/"skills/corig/SKILL.md").is_file(),themes=sorted(p.stem for p in (root/"themes").glob("*.toml")))
 
 
 def check_calls(tree,p,bindings,keys,issues):
