@@ -805,7 +805,8 @@ class ToolScan:
             self.note_shell(state,output,low,updated,start,active_ms([(low,high)],self.pauses),natural_ms,task_id)
 
     def note_skill(self,params,output):
-        if not str(params.get("id","")).startswith("corig-"):return
+        skill_id=str(params.get("id",""))
+        if skill_id!="corig" and not skill_id.startswith("corig-"):return
         self.skill_calls+=1
         origins=re.findall(r"Base directory for this skill: ([^\r\n]+)",output)
         self.sources.update(origins or ["unknown"])
@@ -862,7 +863,7 @@ def scan_tools(db,task,until,window_start,pauses=None):
     for name,state,params,path,output,created,updated in events:
         if name=="read" and state.get("status")=="completed":
             normalized=path.replace(chr(92),"/")
-            if re.search(r"/corig-[^/]+/SKILL\.md$",normalized):
+            if re.search(r"/corig(?:-[^/]+)?/SKILL\.md$",normalized):
                 scan.skill_reads.add(normalized)
         scan.add(name,state,params,path,output,created,updated,task_id,start)
     counters=scan.counters

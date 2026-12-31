@@ -49,7 +49,7 @@ def isolate(folder, env):
 def fingerprint(root):
     """Include the implementation, web renderer and bundled skill branches."""
     root = root.resolve(strict=True)
-    files = [root/".codex-plugin/plugin.json",root/"VERSION", root/"corig.exe", root/"skills/corig-app/SKILL.md"]
+    files = [root/".codex-plugin/plugin.json",root/"VERSION", root/"corig.exe", root/"skills/corig/SKILL.md"]
     for area in ("api", "sdk", "web", "skills", "builtin", "themes", "locales", "resources", "runtime"):
         files.extend(sorted(p for p in (root/area).rglob("*") if p.is_file() and "__pycache__" not in p.parts))
     digest = hashlib.sha256()
@@ -62,9 +62,17 @@ def fingerprint(root):
 def baseline(root, dest=None, *, content_only=False):
     """Freeze only the installed CoRig branches, never workspace configuration."""
     digest = hashlib.sha256()
-    branches = sorted(root.glob("corig-*"))
-    if len(branches)!=9 or not (root/"corig-app/SKILL.md").is_file():
-        raise ValueError("需要完整的旧技能目录")
+    # Current snapshots hold the single corig entry; corig-app single-entry and
+    # nine-entry snapshots remain accepted only as historical baselines.
+    branches = sorted(p for p in root.glob("corig*") if p.name=="corig" or p.name.startswith("corig-"))
+    roles={"create","modify","review","deliver","quick","tool","portable","product"}
+    names={p.name for p in branches}
+    if names in ({"corig"}, {"corig-app"}):
+        refs=root/next(iter(names))/"references"
+        if not (refs/"workflow.md").is_file() or {p.stem for p in (refs/"routes").glob("*.md")}!=roles:
+            raise ValueError("单入口缺少操作或规格文档")
+    elif names!={"corig-app", *("corig-"+kind for kind in roles)}:
+        raise ValueError("需要完整的技能快照")
     for branch in branches:
         if not (branch/"SKILL.md").is_file():
             raise ValueError(branch.name)
@@ -119,7 +127,7 @@ def bind(kit, folder, env, arm="B", expected=None):
         raise ValueError("无效技能组")
     for op in ("install","status"):
         data = json.loads(subprocess.check_output([exe,"skill",op,"--dest",str(dest)], **options))
-        if (data["status"] != "current" or Path(data["source"]).resolve() != root/"skills/corig-app"
+        if (data["status"] != "current" or Path(data["source"]).resolve() != root/"skills/corig"
                 or len(data["branches"]) != 8 or set(data["branches"].values()) != {"current"}):
             raise OSError("候选技能不匹配")
 

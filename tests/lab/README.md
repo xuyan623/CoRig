@@ -28,7 +28,7 @@ python tests/lab/run.py --model opencode-go/other-model --effort high --only met
 
 ## 编写需求
 
-写使用场景、可观察的操作和结果、关键联动与交付边界，不指定组件、布局或 API。原有 16 项功能需求外，新增极简、模糊、触屏、增量修改、修复和合并 6 项。清单中可显式设置 profile 为 quick、tool、portable 或 product，对应同名 corig- 技能。省略时仅选择 corig-app 总技能。用 projects 指定 [起始工程](fixtures) 文件名（省略 .py），创建批次时冻结源码，任务启动前分别写入独立子目录的 main.py。用户没有提出的质量要求只留给事后评审。另见[探索清单](explore.toml)。
+写使用场景、可观察的操作和结果、关键联动与交付边界，不指定组件、布局或 API。原有 16 项功能需求外，新增极简、模糊、触屏、增量修改、修复和合并 6 项。清单中可显式设置 profile 为 quick、tool、portable 或 product，由 corig 按显式规格读取分支。未指定时采用个人默认或 Quick。用 projects 指定 [起始工程](fixtures) 文件名（省略 .py），创建批次时冻结源码，任务启动前分别写入独立子目录的 main.py。用户没有提出的质量要求只留给事后评审。另见[探索清单](explore.toml)。
 
 候选版本由任务环境和工作区技能选择，不向 AGENTS.md 追加候选版操作步骤。工作区指令只包含工作环境边界、显式技能选择和反馈请求；离线说明只限制实际执行与验证，不改变任务消息中的产品需求，测试提示词不加 CoRig 使用策略、界面设计或验证步骤。对照测试使用相同的产品需求、规格和工作区指令。每批冻结提示词、规格和[工作区指令](AGENTS.template.md)。每次尝试在自己的目录生成 AGENTS.md，由 OpenCode 加载，仍可能叠加用户全局指令。不要禁用项目配置。用 `python -B tests/lab/test_lab.py` 可在临时目录检查任务选择、实际权限和离线合成的会话指标，不启动模型或窗口、不提交模型请求。
 
@@ -39,7 +39,7 @@ python tests/lab/run.py --model opencode-go/other-model --effort high --only met
 
 ## 无人值守权限
 
-每个任务使用独立 OpenCode 服务，子进程的 CORIG_SCOPE 设为会话 ID，分开查找 CoRig 实例。新任务启动时，[权限模板](permissions.py) 在该任务目录生成 opencode.json。Lab 通过 `opencode debug agents --standalone` 核对 build 智能体实际加载的规则，失败时在 tasks.json 记录错误，不发送任务。不会修改全局配置、写入永久审批或使用 --auto。旧任务目录保持原样。手动接续时使用原任务目录和 build 智能体，该目录中的其他会话也会读取本地规则。
+每个任务使用独立 OpenCode 服务，子进程的 CORIG_SCOPE 设为会话 ID，分开查找 CoRig 实例。新任务启动时，[权限模板](permissions.py) 在该任务目录生成 opencode.json。Lab 在任务目录启动临时本机服务，最多等待 15 秒加载项目权限；空列表或只有内置权限不算就绪。核对 build 的完整规则顺序和末尾限制，候选技能清单也由同一服务检查，结束前再次核对权限，失败时在 tasks.json 记录错误，不发送任务。不会修改全局配置、写入永久审批或使用 --auto。旧任务目录保持原样。手动接续时使用原任务目录和 build 智能体，该目录中的其他会话也会读取本地规则。
 
 - 任务内允许常规读写、指定 CoRig 命令、Python 脚本和测试。普通模式按配置开放安装目录和技能目录的只读访问；候选对照限制技能来源，黑盒模式禁止工具读取候选安装目录。权限文件和任务指令不可编辑。
 - 其他操作默认拒绝，包括通过文件工具访问其他工程、Git 命令、系统管理命令、交互提问、子代理和 MCP 工具。遇到拒绝先检查会话和模板，不要修改全局审批。

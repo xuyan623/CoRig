@@ -97,8 +97,8 @@ def kit_at(root):
     (root / '.codex-plugin/plugin.json').write_text('{}', 'utf8')
     (root / 'VERSION').write_text('9.9.9', 'ascii')
     (root / 'corig.exe').write_bytes(b'offline-kit-fixture')
-    (root / 'skills/corig-app').mkdir(parents=True, exist_ok=True)
-    (root / 'skills/corig-app/SKILL.md').write_text('# corig-app\n', 'utf8')
+    (root / 'skills/corig').mkdir(parents=True, exist_ok=True)
+    (root / 'skills/corig/SKILL.md').write_text('# corig\n', 'utf8')
     return candidate.fingerprint(root)
 
 

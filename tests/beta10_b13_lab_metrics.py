@@ -55,8 +55,8 @@ def kit_at(root):
     (root/".codex-plugin/plugin.json").write_text("{}","utf8")
     (root/"VERSION").write_text("9.9.9","ascii")
     (root/"corig.exe").write_bytes(b"offline-kit-fixture")
-    (root/"skills/corig-app").mkdir(parents=True,exist_ok=True)
-    (root/"skills/corig-app/SKILL.md").write_text("# corig-app\n","utf8")
+    (root/"skills/corig").mkdir(parents=True,exist_ok=True)
+    (root/"skills/corig/SKILL.md").write_text("# corig\n","utf8")
     return candidate.fingerprint(root)
 
 
@@ -494,12 +494,12 @@ class SkillEvidenceTests(TestCase):
     def test_only_completed_skill_tool_establishes_invocation_never_use(self):
         with closing(database()) as con:
             session="skillcall"
-            origin="D:/Lab/lab-x/031-alpha/.opencode/skills/corig-quick"
-            insert_tool(con,session,"skill",dict(status="error",input=dict(id="corig-quick"),
+            origin="D:/Lab/lab-x/031-alpha/.opencode/skills/corig"
+            insert_tool(con,session,"skill",dict(status="error",input=dict(id="corig"),
                 content=[dict(text="failed")]),BASE+1000,BASE+1200)
             insert_tool(con,session,"read",dict(status="completed",
                 input=dict(filePath=origin+"/SKILL.md"),content=[dict(text="# skill")]),BASE+1300,BASE+1600)
-            insert_tool(con,session,"skill",dict(status="completed",input=dict(id="corig-quick"),
+            insert_tool(con,session,"skill",dict(status="completed",input=dict(id="corig"),
                 content=[dict(text=f"Base directory for this skill: {origin}\n\ninstructions")]),BASE+2000,BASE+2500)
             con.commit()
             row=metrics.measure(con,dict(id="031-alpha",session=session,status="exited",launched=True,

@@ -12,6 +12,24 @@ import subprocess
 import tomllib
 
 
+
+def check_policy_gate(policy):
+    """A registry being populated may wait; a changed task policy must never pass."""
+    from permissions import policy_loaded
+    def loaded(rows):
+        return policy_loaded([dict(id="build",permissions=rows)],policy)
+    allow=dict(action="*",resource="*",effect="allow")
+    assert not policy_loaded([],policy) and not loaded([allow])
+    assert loaded([allow,*policy,policy[0]])
+    for altered in (policy[:-1], [policy[0],*reversed(policy[1:])], [*policy,allow],
+                    [*policy,dict(allow,effect="ask")]):
+        try:
+            loaded(altered)
+        except ValueError:
+            continue
+        raise AssertionError("Unexpected build permissions accepted")
+
+
 def rejected(args):
     """Invalid choices must fail before allocating a batch."""
     try:
@@ -135,7 +153,8 @@ with TemporaryDirectory(prefix="corig-lab-",dir=Path(__file__).resolve().parents
         assert spec["env"]["CORIG_SCOPE"] == task["session"]
         assert "--standalone" in spec["args"] and spec["args"][-1] == task["prompt"]
         assert spec["args"][spec["args"].index("--model")+1] == run.MODEL
-        assert "corig-tool" in (spec["cwd"]/"AGENTS.md").read_text("utf8")
+        instructions=(spec["cwd"]/"AGENTS.md").read_text("utf8")
+        assert "指定技能：corig。" in instructions and "CoRig profile: tool" in instructions
         runtime = spec["cwd"].parent/".runtime"/spec["cwd"].name
         assert runtime.is_dir() and all((runtime/area).is_dir() for area in
                                         ("home","appdata","localappdata","config","cache","state","tmp","data"))
@@ -151,6 +170,7 @@ with TemporaryDirectory(prefix="corig-lab-",dir=Path(__file__).resolve().parents
         assert dict(action="edit",resource="AGENTS.md",effect="deny") in policy
         workspace = spec["cwd"].resolve().as_posix()
         allow_workspace = dict(action="edit",resource=workspace+"/*",effect="allow")
+        check_policy_gate(policy)
         assert allow_workspace in policy and dict(action="edit",resource="?:/*",effect="deny") in policy
         for tail in ("/AGENTS.md","/*/AGENTS.md","/opencode.json*","/.opencode/*","/*/.opencode/*"):
             assert dict(action="edit",resource=workspace+tail,effect="deny") in policy
@@ -163,7 +183,7 @@ with TemporaryDirectory(prefix="corig-lab-",dir=Path(__file__).resolve().parents
     batch = run.create(args)
     state = json.loads((batch/"tasks.json").read_text("utf8"))
     spec = run.prepare(batch, state["tasks"][0], state["instructions"])
-    assert (spec["cwd"]/"AGENTS.md").read_text("utf8").strip() == state["instructions"]+"\n\n指定技能：corig-app。"
+    assert (spec["cwd"]/"AGENTS.md").read_text("utf8").strip() == state["instructions"]+"\n\n指定技能：corig。"
     runtime = spec["cwd"].parent/".runtime"/spec["cwd"].name
     for key,suffix in (("HOME","home"),("USERPROFILE","home"),("APPDATA","appdata"),
                        ("LOCALAPPDATA","localappdata"),("XDG_CONFIG_HOME","config"),
@@ -231,13 +251,13 @@ with TemporaryDirectory(prefix="corig-lab-",dir=Path(__file__).resolve().parents
         assert Path(spec["env"]["XDG_CONFIG_HOME"])==runtime/"config"
         assert Path(spec["env"]["CORIG_DATA"])==runtime/"data"
         assert not (spec["cwd"]/".opencode/data").exists() and not (spec["cwd"]/".opencode/home").exists()
-        assert (spec["cwd"]/".opencode/skills/corig-tool/SKILL.md").exists()
+        assert (spec["cwd"]/".opencode/skills/corig/references/routes/tool.md").exists()
         installed=spec["cwd"]/".opencode/skills"
         assert state["tasks"][0]["discovered"]["sha256"]==run.candidate.baseline(args.kit/"skills")
         for file in (args.kit/"skills").rglob("*.md"):
             assert file.read_bytes()==(installed/file.relative_to(args.kit/"skills")).read_bytes()
         # The toolchain changes through the environment, never through extra coaching.
-        assert (spec["cwd"]/"AGENTS.md").read_text("utf8").strip()==state["instructions"]+"\n\n指定技能：corig-app。"
+        assert (spec["cwd"]/"AGENTS.md").read_text("utf8").strip()==state["instructions"]+"\n\n指定技能：corig。"
         repair=run.prepare(batch,state["tasks"][1],state["instructions"],state["kit"])
         for task,settings in zip(state["tasks"],(spec,repair),strict=True):
             folder=settings["cwd"]
@@ -302,15 +322,16 @@ with TemporaryDirectory(prefix="corig-lab-",dir=Path(__file__).resolve().parents
                 assert {"action":action,"resource":args.kit.resolve().as_posix()+"/*","effect":"deny"} in policy
             assert not any(r["effect"]=="allow" and r["action"]=="external_directory" for r in policy)
             assert not any("shortcut" in r["resource"] for r in policy if r["action"]=="shell")
-            assert len(list((folder/".opencode/skills").glob("*/SKILL.md")))==(0 if task["arm"]=="C" else 9)
+            assert len(list((folder/".opencode/skills").glob("*/SKILL.md")))==(0 if task["arm"]=="C" else 1)
             task["status"]="preparing"
-            assert len(task["discovered"]["paths"])==(0 if task["arm"]=="C" else 9)
+            assert len(task["discovered"]["paths"])==(0 if task["arm"]=="C" else 1)
         def normalized(policy,folder):
             prefix=folder.resolve().as_posix()+"/"
             return [{**row,"resource":row["resource"].replace(prefix,"<workspace>/")} for row in policy]
         normalized_policies=[normalized(policy,folder) for policy,folder in zip(policies,folders)]
         assert normalized_policies[0]==normalized_policies[1]
-        assert [p for p in policies[2] if p["action"]=="skill"][0]["effect"]=="deny"
+        for policy,effect in zip(policies,("allow","allow","deny")):
+            assert {p["resource"]:p["effect"] for p in policy if p["action"]=="skill"}=={"corig":effect,"corig-*":effect}
         assert [p for p in normalized_policies[0] if p["action"]!="skill"]==[p for p in normalized_policies[2] if p["action"]!="skill"]
         run.recover(compare,rows)
         assert all(t["status"]=="interrupted" for t in rows[:3])

@@ -13,7 +13,8 @@ import time
 import tomllib
 import uuid
 
-from permissions import configure
+from permissions import write_config
+from inventory import preflight
 import candidate
 
 HERE = Path(__file__).resolve().parent
@@ -238,18 +239,23 @@ def prepare(batch, task, instructions, kit=None, model=DEFAULT_MODEL, effort=DEF
     candidate.isolate(folder, env)
     if kit:
         candidate.bind(kit, folder, env, task.get("arm","B"), task.get("baseline"))
-    skill = "corig-" + (task["profile"] or "app")
-    if task.get("arm") and task["profile"]:
+    # Select a legacy preset only when comparing an actual nine-entry baseline.
+    # Historical corig-app snapshots (nine-entry default or previous single
+    # entry) keep corig-app; the current single entry is corig.
+    legacy=task.get("arm")=="A" and (folder/".opencode/skills/corig-tool/SKILL.md").is_file()
+    historical_app=task.get("arm")=="A" and (folder/".opencode/skills/corig-app/SKILL.md").is_file() and not (folder/".opencode/skills/corig/SKILL.md").is_file()
+    skill="corig-"+task["profile"] if legacy and task["profile"] else "corig-app" if historical_app else "corig"
+    if task["profile"]:
         instructions += "\n\nCoRig profile: "+task["profile"]
     if task.get("arm")!="C":
         instructions += f"\n\n指定技能：{skill}。"
     (folder / "AGENTS.md").write_text(instructions + "\n", encoding="utf8")
-    configure(folder, Path(kit["root"]) if kit else None, env, "arm" in task, task.get("arm")=="C",
-              black_box=task.get("black_box",False))
+    policy=write_config(folder, Path(kit["root"]) if kit else None, "arm" in task, task.get("arm")=="C",
+                        black_box=task.get("black_box",False))
+    arm=task.get("arm","B") if kit else None
+    discovered=preflight(folder,env,policy,arm)
     if kit:
-        from inventory import observed_skills
-        arm=task.get("arm","B")
-        task["discovered"]=observed_skills(folder,env,arm)
+        task["discovered"]=discovered
         source=batch/"baseline" if arm=="A" else Path(kit["root"])/"skills"
         expected=None if arm=="C" else candidate.baseline(source,content_only=True)
         if task["discovered"]["sha256"]!=expected:
